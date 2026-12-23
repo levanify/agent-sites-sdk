@@ -1,0 +1,1 @@
+{ "name": "@agent-sites/core", "version": "0.1.0", "description": "Everything that must behave the same on every cloud.", "type": "module", "license": "Apache-2.0", "exports": { ".": "./src/index.ts", "./testing": "./test/conformance.ts" }, "dependencies": { "@agent-sites/format": "workspace:*", "@agent-sites/client": "workspace:*", "hono": "5.0.5", "zod": "4.6.7" } }

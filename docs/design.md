@@ -1,0 +1,180 @@
+# Design
+
+Version 1. What it is, how it fits together, and the rules every part follows.
+
+## The idea
+
+Claude artifacts, ChatGPT Sites and Manus each host sites their own way. You can usually copy the
+code out. What cannot leave is the live site: its data, who may open it, its schedule, and the right
+for another agent to edit it.
+
+Agent Sites is a small server that holds sites on neutral ground. Any agent that speaks MCP can
+create, read and edit a site it has been given access to. The site, with its data and history, can
+move between servers, and a server can run on Cloudflare, AWS, Azure or one Docker container.
+
+## What a site is
+
+A folder of static files with a `site.json` at the root. `site.json` declares:
+
+- **collections** of JSON documents the page can read and write, each with access rules;
+- **sources**, data the host fetches on a schedule and stores in a collection;
+- **hosts**, other servers the page wants to load things from.
+
+There is no server code in a site. This is deliberate. It removes the need to sandbox programs
+written by agents, which no two clouds do alike, and it keeps idle sites free. The cost: secret
+business logic, server rendering and inbound webhooks are not possible in version 1.
+
+The format is defined in `packages/format`. Limits are part of the format, so a site that fits one
+server fits all.
+
+## Pieces
+
+```
+ Claude, Codex, Antigravity, ...         people in a browser
+        | MCP + OAuth or key                |              |
+        v                                   v              v
+   app origin: /mcp /oauth /transfer   app origin: console   {slug}.sites host: pages, /_sites/*
+        \_______________________________|__________________/
+                                  packages/core
+                 auth | sites | data | sources | transfer
+                                   ports
+              control Sql | per-site Sql | Blobs | Outbound | tick
+              /                                                  \
+   targets/cloudflare                                      targets/node
+   D1, a Durable Object per site, R2, Cron       SQLite or Postgres; disk, S3 or Azure Blob; timer
+```
+
+All behaviour lives in `packages/core`. A target only stores bytes, runs SQL, sends a request or
+supplies a tick. `packages/core/test/conformance.ts` runs against every target.
+
+Two database drivers, one set of SQL. `Sql.batch` is atomic and has no interactive transactions,
+because D1 has none. Conditional writes use `guard()`, which makes the batch fail when a condition
+does not hold.
+
+## Versions and publishing
+
+Every commit makes a new immutable version: a map from path to content hash, plus the parsed
+manifest. A commit names the version it started from. If someone else committed first it fails with
+`conflict` and the current version number, so two agents cannot overwrite each other silently.
+
+The newest version is the draft. Publishing points visitors at a version; publishing an older one is
+a rollback. Data is not versioned and does not roll back.
+
+## Who can do what
+
+People have a role on a site: owner, editor or viewer. A site is private, open to everyone signed in
+to the server (`organization`), or public.
+
+An agent acts for one person with a token that person granted. It never has more than that person's
+role, narrowed by its scopes (`read`, `write`, `publish`) and, for API keys, a list of sites.
+
+Some actions are for people only, in the console, whatever an agent's scopes: change visibility, add
+people, enter a secret, approve an outside host, trash permanently. An agent that needs one gets an
+error with a console link to pass on. An agent tricked by text on a page therefore cannot open a
+site to the world or point a secret somewhere new.
+
+Each collection has a rule for read, create, update and delete, from a closed list of five levels.
+Missing means editors only. `describeAccess` turns them into sentences that `publish_site` returns
+and the console shows.
+
+## Text written by strangers
+
+A visitor can type into a public site, and an agent may read it later while holding other tools.
+Every document records who last wrote it. MCP results put documents from visitors and sources in a
+separate block, labelled as untrusted content to be treated as data. This lowers the risk; it does
+not remove it. The people-only actions above are what limit the damage.
+
+## Serving sites
+
+- One origin per site: `{slug}.{sitesHost}`. The draft is at `{slug}--draft.{sitesHost}` and needs an
+  editor. Slugs cannot contain `--`.
+- A private site sends the visitor to `{app}/open/{siteId}?return=…`, where the console session is
+  checked. The visitor comes back to `/_sites/session?code=…&return=…` with a one-use code, which becomes a
+  `__Host-` cookie on the site's own origin (plain `site_session` over http in development). The
+  console cookie never reaches a site. `return` is a path, never a full URL.
+- Everything under `/_sites/` belongs to the host: `client.js`, `me`, `data`, `session`, `signin`,
+  `signout`.
+- Content-Security-Policy: everything `'self'`, inline scripts and styles allowed, plus `data:` and
+  `blob:` images, plus approved hosts. `frame-ancestors 'self'`, `form-action 'self'`,
+  `object-src 'none'`, `base-uri 'self'`. `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+  strict-origin-when-cross-origin`. No service workers: a request with `Service-Worker: script` gets 403.
+- Not found: `/a` tries `a`, `a.html`, `a/index.html`, then the manifest's `fallback`, then 404.
+- Pages are `no-cache` with an ETag from the content hash. Private responses are `private`.
+- Writes from a page need JSON, a same-origin `Origin` header, and pass the collection's rules.
+- Public and organization pages carry a small "Report" link target at `/_sites/report`, which records
+  an activity entry the server admin sees.
+
+### Data API for pages
+
+| Request | Result |
+|---|---|
+| `GET /_sites/me` | `{ signedIn, name, role }` |
+| `GET /_sites/data/{collection}?q={Query as JSON}` | `Page` |
+| `GET /_sites/data/{collection}/{id}` | `Document` |
+| `GET /_sites/data/{collection}?revision` | `{ revision }` |
+| `POST /_sites/data` `{ writes: Write[] }` | `{ documents }` |
+
+Errors are `{ error: { code, message, ...details } }`. In documents sent to pages, `by` holds only
+`origin` and `label`, and a member's label is hidden from readers below viewer.
+
+Pages use `/_sites/client.js`:
+
+```js
+import { collection, me } from "/_sites/client.js";
+const stops = collection("stops");
+const page = await stops.list({ where: { day: 2 }, orderBy: "time" }); // { documents, nextCursor, total }
+await stops.create({ day: 2, title: "Summer Palace" });
+await stops.update(id, { done: true }, { rev });
+await stops.remove(id);
+const stop = stops.watch({ orderBy: "time" }, (page) => render(page)); // polls while visible
+```
+
+## Sources
+
+The host fetches each source on its cron schedule and stores the result in a collection. Requests
+are GET over https to public addresses only. The fetcher refuses private, loopback, link-local and
+metadata addresses after resolving the name, connects to the address it checked, and follows at most
+three redirects, checking each. A redirect to another host drops all secret headers. Size, time and row limits are in
+the format. Pages and agents see the outcome but never a header value.
+
+A secret belongs to one site and one host. A source on any other host that refers to it fails.
+Secrets are encrypted with AES-256-GCM under a key derived from the master key, with the site id and
+name as associated data. Nothing can read one back.
+
+A refresh is claimed with a lease. If a server dies midway, another picks it up after the lease ends.
+Runs are therefore at least once; storing the same result twice is harmless.
+
+## MCP
+
+One stateless endpoint, `{app}/mcp`, serving protocol 2026-07-28 and older clients from the same URL.
+OAuth 2.1 with client ID metadata documents and dynamic registration, or an API key as a bearer token.
+
+| Tool | Kind | Does |
+|---|---|---|
+| `get_guide` | read | How to build a site: format, client library, examples. For agents without the skill |
+| `list_sites` | read | Sites this connection can open |
+| `get_site` | read | Files, manifest, collections with counts, sources, versions, URLs |
+| `read_files` | read | File contents from a version, with paging; or search text across files |
+| `query_data` | read | Query one collection |
+| `create_site` | write | New site from files, or from a starter |
+| `edit_files` | write | Patches, whole small files and deletions against `base_version`. Makes a draft |
+| `write_data` | write | Up to 100 creates, updates, upserts, deletes |
+| `refresh_source` | write | Fetch a source now |
+| `publish_site` | publish | Make a version live, or roll back |
+| `get_upload_link` | write | One `curl` for a whole folder, so files do not pass through the model |
+| `get_download_link` | read | The site as an archive, with data if asked |
+| `trash_site` | destructive | Take down; the owner can restore it for 30 days |
+
+Agents' data tools use the draft manifest, so an agent can fill a collection before publishing.
+
+## Console
+
+Server-rendered pages on the app origin: sites; one site (open, share, versions, data, sources and
+secrets, outside hosts, activity); connections and API keys; people; "connect an agent" with
+instructions for each. Every form post is same-origin checked.
+
+## What version 1 leaves out
+
+Agent-written server code, custom domains, live push (pages poll), several organizations on one
+server, billing, SAML and SCIM, malware scanning of public sites, webhooks, an in-chat preview.
+A hosted service for the public needs organizations and abuse handling first.

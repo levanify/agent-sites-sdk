@@ -1,0 +1,41 @@
+import type { Actor, Attribution, Role, Scope } from "./contracts.ts";
+import { SiteError } from "./errors.ts";
+
+const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
+
+export const atLeast = (role: Role | null, minimum: Role) => role !== null && RANK[role] >= RANK[minimum];
+
+/**
+ * What gets stored beside anything an actor writes. `role` is the actor's role on the site: someone
+ * signed in who was never added to it is a stranger, so what they write counts as a visitor's.
+ */
+export function attribute(actor: Actor, role: Role | null, sourceName?: string): Attribution {
+  switch (actor.kind) {
+    case "user":
+      return { origin: role ? "member" : "visitor", id: `user:${actor.userId}`, label: actor.name };
+    case "agent":
+      return { origin: "agent", id: `user:${actor.userId}`, label: `${actor.name} via ${actor.clientName}` };
+    case "visitor":
+      return { origin: "visitor", id: `visitor:${actor.visitorId}`, label: "Visitor" };
+    case "system":
+      return actor.reason === "source"
+        ? { origin: "source", id: `source:${sourceName ?? ""}`, label: `Source ${sourceName ?? ""}`.trim() }
+        : { origin: "import", id: "import", label: actor.reason === "import" ? "Import" : "Schedule" };
+  }
+}
+
+/** Agents need the scope as well as the role. People and the system are not scoped. */
+export function requireScope(actor: Actor, scope: Scope): void {
+  if (actor.kind === "agent" && !actor.scopes.includes(scope))
+    throw new SiteError(
+      "forbidden",
+      `This connection does not have the "${scope}" permission. Ask the person to reconnect and allow it.`,
+      { missingScope: scope },
+    );
+}
+
+/** For actions that change who can see a site or what it can reach. */
+export function requirePerson(actor: Actor, what: string, consoleUrl: string): asserts actor is Extract<Actor, { kind: "user" }> {
+  if (actor.kind !== "user")
+    throw new SiteError("forbidden", `Only a person can ${what}. Ask them to open ${consoleUrl}`, { consoleUrl });
+}

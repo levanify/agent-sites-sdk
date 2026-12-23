@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.local/
+.wrangler/
+.dev.vars
+.env
+*.log
+.DS_Store
+coverage/
+*.tsbuildinfo
+.terraform/
+*.tfstate*

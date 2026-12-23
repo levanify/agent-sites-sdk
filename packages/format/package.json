@@ -1,0 +1,1 @@
+{ "name": "@agent-sites/format", "version": "0.1.0", "description": "The open site format: site.json, limits, access rules and the export archive.", "type": "module", "license": "Apache-2.0", "exports": { ".": "./src/index.ts" }, "dependencies": { "zod": "4.6.7" } }

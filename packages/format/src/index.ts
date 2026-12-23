@@ -1,0 +1,231 @@
+/**
+ * The Agent Sites format, version 1.
+ *
+ * A site is a folder of static files with a `site.json` at its root. `site.json` declares what the
+ * host must provide: collections of JSON documents, who may touch them, and data the host fetches
+ * on a schedule. Nothing here names a cloud or an agent. That is what makes a site portable.
+ */
+import { z } from "zod";
+
+export const FORMAT_VERSION = 1;
+export const MANIFEST_PATH = "site.json";
+
+/** Published limits. Every host enforces the same numbers, so a site that fits one fits all. */
+export const LIMITS = {
+  filesPerSite: 2_000,
+  fileBytes: 20 * 1024 * 1024,
+  siteBytes: 100 * 1024 * 1024,
+  pathLength: 300,
+  collections: 50,
+  documentBytes: 256 * 1024,
+  documentsPerSite: 100_000,
+  writesPerBatch: 100,
+  /** Top-level fields of a document that can be filtered or sorted on. The rest are only stored. */
+  indexedFields: 20,
+  /** Filters and sorts compare at most this many characters of a string. */
+  indexedStringLength: 200,
+  filtersPerQuery: 5,
+  valuesPerInFilter: 20,
+  pageSize: 200,
+  sources: 20,
+  sourceResponseBytes: 5 * 1024 * 1024,
+  sourceRows: 2_000,
+  sourceTimeoutMs: 15_000,
+  /** Shortest time between two scheduled refreshes of one source. */
+  sourceMinIntervalMinutes: 5,
+} as const;
+
+/**
+ * Who may do something to a collection. A small closed set, so an agent cannot write a rule that is
+ * subtly wrong. Ordered from most to least open. Editors and owners always pass every rule.
+ *
+ * - `anyone`: whoever can open the site, signed in or not
+ * - `signed-in`: whoever can open the site and is signed in
+ * - `viewer`: people added to the site by name, in any role
+ * - `author`: the person who created that document (for `create`, same as `anyone`)
+ * - `editor`: editors and owners
+ */
+export const AccessLevel = z.enum(["anyone", "signed-in", "viewer", "author", "editor"]);
+export type AccessLevel = z.infer<typeof AccessLevel>;
+
+const name = z
+  .string()
+  .regex(/^[a-z][a-z0-9_-]{0,62}$/, "use lowercase letters, digits, - and _, starting with a letter");
+
+/** `localhost`, IP addresses and ports are refused here; the fetcher checks again at run time. */
+const host = z
+  .string()
+  .regex(
+    /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/,
+    'use a bare public host name such as "tile.openstreetmap.org"',
+  );
+
+export const Access = z
+  .strictObject({
+    read: AccessLevel.default("editor"),
+    create: AccessLevel.default("editor"),
+    update: AccessLevel.default("editor"),
+    delete: AccessLevel.default("editor"),
+  })
+  .describe("Anything left out is open to editors only.");
+export type Access = z.infer<typeof Access>;
+
+export const Collection = z.strictObject({
+  description: z.string().max(500).optional(),
+  /** JSON Schema (2020-12) that every document must satisfy. */
+  schema: z.record(z.string(), z.unknown()).optional(),
+  access: Access.default({ read: "editor", create: "editor", update: "editor", delete: "editor" }),
+});
+export type Collection = z.infer<typeof Collection>;
+
+/** `{{secret:NAME}}` in a header value is filled in by the host and never reaches the site. */
+export const SECRET_REFERENCE = /\{\{secret:([A-Z][A-Z0-9_]{0,62})\}\}/g;
+
+export const Source = z
+  .strictObject({
+    description: z.string().max(500).optional(),
+    url: z.url({ protocol: /^https$/, error: "use an https:// URL" }).max(2_000),
+    headers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), z.string().max(2_000)).default({}),
+    /** Five-field cron. Leave out to refresh only on request. */
+    schedule: z.string().max(100).optional(),
+    timezone: z.string().max(64).default("UTC"),
+    /** Collection that receives the result. Must be declared in `collections`. */
+    into: name,
+    /**
+     * `snapshot` stores the whole JSON response as one document with id `latest`.
+     * `rows` stores each element of the array at `items` as its own document.
+     */
+    mode: z.enum(["snapshot", "rows"]).default("snapshot"),
+    /** Dot path to the array, for example `data.results`. Empty means the response is the array. */
+    items: z.string().max(200).default(""),
+    /** Dot path inside one element that gives the document id. Required for `rows`. */
+    key: z.string().max(200).optional(),
+    /** New field name -> dot path inside one element. Left out, the element is stored as it is. */
+    fields: z.record(name.or(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,62}$/)), z.string().max(200)).optional(),
+    /** With `rows`: delete documents that this refresh did not return. */
+    prune: z.boolean().default(true),
+  })
+  .refine((s) => s.mode !== "rows" || s.key, {
+    path: ["key"],
+    message: 'mode "rows" needs "key", the path of the value that identifies each row',
+  });
+export type Source = z.infer<typeof Source>;
+
+export const Manifest = z
+  .strictObject({
+    $schema: z.string().optional(),
+    format: z.literal(FORMAT_VERSION),
+    name: z.string().min(1).max(100),
+    description: z.string().max(1_000).default(""),
+    /** Served for paths that match no file. Use "index.html" for a single-page app. */
+    fallback: z.string().optional(),
+    collections: z.record(name, Collection).default({}),
+    sources: z.record(name, Source).default({}),
+    /** Other hosts the page may load scripts, styles, images, fonts or data from. Each one needs
+     * the owner's approval in the console before browsers are told to allow it. */
+    hosts: z.array(host).max(20).default([]),
+  })
+  .superRefine((m, ctx) => {
+    const collections = Object.keys(m.collections);
+    if (collections.length > LIMITS.collections)
+      ctx.addIssue({ code: "custom", path: ["collections"], message: `at most ${LIMITS.collections}` });
+    if (Object.keys(m.sources).length > LIMITS.sources)
+      ctx.addIssue({ code: "custom", path: ["sources"], message: `at most ${LIMITS.sources}` });
+    for (const [key, source] of Object.entries(m.sources))
+      if (!collections.includes(source.into))
+        ctx.addIssue({
+          code: "custom",
+          path: ["sources", key, "into"],
+          message: `collection "${source.into}" is not declared in "collections"`,
+        });
+  });
+export type Manifest = z.infer<typeof Manifest>;
+
+export type ManifestResult =
+  | { ok: true; manifest: Manifest }
+  | { ok: false; problems: string[] };
+
+/** Parse `site.json`. Problems read as instructions, because an agent will act on them. */
+export function parseManifest(text: string): ManifestResult {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch (error) {
+    return { ok: false, problems: [`site.json is not valid JSON: ${(error as Error).message}`] };
+  }
+  const result = Manifest.safeParse(json);
+  if (result.success) return { ok: true, manifest: result.data };
+  return {
+    ok: false,
+    problems: result.error.issues.map(
+      (issue) => `site.json ${issue.path.length ? `at ${issue.path.join(".")}` : ""}: ${issue.message}`,
+    ),
+  };
+}
+
+/** Plain sentences saying who can do what. Shown before a site is published or shared. */
+export function describeAccess(manifest: Manifest): string[] {
+  const who: Record<AccessLevel, string> = {
+    anyone: "anyone who can open the site",
+    "signed-in": "anyone signed in who can open the site",
+    viewer: "people added to the site",
+    author: "the person who created the entry",
+    editor: "editors only",
+  };
+  return Object.entries(manifest.collections).map(([key, { access }]) => {
+    const parts = (["read", "create", "update", "delete"] as const).map((verb) => {
+      const level = verb === "create" && access.create === "author" ? "anyone" : access[verb];
+      return `${verb}: ${who[level]}`;
+    });
+    return `${key} (${parts.join("; ")})`;
+  });
+}
+
+/** Secret names a source refers to. */
+export function secretsUsed(source: Source): string[] {
+  const names = Object.values(source.headers).flatMap((value) =>
+    [...value.matchAll(SECRET_REFERENCE)].map((match) => match[1] as string),
+  );
+  return [...new Set(names)];
+}
+
+/** Returns the reason a path cannot be a site file, or null when it is fine. */
+export function pathProblem(path: string): string | null {
+  if (!path || path.length > LIMITS.pathLength) return `must be 1 to ${LIMITS.pathLength} characters`;
+  if (path.startsWith("/") || path.endsWith("/")) return "must not start or end with /";
+  if (path.includes("\\") || path.includes("\0")) return "must not contain \\ or NUL";
+  if (path.split("/").some((part) => part === "" || part === "." || part === ".."))
+    return "must not contain empty, . or .. segments";
+  if (path === "_sites" || path.startsWith("_sites/")) return "_sites/ is reserved for the host";
+  return null;
+}
+
+/** Layout of an export archive (.tar.gz). An export from any host imports into any other. */
+export const ARCHIVE = {
+  /** Site files live under this folder, site.json included. */
+  files: "files/",
+  /** One JSON Lines file per collection: `data/<collection>.jsonl`, each line an ArchivedDocument. */
+  data: "data/",
+  /** ArchiveInfo as JSON. */
+  info: "archive.json",
+} as const;
+
+export interface ArchivedDocument {
+  id: string;
+  data: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+  /** Who wrote it, for the reader's information. Never used to grant access after an import. */
+  origin: Origin;
+}
+
+export interface ArchiveInfo {
+  format: typeof FORMAT_VERSION;
+  exportedAt: string;
+  name: string;
+  slug: string;
+  version: number;
+}
+
+/** What kind of writer produced a document. Agents must treat `visitor` and `source` as untrusted. */
+export type Origin = "member" | "agent" | "visitor" | "source" | "import";

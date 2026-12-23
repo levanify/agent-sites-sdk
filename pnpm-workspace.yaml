@@ -1,0 +1,7 @@
+packages:
+  - packages/*
+  - targets/*
+onlyBuiltDependencies:
+  - esbuild
+  - workerd
+  - sharp

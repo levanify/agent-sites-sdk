@@ -1,0 +1,387 @@
+/**
+ * The services of the core and the types they share. Each service has one implementation, in the
+ * folder named beside it. Services take an `Actor` and check permission themselves, so no caller
+ * (console, MCP, site page, CLI) can forget to.
+ */
+import type { AccessLevel, ArchivedDocument, Manifest, Origin } from "@agent-sites/format";
+
+// ---------------------------------------------------------------------------------------------
+// Who is acting
+
+export type Role = "owner" | "editor" | "viewer";
+export type Scope = "read" | "write" | "publish";
+
+/** A person using the console or a site while signed in. */
+export interface UserActor {
+  kind: "user";
+  userId: string;
+  name: string;
+  email: string;
+}
+/** An agent holding a token a person granted. It can never do more than that person. */
+export interface AgentActor {
+  kind: "agent";
+  userId: string;
+  name: string;
+  email: string;
+  /** OAuth client or API key, for the activity log and revocation. */
+  clientId: string;
+  /** For people: "Claude Code", "Codex", or the name given to an API key. */
+  clientName: string;
+  scopes: Scope[];
+  /** Null means every site the person can open. */
+  siteIds: string[] | null;
+}
+/** Someone who opened a site without signing in. The id is random and only valid on that site. */
+export interface VisitorActor {
+  kind: "visitor";
+  visitorId: string;
+}
+/** The host itself: scheduled refreshes, imports. */
+export interface SystemActor {
+  kind: "system";
+  reason: "source" | "import" | "schedule";
+}
+export type Actor = UserActor | AgentActor | VisitorActor | SystemActor;
+
+/** Stored with every version, document and activity entry. */
+export interface Attribution {
+  origin: Origin;
+  /** Stable id used by the `author` rule: `user:<id>`, `visitor:<id>`, `source:<name>`, `import`. */
+  id: string;
+  /** "Long", "Long via Codex", "Visitor", "Source weather". */
+  label: string;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sites, members, versions                                                        -> src/sites/
+
+/** `organization`: anyone signed in to this server. Only a person can change it, never an agent. */
+export type Visibility = "private" | "organization" | "public";
+
+export interface Site {
+  id: string;
+  slug: string;
+  name: string;
+  ownerId: string;
+  visibility: Visibility;
+  /** Newest version, live or not. 0 before the first commit. */
+  draftVersion: number;
+  /** Version visitors see. Null until first published. */
+  liveVersion: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SiteWithRole extends Site {
+  role: Role;
+  /** Where it is served. `draftUrl` opens the newest version, for editors only. */
+  url: string;
+  draftUrl: string;
+}
+
+export interface Member {
+  userId: string;
+  name: string;
+  email: string;
+  role: Role;
+}
+
+export interface FileEntry {
+  hash: string;
+  size: number;
+}
+/** path -> entry */
+export type FileTree = Record<string, FileEntry>;
+
+export interface Version {
+  number: number;
+  message: string;
+  by: Attribution;
+  createdAt: string;
+  files: FileTree;
+  manifest: Manifest;
+}
+export type VersionSummary = Omit<Version, "files" | "manifest"> & { fileCount: number; live: boolean };
+
+export type FileChange =
+  | { path: string; content: Uint8Array | string }
+  /** Replace text that occurs exactly once in the current file. Edits apply in order. */
+  | { path: string; edits: { oldText: string; newText: string }[] }
+  | { path: string; delete: true };
+
+export interface PublishResult {
+  site: SiteWithRole;
+  version: number;
+  /** From `describeAccess`. */
+  access: string[];
+  /** Hosts in the manifest the owner has not approved yet; the page cannot reach them until then. */
+  hostsAwaitingApproval: string[];
+  /** Secret names sources need that nobody has entered yet. */
+  secretsMissing: string[];
+  /** Console page where a person settles the two lists above, or shares the site. */
+  consoleUrl: string;
+}
+
+export interface SitesService {
+  list(actor: Actor): Promise<SiteWithRole[]>;
+  /** By id or slug. Throws `not_found` for both missing and not permitted. Needs `minimum`, default viewer. */
+  get(actor: Actor, idOrSlug: string, minimum?: Role): Promise<SiteWithRole>;
+  create(actor: Actor, input: { name: string; slug?: string }): Promise<SiteWithRole>;
+  rename(actor: Actor, siteId: string, input: { name?: string; slug?: string }): Promise<SiteWithRole>;
+  /** Moves to trash: stops serving at once, can be restored for 30 days. Owner only. */
+  trash(actor: Actor, siteId: string): Promise<void>;
+  restore(actor: Actor, siteId: string): Promise<SiteWithRole>;
+  listTrash(actor: Actor): Promise<SiteWithRole[]>;
+
+  version(siteId: string, number: number): Promise<Version>;
+  history(actor: Actor, siteId: string): Promise<VersionSummary[]>;
+  readFile(siteId: string, entry: FileEntry): Promise<Uint8Array>;
+  /**
+   * Make a new draft version from `baseVersion`. Throws `conflict` with `{ currentVersion }` when
+   * someone else committed first. `replaceAll` drops files that are not in `changes`.
+   * The result must contain a valid site.json.
+   */
+  commit(
+    actor: Actor,
+    siteId: string,
+    input: { baseVersion: number; changes: FileChange[]; message: string; replaceAll?: boolean },
+  ): Promise<Version>;
+  /** Point visitors at a version; an older one is a rollback. Data is not rolled back. */
+  publish(actor: Actor, siteId: string, version: number): Promise<PublishResult>;
+
+  // People only: these throw `forbidden` for agents, whatever their scopes.
+  setVisibility(actor: Actor, siteId: string, visibility: Visibility): Promise<SiteWithRole>;
+  members(actor: Actor, siteId: string): Promise<Member[]>;
+  setMember(actor: Actor, siteId: string, userId: string, role: Role | null): Promise<void>;
+  /** Returns the link to send. One use, 7 days. The server sends no email. */
+  invite(actor: Actor, siteId: string, input: { email: string; role: "editor" | "viewer" }): Promise<{ url: string }>;
+  acceptInvite(actor: UserActor, token: string): Promise<SiteWithRole>;
+  approvedHosts(siteId: string): Promise<string[]>;
+  setHostApproval(actor: Actor, siteId: string, host: string, approved: boolean): Promise<void>;
+
+  activity(actor: Actor, siteId: string): Promise<ActivityEntry[]>;
+  /** Append to the activity log. Never include document contents or secrets in `detail`. */
+  record(siteId: string, actor: Actor, action: string, detail?: Record<string, unknown>): Promise<void>;
+}
+
+export interface ActivityEntry {
+  at: string;
+  by: Attribution;
+  action: string;
+  detail: Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Documents                                                                       -> src/data/
+
+export interface Document {
+  id: string;
+  /** Goes up by one on every change. Pass it back as `rev` to avoid overwriting someone. */
+  rev: number;
+  data: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+  /** Who last wrote it. */
+  by: Attribution;
+  /** True when the reader created it. */
+  mine: boolean;
+}
+
+export type Scalar = string | number | boolean | null;
+export type Condition =
+  | Scalar
+  | { eq?: Scalar; ne?: Scalar; gt?: Scalar; gte?: Scalar; lt?: Scalar; lte?: Scalar; in?: Scalar[] };
+
+/**
+ * Fields are top-level fields of `data`, or `createdAt` / `updatedAt`. Conditions are ANDed.
+ * Order: null, false, true, numbers, strings by code point. A missing field counts as null.
+ * Ties are broken by id, so pages never repeat or skip a document that did not change.
+ */
+export interface Query {
+  where?: Record<string, Condition>;
+  /** Default `createdAt`. */
+  orderBy?: string;
+  direction?: "asc" | "desc";
+  /** Default 50, at most LIMITS.pageSize. */
+  limit?: number;
+  cursor?: string;
+}
+export interface Page {
+  documents: Document[];
+  /** Pass back as `cursor`. Null on the last page. */
+  nextCursor: string | null;
+  /** Documents matching `where` that the reader may see, over all pages. */
+  total: number;
+}
+
+export type Write =
+  /** Without `id` the host makes one. With `id`, a second create of the same id is a conflict, so
+   * a client that picks the id can retry safely. */
+  | { op: "create"; collection: string; id?: string; data: Record<string, unknown> }
+  /** Top-level merge; a field set to null is stored as null. */
+  | { op: "update"; collection: string; id: string; data: Record<string, unknown>; rev?: number }
+  | { op: "replace"; collection: string; id: string; data: Record<string, unknown>; rev?: number }
+  | { op: "upsert"; collection: string; id: string; data: Record<string, unknown> }
+  | { op: "delete"; collection: string; id: string; rev?: number };
+
+/** What the data service needs to know about where a request comes from. */
+export interface DataContext {
+  siteId: string;
+  /** Rules come from this manifest: live for the published page, draft for agents and previews. */
+  manifest: Manifest;
+  actor: Actor;
+  /** Role of the actor on the site; null for visitors and signed-in non-members. */
+  role: Role | null;
+}
+
+export interface CollectionStats {
+  collection: string;
+  documents: number;
+  /** Still stored, though no longer in site.json. */
+  undeclared: boolean;
+}
+
+export interface DataService {
+  /** Same `not_found` for "does not exist" and "you may not see it". */
+  get(ctx: DataContext, collection: string, id: string): Promise<Document>;
+  query(ctx: DataContext, collection: string, query: Query): Promise<Page>;
+  /** All or nothing, in order. Returns the documents after the write; null for deletes. */
+  write(ctx: DataContext, writes: Write[]): Promise<(Document | null)[]>;
+  /** A number that changes on every write to the collection. Pages poll it cheaply. */
+  revision(ctx: DataContext, collection: string): Promise<number>;
+  stats(ctx: DataContext): Promise<CollectionStats[]>;
+  /** Editors only. Everything, in id order. */
+  exportAll(ctx: DataContext, collection: string): AsyncIterable<ArchivedDocument>;
+  /** Owner only. Replaces the collection. Keeps ids and times; origin becomes `import`. */
+  importAll(ctx: DataContext, collection: string, documents: ArchivedDocument[]): Promise<void>;
+}
+
+/** Shared by the data service and anything that explains access. In src/data/access.ts. */
+export type CanAccess = (level: AccessLevel, ctx: Pick<DataContext, "actor" | "role">, authorId: string | null) => boolean;
+
+// ---------------------------------------------------------------------------------------------
+// Data the host fetches, and the secrets it uses                                 -> src/sources/
+
+export interface SourceStatus {
+  name: string;
+  schedule: string | null;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  /** `waiting`: a secret has not been entered yet. */
+  state: "never_run" | "ok" | "failed" | "waiting";
+  /** Safe to show: never contains a header value or secret. */
+  message: string;
+}
+
+export interface SecretSummary {
+  name: string;
+  /** The only host this secret is ever sent to. */
+  host: string;
+  createdAt: string;
+}
+
+export interface SourcesService {
+  /** Called after publish: schedule what the live manifest declares, drop what it no longer does. */
+  sync(siteId: string, manifest: Manifest): Promise<void>;
+  /** Run one now, from the live manifest or, if never published, the draft. Editors and up. */
+  refresh(actor: Actor, siteId: string, source: string): Promise<SourceStatus>;
+  status(actor: Actor, siteId: string): Promise<SourceStatus[]>;
+  /** One tick. Claims due sources with a lease, so two servers never run the same one at once. */
+  runDue(): Promise<number>;
+
+  // Secrets. Owner only, people only. There is no way to read a value back.
+  listSecrets(actor: Actor, siteId: string): Promise<SecretSummary[]>;
+  setSecret(actor: Actor, siteId: string, input: { name: string; host: string; value: string }): Promise<void>;
+  deleteSecret(actor: Actor, siteId: string, name: string): Promise<void>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Moving whole sites                                                          -> src/sites/transfer.ts
+
+export interface TransferService {
+  /** Link an agent's shell can `curl -T site.tar.gz` to. One use, 15 minutes. */
+  createUpload(
+    actor: AgentActor | UserActor,
+    siteId: string,
+    input: { baseVersion: number; mode: "merge" | "replace"; message: string },
+  ): Promise<{ url: string; expiresAt: string }>;
+  /** Link to a .tar.gz in the archive layout. 15 minutes. `includeData` needs editor. */
+  createDownload(
+    actor: AgentActor | UserActor,
+    siteId: string,
+    input: { version?: number; includeData: boolean },
+  ): Promise<{ url: string; expiresAt: string }>;
+  /** Accepts a .tar.gz of a plain folder or of an export. Data in an export is ignored here. */
+  receiveUpload(token: string, body: Uint8Array): Promise<Version>;
+  sendDownload(token: string): Promise<Response>;
+  /** New site from an export, data included. */
+  importSite(actor: UserActor | AgentActor, archive: Uint8Array, input: { name?: string }): Promise<SiteWithRole>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sign-in and tokens                                                              -> src/auth/
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  /** Runs this server. The first person to sign in with the owner key. */
+  isAdmin: boolean;
+}
+
+/** An OAuth client or API key a person has let in. */
+export interface Connection {
+  id: string;
+  kind: "oauth" | "api_key";
+  name: string;
+  scopes: Scope[];
+  siteIds: string[] | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface AuthService {
+  /**
+   * Everything auth-related on the app origin: sign-in and consent pages, OIDC callback, OAuth 2.1
+   * endpoints and their .well-known metadata. Null when the path is not one of these.
+   */
+  handle(request: Request): Promise<Response | null>;
+  /** From the console session cookie. */
+  currentUser(request: Request): Promise<UserActor | null>;
+  /** From `Authorization: Bearer`, an OAuth access token for our MCP endpoint or an API key. */
+  currentAgent(request: Request): Promise<AgentActor | null>;
+  /** 401 with the WWW-Authenticate header MCP clients use to start OAuth. */
+  challenge(): Response;
+  user(userId: string): Promise<User | null>;
+  findUserByEmail(email: string): Promise<User | null>;
+  listUsers(actor: UserActor): Promise<User[]>;
+  /** One-use link that signs the person in, creating the account. Admins only. The server sends no email. */
+  createSignInLink(actor: UserActor, input: { email: string; name: string }): Promise<{ url: string }>;
+  /** Same, for an invite: called by the sites service with the invited address. */
+  signInLinkFor(email: string, returnTo: string): Promise<string>;
+  connections(actor: UserActor): Promise<Connection[]>;
+  createApiKey(
+    actor: UserActor,
+    input: { name: string; scopes: Scope[]; siteIds: string[] | null },
+  ): Promise<{ connection: Connection; key: string }>;
+  revoke(actor: UserActor, connectionId: string): Promise<void>;
+
+  // Handing a console session to a site's own origin, which cannot see the console's cookie.
+  /** One-use code, 60 seconds, bound to this user and site. */
+  createSiteCode(userId: string, siteId: string): Promise<string>;
+  /** Exchange it for a session token that only works on that site. */
+  redeemSiteCode(siteId: string, code: string): Promise<{ token: string; user: UserActor } | null>;
+  siteUser(siteId: string, token: string): Promise<UserActor | null>;
+  endSiteSession(siteId: string, token: string): Promise<void>;
+}
+
+// ---------------------------------------------------------------------------------------------
+
+export interface Services {
+  auth: AuthService;
+  sites: SitesService;
+  data: DataService;
+  sources: SourcesService;
+  transfer: TransferService;
+}
