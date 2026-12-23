@@ -16,8 +16,11 @@ export const LIMITS = {
   fileBytes: 10 * 1024 * 1024,
   /** All files of one version, unpacked. Small enough to hold in a Worker's 128 MB of memory. */
   siteBytes: 50 * 1024 * 1024,
-  /** An uploaded or exported .tar.gz, compressed. */
-  archiveBytes: 50 * 1024 * 1024,
+  /** A .tar.gz sent to a host, compressed. An export is never refused, whatever its size. */
+  archiveBytes: 60 * 1024 * 1024,
+  /** Documents in an archive being imported, unpacked, on top of `siteBytes` of files. */
+  importDataBytes: 50 * 1024 * 1024,
+  manifestBytes: 200 * 1024,
   pathLength: 300,
   collections: 50,
   documentBytes: 256 * 1024,

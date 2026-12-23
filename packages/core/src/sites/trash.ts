@@ -1,0 +1,125 @@
+import { attribute, requireScope } from "../actors.ts";
+import type { Actor, FileTree, SitesService } from "../contracts.ts";
+import { purgeSiteData } from "../data/index.ts";
+import { all, guard, guarded, sql } from "../db/sql.ts";
+import { SiteError } from "../errors.ts";
+import type { Context } from "../platform.ts";
+import type { Ports } from "../ports.ts";
+import { mayTouch, open, personOf, type SiteRow, selectSites, withRole } from "./access.ts";
+import { logged } from "./activity.ts";
+import { blobKey } from "./versions.ts";
+
+const TRASH_DAYS = 30;
+const DELETE_AT_ONCE = 1_000;
+const PURGES_PER_TICK = 10;
+
+/** Sites trashed before this can no longer be restored, only purged. */
+const cutoff = (ports: Ports) =>
+  new Date(ports.now().getTime() - TRASH_DAYS * 24 * 60 * 60 * 1000).toISOString();
+
+/** Without a permission check: the caller has made one, or made the site a moment ago. */
+export async function moveToTrash({ ports }: Context, actor: Actor, siteId: string) {
+  const at = ports.now().toISOString();
+  await ports.control.batch([
+    sql`UPDATE sites SET trashed_at = ${at}, updated_at = ${at} WHERE id = ${siteId}`,
+    logged(siteId, at, attribute(actor, "owner"), "site.trashed"),
+  ]);
+}
+
+export function createTrash(
+  context: Context,
+): Pick<SitesService, "trash" | "restore" | "listTrash"> {
+  const { ports, config } = context;
+
+  return {
+    async trash(actor, siteId) {
+      requireScope(actor, "publish");
+      const site = await open(context, actor, siteId, "owner");
+      await moveToTrash(context, actor, site.id);
+    },
+
+    async restore(actor, siteId) {
+      requireScope(actor, "publish");
+      const gone = () =>
+        new SiteError("not_found", `There is no site "${siteId}" in your trash to restore.`);
+      if (!mayTouch(actor, siteId)) throw gone();
+      const at = ports.now().toISOString();
+      await guarded(
+        ports.control,
+        [
+          guard(sql`EXISTS (SELECT 1 FROM sites WHERE id = ${siteId}
+            AND owner_id = ${personOf(actor)} AND trashed_at > ${cutoff(ports)})`),
+          sql`UPDATE sites SET trashed_at = NULL, updated_at = ${at} WHERE id = ${siteId}`,
+          logged(siteId, at, attribute(actor, "owner"), "site.restored"),
+        ],
+        gone,
+      );
+      return open(context, actor, siteId);
+    },
+
+    async listTrash(actor) {
+      requireScope(actor, "read");
+      const rows = await all<SiteRow>(
+        ports.control,
+        selectSites(
+          sql`WHERE sites.owner_id = ${personOf(actor)} AND sites.trashed_at > ${cutoff(ports)}
+            ORDER BY sites.trashed_at DESC, sites.id`,
+        ),
+      );
+      return rows
+        .filter((row) => mayTouch(actor, row.id))
+        .map((row) => withRole(config, row, "owner"));
+    },
+  };
+}
+
+async function purge(ports: Ports, id: string): Promise<void> {
+  const { control, blobs } = ports;
+  const versions = await all<{ files: string }>(
+    control,
+    sql`SELECT files FROM versions WHERE site_id = ${id}`,
+  );
+  const trees = versions.map(({ files }) => JSON.parse(files) as FileTree);
+  const hashes = new Set(trees.flatMap((tree) => Object.values(tree).map((entry) => entry.hash)));
+  const keys = [...hashes].map((hash) => blobKey(id, hash));
+  for (let i = 0; i < keys.length; i += DELETE_AT_ONCE)
+    await blobs.delete(keys.slice(i, i + DELETE_AT_ONCE));
+  await purgeSiteData(ports.siteData(id), id);
+  await control.batch([
+    sql`DELETE FROM members WHERE site_id = ${id}`,
+    sql`DELETE FROM invites WHERE site_id = ${id}`,
+    sql`DELETE FROM approved_hosts WHERE site_id = ${id}`,
+    sql`DELETE FROM secrets WHERE site_id = ${id}`,
+    sql`DELETE FROM sources WHERE site_id = ${id}`,
+    sql`DELETE FROM transfers WHERE site_id = ${id}`,
+    sql`DELETE FROM activity WHERE site_id = ${id}`,
+    sql`DELETE FROM versions WHERE site_id = ${id}`,
+    sql`DELETE FROM sites WHERE id = ${id}`,
+  ]);
+}
+
+/**
+ * Delete for good what was trashed over 30 days ago, and return how many sites that was. Runs on
+ * every tick beside the refreshes, so it does a little at a time and never throws. The site's row
+ * goes last: a purge that fails halfway is tried again on the next tick.
+ */
+export async function purgeTrash({ ports }: Context): Promise<number> {
+  let purged = 0;
+  try {
+    const sites = await all<{ id: string }>(
+      ports.control,
+      sql`SELECT id FROM sites WHERE trashed_at <= ${cutoff(ports)}
+        ORDER BY trashed_at LIMIT ${PURGES_PER_TICK}`,
+    );
+    for (const { id } of sites)
+      try {
+        await purge(ports, id);
+        purged++;
+      } catch (error) {
+        console.error(`Site ${id} was not purged: ${(error as Error).name}`);
+      }
+  } catch (error) {
+    console.error(`The trash was not purged: ${(error as Error).name}`);
+  }
+  return purged;
+}
