@@ -1,11 +1,5 @@
 export type ErrorCode =
-  | "invalid"
-  | "unauthorized"
-  | "forbidden"
-  | "not_found"
-  | "conflict"
-  | "limit"
-  | "upstream";
+  "invalid" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "limit" | "upstream";
 
 const STATUS: Record<ErrorCode, 400 | 401 | 403 | 404 | 409 | 413 | 502> = {
   invalid: 400,

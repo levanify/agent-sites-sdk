@@ -106,13 +106,13 @@ not remove it. The people-only actions above are what limit the damage.
 
 ### Data API for pages
 
-| Request | Result |
-|---|---|
-| `GET /_sites/me` | `{ signedIn, name, role }` |
-| `GET /_sites/data/{collection}?q={Query as JSON}` | `Page` |
-| `GET /_sites/data/{collection}/{id}` | `Document` |
-| `GET /_sites/data/{collection}?revision` | `{ revision }` |
-| `POST /_sites/data` `{ writes: Write[] }` | `{ documents }` |
+| Request                                           | Result                     |
+| ------------------------------------------------- | -------------------------- |
+| `GET /_sites/me`                                  | `{ signedIn, name, role }` |
+| `GET /_sites/data/{collection}?q={Query as JSON}` | `Page`                     |
+| `GET /_sites/data/{collection}/{id}`              | `Document`                 |
+| `GET /_sites/data/{collection}?revision`          | `{ revision }`             |
+| `POST /_sites/data` `{ writes: Write[] }`         | `{ documents }`            |
 
 Errors are `{ error: { code, message, ...details } }`. In documents sent to pages, `by` holds only
 `origin` and `label`, and a member's label is hidden from readers below viewer.
@@ -149,21 +149,21 @@ Runs are therefore at least once; storing the same result twice is harmless.
 One stateless endpoint, `{app}/mcp`, serving protocol 2026-07-28 and older clients from the same URL.
 OAuth 2.1 with client ID metadata documents and dynamic registration, or an API key as a bearer token.
 
-| Tool | Kind | Does |
-|---|---|---|
-| `get_guide` | read | How to build a site: format, client library, examples. For agents without the skill |
-| `list_sites` | read | Sites this connection can open |
-| `get_site` | read | Files, manifest, collections with counts, sources, versions, URLs |
-| `read_files` | read | File contents from a version, with paging; or search text across files |
-| `query_data` | read | Query one collection |
-| `create_site` | write | New site from files, or from a starter |
-| `edit_files` | write | Patches, whole small files and deletions against `base_version`. Makes a draft |
-| `write_data` | write | Up to 100 creates, updates, upserts, deletes |
-| `refresh_source` | write | Fetch a source now |
-| `publish_site` | publish | Make a version live, or roll back |
-| `get_upload_link` | write | One `curl` for a whole folder, so files do not pass through the model |
-| `get_download_link` | read | The site as an archive, with data if asked |
-| `trash_site` | destructive | Take down; the owner can restore it for 30 days |
+| Tool                | Kind        | Does                                                                                |
+| ------------------- | ----------- | ----------------------------------------------------------------------------------- |
+| `get_guide`         | read        | How to build a site: format, client library, examples. For agents without the skill |
+| `list_sites`        | read        | Sites this connection can open                                                      |
+| `get_site`          | read        | Files, manifest, collections with counts, sources, versions, URLs                   |
+| `read_files`        | read        | File contents from a version, with paging; or search text across files              |
+| `query_data`        | read        | Query one collection                                                                |
+| `create_site`       | write       | New site from files, or from a starter                                              |
+| `edit_files`        | write       | Patches, whole small files and deletions against `base_version`. Makes a draft      |
+| `write_data`        | write       | Up to 100 creates, updates, upserts, deletes                                        |
+| `refresh_source`    | write       | Fetch a source now                                                                  |
+| `publish_site`      | publish     | Make a version live, or roll back                                                   |
+| `get_upload_link`   | write       | One `curl` for a whole folder, so files do not pass through the model               |
+| `get_download_link` | read        | The site as an archive, with data if asked                                          |
+| `trash_site`        | destructive | Take down; the owner can restore it for 30 days                                     |
 
 Agents' data tools use the draft manifest, so an agent can fill a collection before publishing.
 

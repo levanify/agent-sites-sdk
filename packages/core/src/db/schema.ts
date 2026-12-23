@@ -69,13 +69,26 @@ const SITE_DATA: string[][] = [
  * migration and its version row commit together, and the loser of a race sees the row and moves on.
  * Where both schemas share one database, `guards` is created only once.
  */
-export async function migrate(db: Sql, schema: "control" | "site_data" | "auth", steps?: string[][]): Promise<void> {
+export async function migrate(
+  db: Sql,
+  schema: "control" | "site_data" | "auth",
+  steps?: string[][],
+): Promise<void> {
   const migrations = steps ?? (schema === "control" ? CONTROL : SITE_DATA);
   await db.batch([
-    { sql: `CREATE TABLE IF NOT EXISTS migrations (name TEXT NOT NULL, step INTEGER NOT NULL, PRIMARY KEY (name, step))` },
+    {
+      sql: `CREATE TABLE IF NOT EXISTS migrations (name TEXT NOT NULL, step INTEGER NOT NULL, PRIMARY KEY (name, step))`,
+    },
   ]);
   const applied = async () =>
-    Number((await first<{ n: number }>(db, { sql: `SELECT COUNT(*) AS n FROM migrations WHERE name = ?`, params: [schema] }))?.n ?? 0);
+    Number(
+      (
+        await first<{ n: number }>(db, {
+          sql: `SELECT COUNT(*) AS n FROM migrations WHERE name = ?`,
+          params: [schema],
+        })
+      )?.n ?? 0,
+    );
   for (let step = await applied(); step < migrations.length; step++) {
     const statements: Statement[] = (migrations[step] as string[]).map((text) => ({
       sql: text
@@ -83,7 +96,10 @@ export async function migrate(db: Sql, schema: "control" | "site_data" | "auth",
         .replace(/^CREATE TABLE guards/, "CREATE TABLE IF NOT EXISTS guards"),
     }));
     try {
-      await db.batch([{ sql: `INSERT INTO migrations (name, step) VALUES (?, ?)`, params: [schema, step] }, ...statements]);
+      await db.batch([
+        { sql: `INSERT INTO migrations (name, step) VALUES (?, ?)`, params: [schema, step] },
+        ...statements,
+      ]);
     } catch (error) {
       if ((await applied()) <= step) throw error;
     }

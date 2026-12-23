@@ -1,1 +1,24 @@
-{ "name": "@agent-sites/core", "version": "0.1.0", "description": "Everything that must behave the same on every cloud.", "type": "module", "license": "Apache-2.0", "exports": { ".": "./src/index.ts", "./testing": "./test/conformance.ts" }, "dependencies": { "@agent-sites/format": "workspace:*", "@agent-sites/client": "workspace:*", "hono": "5.0.5", "zod": "4.6.7" } }
+{
+  "name": "@agent-sites/core",
+  "version": "0.1.0",
+  "description": "Everything that must behave the same on every cloud.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./test/conformance.ts"
+  },
+  "dependencies": {
+    "@agent-sites/client": "workspace:*",
+    "@agent-sites/format": "workspace:*",
+    "@better-auth/api-key": "1.7.31",
+    "@better-auth/oauth-provider": "1.7.31",
+    "@cfworker/json-schema": "^4.1.9",
+    "@modelcontextprotocol/server": "2.6.0",
+    "better-auth": "1.7.31",
+    "croner": "11.2.0",
+    "hono": "5.0.5",
+    "modern-tar": "0.8.7",
+    "zod": "4.6.7"
+  }
+}

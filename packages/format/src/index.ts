@@ -50,7 +50,10 @@ export type AccessLevel = z.infer<typeof AccessLevel>;
 
 const name = z
   .string()
-  .regex(/^[a-z][a-z0-9_-]{0,62}$/, "use lowercase letters, digits, - and _, starting with a letter");
+  .regex(
+    /^[a-z][a-z0-9_-]{0,62}$/,
+    "use lowercase letters, digits, - and _, starting with a letter",
+  );
 
 /** `localhost`, IP addresses and ports are refused here; the fetcher checks again at run time. */
 const host = z
@@ -101,7 +104,9 @@ export const Source = z
     /** Dot path inside one element that gives the document id. Required for `rows`. */
     key: z.string().max(200).optional(),
     /** New field name -> dot path inside one element. Left out, the element is stored as it is. */
-    fields: z.record(name.or(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,62}$/)), z.string().max(200)).optional(),
+    fields: z
+      .record(name.or(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,62}$/)), z.string().max(200))
+      .optional(),
     /** With `rows`: delete documents that this refresh did not return. */
     prune: z.boolean().default(true),
   })
@@ -128,7 +133,11 @@ export const Manifest = z
   .superRefine((m, ctx) => {
     const collections = Object.keys(m.collections);
     if (collections.length > LIMITS.collections)
-      ctx.addIssue({ code: "custom", path: ["collections"], message: `at most ${LIMITS.collections}` });
+      ctx.addIssue({
+        code: "custom",
+        path: ["collections"],
+        message: `at most ${LIMITS.collections}`,
+      });
     if (Object.keys(m.sources).length > LIMITS.sources)
       ctx.addIssue({ code: "custom", path: ["sources"], message: `at most ${LIMITS.sources}` });
     for (const [key, source] of Object.entries(m.sources))
@@ -141,9 +150,7 @@ export const Manifest = z
   });
 export type Manifest = z.infer<typeof Manifest>;
 
-export type ManifestResult =
-  | { ok: true; manifest: Manifest }
-  | { ok: false; problems: string[] };
+export type ManifestResult = { ok: true; manifest: Manifest } | { ok: false; problems: string[] };
 
 /** Parse `site.json`. Problems read as instructions, because an agent will act on them. */
 export function parseManifest(text: string): ManifestResult {
@@ -158,7 +165,8 @@ export function parseManifest(text: string): ManifestResult {
   return {
     ok: false,
     problems: result.error.issues.map(
-      (issue) => `site.json ${issue.path.length ? `at ${issue.path.join(".")}` : ""}: ${issue.message}`,
+      (issue) =>
+        `site.json ${issue.path.length ? `at ${issue.path.join(".")}` : ""}: ${issue.message}`,
     ),
   };
 }
@@ -191,7 +199,8 @@ export function secretsUsed(source: Source): string[] {
 
 /** Returns the reason a path cannot be a site file, or null when it is fine. */
 export function pathProblem(path: string): string | null {
-  if (!path || path.length > LIMITS.pathLength) return `must be 1 to ${LIMITS.pathLength} characters`;
+  if (!path || path.length > LIMITS.pathLength)
+    return `must be 1 to ${LIMITS.pathLength} characters`;
   if (path.startsWith("/") || path.endsWith("/")) return "must not start or end with /";
   if (path.includes("\\") || path.includes("\0")) return "must not contain \\ or NUL";
   if (path.split("/").some((part) => part === "" || part === "." || part === ".."))

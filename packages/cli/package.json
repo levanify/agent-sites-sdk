@@ -1,1 +1,14 @@
-{ "name": "@agent-sites/cli", "version": "0.1.0", "description": "Move sites between a folder and any Agent Sites server.", "type": "module", "license": "Apache-2.0", "bin": { "agent-sites": "./dist/cli.js" }, "dependencies": { "@agent-sites/format": "workspace:*" } }
+{
+  "name": "@agent-sites/cli",
+  "version": "0.1.0",
+  "description": "Move sites between a folder and any Agent Sites server.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "bin": {
+    "agent-sites": "./dist/cli.js"
+  },
+  "dependencies": {
+    "@agent-sites/format": "workspace:*",
+    "modern-tar": "0.8.7"
+  }
+}

@@ -1,0 +1,79 @@
+/** In-memory ports for tests. The real drivers live in targets/. */
+import { DatabaseSync } from "node:sqlite";
+import { migrate } from "../src/db/schema.ts";
+import { GuardFailed } from "../src/db/sql.ts";
+import type { Blobs, Config, Outbound, Ports, Sql, SqlResult } from "../src/ports.ts";
+
+export function memorySql(): Sql {
+  const db = new DatabaseSync(":memory:");
+  return {
+    dialect: "sqlite",
+    async batch(statements) {
+      db.exec("BEGIN");
+      try {
+        const results: SqlResult[] = statements.map(({ sql, params = [] }) => {
+          const prepared = db.prepare(sql);
+          const rows = prepared.all(...params) as SqlResult["rows"];
+          const { n } = db.prepare("SELECT changes() AS n").get() as { n: number };
+          return { rows, changes: n };
+        });
+        db.exec("COMMIT");
+        return results;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        if (/CHECK constraint failed: ok = 1/.test((error as Error).message))
+          throw new GuardFailed();
+        throw error;
+      }
+    },
+  };
+}
+
+export function memoryBlobs(): Blobs {
+  const store = new Map<string, Uint8Array>();
+  return {
+    async put(key, bytes) {
+      store.set(key, bytes.slice());
+    },
+    async get(key) {
+      return store.get(key)?.slice() ?? null;
+    },
+    async delete(keys) {
+      for (const key of keys) store.delete(key);
+    },
+  };
+}
+
+export interface TestPorts extends Ports {
+  /** Set to move the clock. */
+  clock: Date;
+}
+
+export async function testPorts(
+  outbound: Outbound = async () => new Response("no network", { status: 500 }),
+): Promise<TestPorts> {
+  const control = memorySql();
+  const siteData = memorySql();
+  await migrate(control, "control");
+  await migrate(siteData, "site_data");
+  return {
+    control,
+    siteData: () => siteData,
+    blobs: memoryBlobs(),
+    outbound,
+    clock: new Date("2027-01-15T08:00:00.000Z"),
+    now() {
+      return this.clock;
+    },
+    defer(work) {
+      void work;
+    },
+  };
+}
+
+export const testConfig: Config = {
+  appOrigin: "http://localhost:8787",
+  sitesHost: "localhost:8787",
+  masterKey: "dGVzdC1tYXN0ZXIta2V5LTMyLWJ5dGVzLWxvbmctISE=",
+  ownerKey: "test-owner-key",
+};

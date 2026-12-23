@@ -66,5 +66,11 @@ export interface Config {
   /** Signs the holder in as the server's owner. Needed for first sign-in. */
   ownerKey: string;
   /** Any OpenID Connect provider: Entra ID, Okta, Google, Cognito, Keycloak. */
-  oidc?: { issuer: string; clientId: string; clientSecret: string; label?: string; allowedDomains?: string[] };
+  oidc?: {
+    issuer: string;
+    clientId: string;
+    clientSecret: string;
+    label?: string;
+    allowedDomains?: string[];
+  };
 }

@@ -1,1 +1,17 @@
-{ "name": "@agent-sites/cloudflare", "version": "0.1.0", "description": "Agent Sites server for Cloudflare Workers.", "type": "module", "private": true, "license": "Apache-2.0", "dependencies": { "@agent-sites/core": "workspace:*", "@agent-sites/format": "workspace:*" } }
+{
+  "name": "@agent-sites/cloudflare",
+  "version": "0.1.0",
+  "description": "Agent Sites server for Cloudflare Workers.",
+  "type": "module",
+  "private": true,
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@agent-sites/core": "workspace:*",
+    "@agent-sites/format": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "miniflare": "^5.20261217.1",
+    "wrangler": "4.177.0"
+  }
+}

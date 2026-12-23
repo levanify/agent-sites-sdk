@@ -1,4 +1,4 @@
-import { SiteError } from "../errors.ts";
+import type { SiteError } from "../errors.ts";
 import type { Sql, SqlResult, SqlValue, Statement } from "../ports.ts";
 
 /** Tagged template for a Statement: sql`SELECT * FROM sites WHERE id = ${id}` */

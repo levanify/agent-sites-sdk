@@ -102,7 +102,10 @@ export interface Version {
   files: FileTree;
   manifest: Manifest;
 }
-export type VersionSummary = Omit<Version, "files" | "manifest"> & { fileCount: number; live: boolean };
+export type VersionSummary = Omit<Version, "files" | "manifest"> & {
+  fileCount: number;
+  live: boolean;
+};
 
 export type FileChange =
   | { path: string; content: Uint8Array | string }
@@ -128,7 +131,11 @@ export interface SitesService {
   /** By id or slug. Throws `not_found` for both missing and not permitted. Needs `minimum`, default viewer. */
   get(actor: Actor, idOrSlug: string, minimum?: Role): Promise<SiteWithRole>;
   create(actor: Actor, input: { name: string; slug?: string }): Promise<SiteWithRole>;
-  rename(actor: Actor, siteId: string, input: { name?: string; slug?: string }): Promise<SiteWithRole>;
+  rename(
+    actor: Actor,
+    siteId: string,
+    input: { name?: string; slug?: string },
+  ): Promise<SiteWithRole>;
   /** Moves to trash: stops serving at once, can be restored for 30 days. Owner only. */
   trash(actor: Actor, siteId: string): Promise<void>;
   restore(actor: Actor, siteId: string): Promise<SiteWithRole>;
@@ -155,14 +162,23 @@ export interface SitesService {
   members(actor: Actor, siteId: string): Promise<Member[]>;
   setMember(actor: Actor, siteId: string, userId: string, role: Role | null): Promise<void>;
   /** Returns the link to send. One use, 7 days. The server sends no email. */
-  invite(actor: Actor, siteId: string, input: { email: string; role: "editor" | "viewer" }): Promise<{ url: string }>;
+  invite(
+    actor: Actor,
+    siteId: string,
+    input: { email: string; role: "editor" | "viewer" },
+  ): Promise<{ url: string }>;
   acceptInvite(actor: UserActor, token: string): Promise<SiteWithRole>;
   approvedHosts(siteId: string): Promise<string[]>;
   setHostApproval(actor: Actor, siteId: string, host: string, approved: boolean): Promise<void>;
 
   activity(actor: Actor, siteId: string): Promise<ActivityEntry[]>;
   /** Append to the activity log. Never include document contents or secrets in `detail`. */
-  record(siteId: string, actor: Actor, action: string, detail?: Record<string, unknown>): Promise<void>;
+  record(
+    siteId: string,
+    actor: Actor,
+    action: string,
+    detail?: Record<string, unknown>,
+  ): Promise<void>;
 }
 
 export interface ActivityEntry {
@@ -191,7 +207,15 @@ export interface Document {
 export type Scalar = string | number | boolean | null;
 export type Condition =
   | Scalar
-  | { eq?: Scalar; ne?: Scalar; gt?: Scalar; gte?: Scalar; lt?: Scalar; lte?: Scalar; in?: Scalar[] };
+  | {
+      eq?: Scalar;
+      ne?: Scalar;
+      gt?: Scalar;
+      gte?: Scalar;
+      lt?: Scalar;
+      lte?: Scalar;
+      in?: Scalar[];
+    };
 
 /**
  * Fields are top-level fields of `data`, or `createdAt` / `updatedAt`. Conditions are ANDed.
@@ -258,7 +282,11 @@ export interface DataService {
 }
 
 /** Shared by the data service and anything that explains access. In src/data/access.ts. */
-export type CanAccess = (level: AccessLevel, ctx: Pick<DataContext, "actor" | "role">, authorId: string | null) => boolean;
+export type CanAccess = (
+  level: AccessLevel,
+  ctx: Pick<DataContext, "actor" | "role">,
+  authorId: string | null,
+) => boolean;
 
 // ---------------------------------------------------------------------------------------------
 // Data the host fetches, and the secrets it uses                                 -> src/sources/
@@ -292,7 +320,11 @@ export interface SourcesService {
 
   // Secrets. Owner only, people only. There is no way to read a value back.
   listSecrets(actor: Actor, siteId: string): Promise<SecretSummary[]>;
-  setSecret(actor: Actor, siteId: string, input: { name: string; host: string; value: string }): Promise<void>;
+  setSecret(
+    actor: Actor,
+    siteId: string,
+    input: { name: string; host: string; value: string },
+  ): Promise<void>;
   deleteSecret(actor: Actor, siteId: string, name: string): Promise<void>;
 }
 
@@ -316,7 +348,11 @@ export interface TransferService {
   receiveUpload(token: string, body: Uint8Array): Promise<Version>;
   sendDownload(token: string): Promise<Response>;
   /** New site from an export, data included. */
-  importSite(actor: UserActor | AgentActor, archive: Uint8Array, input: { name?: string }): Promise<SiteWithRole>;
+  importSite(
+    actor: UserActor | AgentActor,
+    archive: Uint8Array,
+    input: { name?: string },
+  ): Promise<SiteWithRole>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -357,7 +393,10 @@ export interface AuthService {
   findUserByEmail(email: string): Promise<User | null>;
   listUsers(actor: UserActor): Promise<User[]>;
   /** One-use link that signs the person in, creating the account. Admins only. The server sends no email. */
-  createSignInLink(actor: UserActor, input: { email: string; name: string }): Promise<{ url: string }>;
+  createSignInLink(
+    actor: UserActor,
+    input: { email: string; name: string },
+  ): Promise<{ url: string }>;
   /** Same, for an invite: called by the sites service with the invited address. */
   signInLinkFor(email: string, returnTo: string): Promise<string>;
   connections(actor: UserActor): Promise<Connection[]>;
