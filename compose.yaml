@@ -1,0 +1,46 @@
+# docker compose up
+#   One server, with SQLite and files in a volume, at http://localhost:8787. It prints the owner key.
+#
+# DATABASE_URL=postgres://postgres:agent-sites@postgres/postgres docker compose --profile postgres up
+#   The same with Postgres.
+#
+# For production, put NODE_ENV=production, APP_ORIGIN, SITES_HOST, MASTER_KEY and OWNER_KEY in `.env`
+# and a proxy that ends TLS in front.
+services:
+  server:
+    build: .
+    image: agent-sites
+    ports: ["127.0.0.1:${PORT:-8787}:${PORT:-8787}"]
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: ${PORT:-8787}
+      DATABASE_URL: ${DATABASE_URL:-}
+    env_file:
+      - path: .env
+        required: false
+    volumes: ["data:/data"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+    stop_grace_period: 30s
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  postgres:
+    profiles: [postgres]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agent-sites}
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username", "postgres"]
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  data:
+  postgres:

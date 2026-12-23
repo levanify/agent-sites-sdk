@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/.local
+**/.wrangler
+**/.dev.vars
+**/.env*
+**/*.log
+.git
+docs
+infra
+examples
+plugin

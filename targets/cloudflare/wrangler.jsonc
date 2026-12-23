@@ -1,0 +1,49 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "agent-sites",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-15",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // 1. The console, and the domain sites are served under. Use two separate domains, so that a page
+  //    written by an agent never shares a domain with the console.
+  "vars": {
+    "APP_ORIGIN": "https://sites.example.com",
+    "SITES_HOST": "example-sites.com"
+    // Optional sign-in with your identity provider. OIDC_CLIENT_SECRET is a secret, see 4.
+    // "OIDC_ISSUER": "", "OIDC_CLIENT_ID": "", "OIDC_LABEL": "", "OIDC_ALLOWED_DOMAINS": ""
+  },
+
+  // 2. Send both to this Worker. The wildcard needs a proxied DNS record: AAAA * -> 100::
+  "routes": [
+    { "pattern": "sites.example.com", "custom_domain": true },
+    { "pattern": "*.example-sites.com/*", "zone_name": "example-sites.com" }
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // 3. Accounts, sites and versions. Create with `wrangler d1 create agent-sites`, paste the id.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "agent-sites",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  // Files. Create with `wrangler r2 bucket create agent-sites`.
+  "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "agent-sites" }],
+  // Documents: one SQLite database per site, made on first use.
+  "durable_objects": { "bindings": [{ "name": "SITE_DATA", "class_name": "SiteData" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteData"] }],
+
+  // 4. Secrets, set with `wrangler secret put <name>`:
+  //    MASTER_KEY          openssl rand -base64 32
+  //    OWNER_KEY           openssl rand -hex 24     signs you in as the server's owner
+  //    OIDC_CLIENT_SECRET  only with OIDC
+  //    `deploy` refuses to go live without the first two.
+  "secrets": { "required": ["MASTER_KEY", "OWNER_KEY"] },
+
+  // Scheduled sources.
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true }
+}
