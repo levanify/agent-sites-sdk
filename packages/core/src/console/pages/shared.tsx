@@ -31,6 +31,7 @@ const DONE = {
   visibility: "Saved who can open this site.",
   member: "Saved.",
   removed: "Removed. They can no longer open this site as a member.",
+  "person-removed": "Removed from this server. Their sites are in your trash for 30 days.",
   allowed: "Allowed. The page can load from that host now.",
   blocked: "Removed. The page can no longer load from that host.",
   secret: "Secret saved. Refresh the source to use it now.",
@@ -155,7 +156,7 @@ export function Plate({ site, big }: { site: SiteWithRole; big?: boolean }) {
 
 export const OPEN_TO: Record<Visibility, string> = {
   private: "Only people added to it",
-  organization: "Anyone signed in to this server",
+  organization: "Every member of this server",
   public: "Anyone with the address",
 };
 

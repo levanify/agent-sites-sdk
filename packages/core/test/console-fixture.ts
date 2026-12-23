@@ -24,6 +24,7 @@ export const long: UserActor = {
   userId: "user_long",
   name: "Long",
   email: "long@example.com",
+  guest: false,
 };
 const byCodex = { origin: "agent", id: "user:user_long", label: "Long via Codex" } as const;
 const byClaude = { origin: "agent", id: "user:user_long", label: "Long via Claude Code" } as const;
@@ -194,12 +195,6 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
       return [
         { at: ago(120), by: byCodex, action: "version.committed", detail: { version: 9 } },
         {
-          at: ago(180),
-          by: visitor,
-          action: "reported",
-          detail: { reason: "the reason a visitor typed" },
-        },
-        {
           at: ago(300),
           by: byLong,
           action: "visibility.changed",
@@ -350,7 +345,13 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
 
   const auth: Partial<AuthService> = {
     currentUser: async () => (scenario === "signed-out" ? null : long),
-    user: async () => ({ id: long.userId, name: long.name, email: long.email, isAdmin }),
+    user: async () => ({
+      id: long.userId,
+      name: long.name,
+      email: long.email,
+      isAdmin,
+      guest: false,
+    }),
     connections: async () =>
       scenario === "empty"
         ? []
@@ -391,9 +392,20 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
     listUsers: async () => {
       adminOnly();
       return [
-        { id: long.userId, name: long.name, email: long.email, isAdmin: true },
-        { id: "user_ann", name: "Ann Lee", email: "ann.lee@example.com", isAdmin: false },
+        { id: long.userId, name: long.name, email: long.email, isAdmin: true, guest: false },
+        {
+          id: "user_ann",
+          name: "Ann Lee",
+          email: "ann.lee@example.com",
+          isAdmin: false,
+          guest: false,
+        },
+        { id: "user_gus", name: "Gus", email: "gus@example.net", isAdmin: false, guest: true },
       ];
+    },
+    removeUser: async (_actor, userId) => {
+      adminOnly();
+      called("removeUser", userId);
     },
     createSignInLink: async (_actor, input) => {
       called("createSignInLink", input);

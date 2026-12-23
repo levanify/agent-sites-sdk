@@ -60,7 +60,13 @@ test("instructions fit, and both starters are complete and small", async () => {
 
 test("get_guide starts with how to start", async () => {
   const { connect } = await setup();
-  const { ok } = await connect({ kind: "user", userId: "u", name: "Ann", email: "a@example.com" });
+  const { ok } = await connect({
+    kind: "user",
+    userId: "u",
+    name: "Ann",
+    email: "a@example.com",
+    guest: false,
+  });
   expect((await ok("get_guide")).data).toEqual({ topic: "start", markdown: GUIDE.start });
   expect((await ok("get_guide", { topic: "sources" })).text).toBe(GUIDE.sources);
 });

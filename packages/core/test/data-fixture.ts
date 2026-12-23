@@ -10,6 +10,7 @@ export const user = (id: string): Actor => ({
   userId: id,
   name: id,
   email: `${id}@example.com`,
+  guest: false,
 });
 export const visitor = (id: string): Actor => ({ kind: "visitor", visitorId: id });
 export const agent = (id: string, scopes: Scope[]): Actor => ({
@@ -17,6 +18,7 @@ export const agent = (id: string, scopes: Scope[]): Actor => ({
   userId: id,
   name: id,
   email: `${id}@example.com`,
+  guest: false,
   clientId: "c",
   clientName: "Codex",
   scopes,

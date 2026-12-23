@@ -1,9 +1,13 @@
 import { Field, htmlPage } from "../layout.tsx";
-import { Flash, once, type PageHandler, Section, text, unknownForm } from "./shared.tsx";
+import { Act, done, Flash, once, type PageHandler, Section, text, unknownForm } from "./shared.tsx";
 
-/** The auth service refuses both calls for anyone who is not an admin. */
+/** The auth service refuses these calls for anyone who is not an admin. */
 export const peoplePage: PageHandler = async (visit, form) => {
-  const { services, user, viewer, url } = visit;
+  const { services, config, user, viewer, url } = visit;
+  if (form?.get("do") === "remove") {
+    await services.auth.removeUser(user, text(form, "user", "the person"));
+    return done("/people", "person-removed");
+  }
   if (form) {
     if (form.get("do") !== "create-link") throw unknownForm();
     const email = text(form, "email", "an email address");
@@ -42,15 +46,36 @@ export const peoplePage: PageHandler = async (visit, form) => {
                   <h3>{person.name}</h3>
                   <small>{person.email}</small>
                 </div>
-                {person.isAdmin && <span>Admin</span>}
+                {person.isAdmin ? (
+                  <span>Admin</span>
+                ) : (
+                  <div class="row">
+                    {person.guest && <span>Guest</span>}
+                    <Act
+                      action="remove"
+                      values={{ user: person.id }}
+                      look="text"
+                      label={`Remove ${person.name} from this server`}
+                      confirm={`Remove ${person.name} from this server? Everything they are signed in to and every agent they connected stops at once. Their sites close and move to your trash, where you can restore them for 30 days.${
+                        config.oidc
+                          ? " They can come back through your sign-in provider, so remove them there first."
+                          : ""
+                      }`}
+                    >
+                      Remove
+                    </Act>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
         </Section>
         <Section id="add" title="Let someone in">
           <p class="prose">
-            Creates a link that signs the person in, with a new account if they have none. Being on
-            the server lets them open sites shared with everyone signed in, and make their own.
+            Creates a link that signs the person in and makes them a member, with a new account if
+            they have none. Members open sites shared with every member and make their own. Guests
+            came through an invite to a site and open only the sites they were added to. To make a
+            guest a member, create a link for their email address.
           </p>
           <form method="post" class="stack">
             <Field label="Name" name="name" required maxlength={100} autocomplete="off" />

@@ -1,12 +1,11 @@
-import { LIMITS } from "@agent-sites/format";
-import { type OutputUnit, Validator } from "@cfworker/json-schema";
+import { LIMITS, schemaValidator, TooMuchWork, Work } from "@agent-sites/format";
 import { attribute, requireScope } from "../actors.ts";
 import type { DataContext, Document, Write } from "../contracts.ts";
 import { first, GuardFailed, guard, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
-import type { Sql, Statement } from "../ports.ts";
-import { canAccess, denied, isDeclared, rulesOf, undeclared } from "./access.ts";
+import type { Ports, Sql, SqlResult, Statement } from "../ports.ts";
+import { canAccess, denied, isDeclared, isEditor, rulesOf, undeclared } from "./access.ts";
 import {
   bumpRevision,
   chunks,
@@ -18,16 +17,28 @@ import {
   toDocument,
 } from "./documents.ts";
 import { ID, toJson } from "./fields.ts";
+import { limitStrangers } from "./limits.ts";
 
 /** At least one of the writers racing for a document succeeds in each round, so this many can race. */
 const ATTEMPTS = 20;
+
+/** Steps of checking against schemas in one call, about 0.1 s, so that no schema can stop a server. */
+const SCHEMA_WORK = 10_000_000;
+
+/**
+ * The rev of a new document has to be above the collection's revision, which is only known once the
+ * batch has run. Until then `rev` counts from there.
+ */
+type NextRow = DocumentRow & { isNew: boolean };
 
 /** A document the batch touches: as it was read, and as the writes so far leave it. */
 interface Touched {
   collection: string;
   id: string;
   before: DocumentRow | null;
-  after: DocumentRow | null;
+  after: NextRow | null;
+  /** How often it was written, which is as far as a new document's `rev` can have got. */
+  writes: number;
 }
 
 /**
@@ -36,35 +47,56 @@ interface Touched {
  * update without `rev` never undoes someone else's change to other fields.
  */
 export async function writeDocuments(
-  db: Sql,
-  now: Date,
+  ports: Ports,
   ctx: DataContext,
   input: Write[],
 ): Promise<(Document | null)[]> {
   requireScope(ctx.actor, "write");
   const writes = checkWrites(input);
   if (writes.length === 0) return [];
-  const validate = schemaValidator(ctx);
+  const db = ports.siteData(ctx.siteId);
+  await limitStrangers(ports, ctx, writes.length);
+  const validate = schemaChecker(ctx);
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const touched = await readTouched(db, ctx.siteId, writes);
     const results = writes.map((write, index) =>
-      applyWrite(ctx, touched.get(keyOf(write)) as Touched, write, now, (data) =>
-        validate(write.collection, data, `writes[${index}]`),
+      applyWrite(ctx, touched.get(keyOf(write)) as Touched, write, ports.now(), (data, isHidden) =>
+        validate(write.collection, data, `writes[${index}]`, isHidden),
       ),
     );
+    const groups = byCollection([...touched.values()]);
+    let saved: SqlResult[];
     try {
-      await db.batch(await saveTouched(db, ctx.siteId, [...touched.values()]));
-      return results;
+      saved = await db.batch(await saveTouched(db, ctx.siteId, groups));
     } catch (error) {
-      if (!(error instanceof GuardFailed)) throw error;
+      if (error instanceof GuardFailed) continue;
+      throw error;
     }
+    const start = new Map(
+      groups.map(([collection, documents], index) => [
+        collection,
+        Number(saved[index]?.rows[0]?.revision) - countWrites(documents),
+      ]),
+    );
+    return results.map(
+      (result, index) =>
+        result && {
+          ...result.document,
+          rev:
+            result.document.rev +
+            (result.isNew ? (start.get(writes[index]?.collection as string) ?? 0) : 0),
+        },
+    );
   }
   throw new SiteError(
     "conflict",
     "Too many others are writing to the same documents right now. Nothing was stored. Try again.",
   );
 }
+
+const countWrites = (documents: Touched[]) =>
+  documents.reduce((sum, { writes }) => sum + writes, 0);
 
 const keyOf = (write: { collection: string; id: string }) => `${write.collection} ${write.id}`;
 
@@ -109,7 +141,7 @@ async function readTouched(
   const touched = new Map<string, Touched>(
     writes.map(({ collection, id }) => [
       keyOf({ collection, id }),
-      { collection, id, before: null, after: null },
+      { collection, id, before: null, after: null, writes: 0 },
     ]),
   );
   const reads = byCollection([...touched.values()]).flatMap(([collection, documents]) =>
@@ -127,7 +159,7 @@ async function readTouched(
     for (const row of rows as unknown as (DocumentRow & { collection: string })[]) {
       const document = touched.get(keyOf(row)) as Touched;
       document.before = row;
-      document.after = row;
+      document.after = { ...row, isNew: false };
     }
   return touched;
 }
@@ -138,9 +170,10 @@ function applyWrite(
   document: Touched,
   write: IdentifiedWrite,
   now: Date,
-  validate: (data: Record<string, unknown>) => string,
-): Document | null {
+  validate: (data: Record<string, unknown>, isHidden: boolean) => string,
+): { document: Document; isNew: boolean } | null {
   const { collection, id } = write;
+  document.writes++;
   const current = document.after;
   const rules = rulesOf(ctx, collection);
   if (write.op !== "delete" && !isDeclared(ctx, collection)) throw undeclared(collection);
@@ -164,20 +197,19 @@ function applyWrite(
     throw denied(rule, collection, rules[rule]);
   }
 
+  // Who may write but not read learns nothing about what was there: not its rev, not its size.
+  const canRead = canAccess(rules.read, ctx, current?.author_id ?? null);
+  const currentRev = current && !current.isNew && canRead ? current.rev : undefined;
   const conflict = (message: string) =>
-    new SiteError("conflict", `${message} Nothing was stored.`, {
-      collection,
-      id,
-      currentRev: current?.rev ?? null,
-    });
+    new SiteError("conflict", `${message} Nothing was stored.`, { collection, id, currentRev });
   if (write.op === "create" && current)
     throw conflict(
       `"${collection}" already has a document "${id}". If an earlier try of yours created it, you are done; otherwise use update, or another id.`,
     );
   if (rule !== "create" && !current) throw missing();
-  if ("rev" in write && write.rev !== undefined && write.rev !== current?.rev)
+  if ("rev" in write && write.rev !== undefined && (current?.isNew || write.rev !== current?.rev))
     throw conflict(
-      `Document "${id}" in "${collection}" is at rev ${current?.rev}, not ${write.rev}: someone changed it. Read it again, then repeat your change with the new rev.`,
+      `Document "${id}" in "${collection}" is no longer at rev ${write.rev}: someone changed it. Read it again, then repeat your change with the new rev.`,
     );
 
   if (write.op === "delete") {
@@ -188,15 +220,18 @@ function applyWrite(
   const at = now.toISOString();
   const isTrusted = by.origin === "member" || by.origin === "agent";
   const keepsOutside = write.op === "update" && current?.outside === 1;
-  const after: DocumentRow = {
+  // Whoever claimed an id first must not keep the author's rights over what an editor or a source
+  // puts there.
+  const takesOver = write.op !== "update" && isEditor(ctx);
+  const after: NextRow = {
     id,
-    rev: (current?.rev ?? 0) + 1,
-    data: validate(
+    rev: current ? current.rev + 1 : document.writes,
+    isNew: current?.isNew ?? true,
+    data:
       write.op === "update" && current
-        ? { ...JSON.parse(current.data), ...write.data }
-        : write.data,
-    ),
-    author_id: current?.author_id ?? by.id,
+        ? validate({ ...JSON.parse(current.data), ...write.data }, !canRead)
+        : validate(write.data, false),
+    author_id: current && !takesOver ? current.author_id : by.id,
     attribution: JSON.stringify(by),
     outside: isTrusted && !keepsOutside ? 0 : 1,
     created_at: current?.created_at ?? at,
@@ -204,11 +239,22 @@ function applyWrite(
   };
   document.after = after;
   const result = toDocument(after, by.id);
-  // An update must not become a way to read the fields that were there already.
-  return canAccess(rules.read, ctx, after.author_id) ? result : { ...result, data: write.data };
+  return {
+    // An update must not become a way to read the fields that were there already.
+    document: canAccess(rules.read, ctx, after.author_id)
+      ? result
+      : { ...result, data: write.data },
+    isNew: after.isNew,
+  };
 }
 
-async function saveTouched(db: Sql, siteId: string, touched: Touched[]): Promise<Statement[]> {
+/** The first results are the new revisions of the collections, in the order of `groups`. */
+async function saveTouched(
+  db: Sql,
+  siteId: string,
+  groups: [string, Touched[]][],
+): Promise<Statement[]> {
+  const touched = groups.flatMap(([, documents]) => documents);
   const unchanged = chunks(touched, 30).map((some) =>
     guard(
       join(
@@ -222,25 +268,36 @@ async function saveTouched(db: Sql, siteId: string, touched: Touched[]): Promise
     ),
   );
   const changes = await Promise.all(
-    byCollection(touched).map(async ([collection, documents]) => [
-      // First, so that Postgres makes concurrent writers wait here instead of deadlocking later.
-      bumpRevision(siteId, collection),
-      ...removeDocuments(
-        siteId,
-        collection,
-        documents.map(({ id }) => id),
-      ),
-      ...(await insertDocuments(
-        siteId,
-        collection,
-        documents.flatMap(({ after }) => after ?? []),
-      )),
-    ]),
+    groups.map(async ([collection, documents]) => {
+      const rows = documents.flatMap(({ after }) => after ?? []);
+      const ids = documents.map(({ id }) => id);
+      const created = rows.filter(({ isNew }) => isNew).map(({ id }) => id);
+      return [
+        ...removeDocuments(siteId, collection, ids),
+        ...(await insertDocuments(siteId, collection, rows)),
+        ...eachIds(created, (list) =>
+          join(
+            sql`UPDATE documents SET rev = rev - ${countWrites(documents)} +
+              (SELECT revision FROM collections WHERE site_id = ${siteId} AND collection = ${collection})
+              WHERE site_id = ${siteId} AND collection = ${collection} AND id IN`,
+            list,
+          ),
+        ),
+      ];
+    }),
   );
   const added =
     touched.filter(({ after }) => after).length - touched.filter(({ before }) => before).length;
   if (added > 0) await checkRoom(db, siteId, added);
-  return [...unchanged, ...changes.flat(), ...(added > 0 ? [guard(isWithinLimit(siteId))] : [])];
+  return [
+    // First, so that Postgres makes concurrent writers wait here instead of deadlocking later.
+    ...groups.map(([collection, documents]) =>
+      bumpRevision(siteId, collection, countWrites(documents)),
+    ),
+    ...unchanged,
+    ...changes.flat(),
+    ...(added > 0 ? [guard(isWithinLimit(siteId))] : []),
+  ];
 }
 
 export const isWithinLimit = (siteId: string) =>
@@ -269,43 +326,38 @@ function byCollection(touched: Touched[]): [string, Touched[]][] {
   return [...groups].sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
-/** Checks data against the collection's schema and the size limits. Returns it as JSON text. */
-function schemaValidator(ctx: DataContext) {
-  const validators = new Map<string, Validator>();
-  return (collection: string, data: Record<string, unknown>, where: string): string => {
-    const json = toJson(data, where);
+/** Checks data against the size limits and the collection's schema. Returns it as JSON text. */
+function schemaChecker(ctx: DataContext) {
+  const work = new Work(SCHEMA_WORK);
+  const validators = new Map<string, ReturnType<typeof schemaValidator>>();
+  return (
+    collection: string,
+    data: Record<string, unknown>,
+    where: string,
+    isHidden: boolean,
+  ): string => {
+    const json = toJson(data, where, isHidden);
     const schema = ctx.manifest.collections[collection]?.schema;
     if (!schema) return json;
-    let errors: OutputUnit[];
+    const validate = validators.get(collection) ?? schemaValidator(schema);
+    validators.set(collection, validate);
+    let problems: string[];
     try {
-      const validator = validators.get(collection) ?? new Validator(schema, "2020-12", false);
-      validators.set(collection, validator);
-      const result = validator.validate(data);
-      if (result.valid) return json;
-      errors = result.errors;
+      problems = validate(data, work);
     } catch (error) {
+      if (!(error instanceof TooMuchWork)) throw error;
       throw new SiteError(
-        "invalid",
-        `The "schema" of collection "${collection}" in site.json cannot be used: ${(error as Error).message}. Correct it there.`,
+        "limit",
+        `${where}: checking this against the schema of "${collection}" takes too long. Send fewer or smaller documents, or make the patterns in the schema simpler.`,
         { collection },
       );
     }
-    throw new SiteError(
-      "invalid",
-      `${where}: the document does not fit the schema of "${collection}". ${problems(errors)}`,
-      { collection },
-    );
+    if (problems.length)
+      throw new SiteError(
+        "invalid",
+        `${where}: the document does not fit the schema of "${collection}". ${isHidden ? "" : problems.join(" ")}`.trim(),
+        { collection },
+      );
+    return json;
   };
-}
-
-/** The innermost errors: "a property does not match" says nothing the property's own error does not. */
-function problems(all: OutputUnit[]): string {
-  const errors = all.slice(0, 100);
-  const lines = errors
-    .filter(
-      ({ instanceLocation }) =>
-        !errors.some((other) => other.instanceLocation.startsWith(`${instanceLocation}/`)),
-    )
-    .map(({ instanceLocation, error }) => `${instanceLocation.slice(1) || "/"}: ${error}`);
-  return [...new Set(lines)].slice(0, 5).join(" ").slice(0, 1_000);
 }

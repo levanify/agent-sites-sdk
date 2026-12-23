@@ -51,11 +51,12 @@ export async function importDocuments(
           sql`(SELECT COUNT(*) FROM documents WHERE site_id = ${siteId} AND collection = ${staging}) = ${count}`,
         ),
         ...removeWhere(sql`site_id = ${siteId} AND collection = ${collection}`),
-        ...TABLES.map((table) => ({
-          sql: `UPDATE ${table} SET collection = ? WHERE site_id = ? AND collection = ?`,
-          params: [collection, siteId, staging],
-        })),
-        bumpRevision(siteId, collection),
+        bumpRevision(siteId, collection, 1),
+        sql`UPDATE document_fields SET collection = ${collection}
+          WHERE site_id = ${siteId} AND collection = ${staging}`,
+        sql`UPDATE documents SET collection = ${collection}, rev =
+            (SELECT revision FROM collections WHERE site_id = ${siteId} AND collection = ${collection})
+          WHERE site_id = ${siteId} AND collection = ${staging}`,
         guard(isWithinLimit(siteId)),
       ],
       () =>

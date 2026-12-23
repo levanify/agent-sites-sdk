@@ -350,6 +350,24 @@ describe("members and invites", () => {
     await expect(sites.get(bob, id)).rejects.toMatchObject({ code: "not_found" });
   });
 
+  test("nobody is put on a site without accepting an invite", async () => {
+    const { sites, newSite, share } = await setup();
+    const { id } = await newSite();
+    const refused = { code: "not_found", message: expect.stringContaining("invite them") };
+    for (const role of ["viewer", "editor", null] as const)
+      await expect(sites.setMember(ann, id, bob.userId, role)).rejects.toMatchObject(refused);
+    await sites.invite(ann, id, { email: bob.email, role: "editor" });
+    expect(await sites.membership(id, bob.userId)).toBeNull();
+
+    await share(id, bob, "viewer");
+    await sites.setMember(ann, id, bob.userId, "editor");
+    expect(await sites.membership(id, bob.userId)).toBe("editor");
+    // Removed while the owner still has the old list open.
+    await sites.setMember(ann, id, bob.userId, null);
+    await expect(sites.setMember(ann, id, bob.userId, "editor")).rejects.toMatchObject(refused);
+    expect(await sites.membership(id, bob.userId)).toBeNull();
+  });
+
   test("an invite works once, for seven days, for the invited address only", async () => {
     const { sites, ports, later, newSite } = await setup();
     const { id } = await newSite();
@@ -392,6 +410,7 @@ describe("members and invites", () => {
   test("a new invite replaces the last one, and removing someone withdraws theirs", async () => {
     const { sites, newSite, share } = await setup();
     const { id } = await newSite();
+    await share(id, bob, "viewer");
     const invite = async () =>
       (await sites.invite(ann, id, { email: bob.email, role: "editor" })).url
         .split("/")
@@ -399,7 +418,6 @@ describe("members and invites", () => {
     const first = await invite();
     const second = await invite();
     expect(await sites.invitation(first)).toBeNull();
-    await share(id, bob, "viewer");
     await sites.setMember(ann, id, bob.userId, null);
     await expect(sites.acceptInvite(bob, second)).rejects.toMatchObject({ code: "not_found" });
   });
@@ -469,39 +487,71 @@ describe("trash", () => {
   });
 });
 
-test("activity is for editors; reports are for server admins and name the site", async () => {
+test("activity is for editors", async () => {
   const { sites, later, newSite, share } = await setup();
   const site = await newSite();
-  later(1);
   await share(site.id, bob, "viewer");
+  await sites.setMember(ann, site.id, bob.userId, "editor");
+  await sites.setMember(ann, site.id, bob.userId, "viewer");
+  later(1);
   await sites.setVisibility(ann, site.id, "public");
-  later(1);
-  await sites.record(site.id, { kind: "visitor", visitorId: "v" }, "reported", { reason: "spam" });
-  later(1);
-  await sites.record(site.id, eve, "reported");
 
   const entries = await sites.activity(ann, site.id);
-  expect(entries[1]).toEqual({
-    at: "2027-01-15T08:02:00.000Z",
-    by: { origin: "visitor", id: "visitor:v", label: "Visitor" },
-    action: "reported",
-    detail: { reason: "spam" },
+  expect(entries[0]).toMatchObject({
+    at: "2027-01-15T08:01:00.000Z",
+    by: { origin: "member", label: "ann" },
   });
-  expect(entries[0]?.by.origin).toBe("visitor");
   expect(entries.map((entry) => entry.action)).toEqual(
     expect.arrayContaining([
       "site.created",
       "version.committed",
+      "member.invited",
+      "member.joined",
       "member.changed",
       "visibility.changed",
     ]),
   );
   await expect(sites.activity(bob, site.id)).rejects.toMatchObject({ code: "not_found" });
+});
+
+test("reports reach the server's admins, and not the people who run the site", async () => {
+  const { sites, later, newSite } = await setup();
+  const site = await newSite();
+  await sites.setVisibility(ann, site.id, "public");
+  const before = await sites.activity(ann, site.id);
+  await sites.record(site.id, { kind: "visitor", visitorId: "v" }, "reported", { reason: "spam" });
+  later(1);
+  await sites.record(site.id, eve, "reported");
+  expect(await sites.activity(ann, site.id)).toEqual(before);
 
   const reports = await sites.reports(ann);
   expect(reports).toHaveLength(2);
-  expect(reports[0]?.site).toEqual({ id: site.id, name: site.name, slug: site.slug });
+  expect(reports[0]?.by.id).toBe("user:u_eve");
+  expect(reports[1]).toEqual({
+    at: "2027-01-15T08:00:00.000Z",
+    by: { origin: "visitor", id: "visitor:v", label: "Visitor" },
+    action: "reported",
+    detail: { reason: "spam" },
+    site: { id: site.id, name: site.name, slug: site.slug },
+  });
   await expect(sites.reports(bob)).rejects.toMatchObject({ code: "forbidden" });
+});
+
+test("a flood of reports about one site leaves the others in the admin's list", async () => {
+  const { sites, later, newSite } = await setup();
+  const quiet = await newSite("Quiet");
+  const loud = await newSite("Loud");
+  const visitor = { kind: "visitor", visitorId: "v" } as const;
+  await sites.record(quiet.id, visitor, "reported", { reason: "phishing" });
+  for (let n = 1; n <= 210; n++) {
+    later(1);
+    await sites.record(loud.id, visitor, "reported", { reason: `spam ${n}` });
+  }
+  const reports = await sites.reports(ann);
+  expect(reports.map(({ detail }) => detail.reason)).toEqual([
+    ...["spam 210", "spam 209", "spam 208", "spam 207", "spam 206"],
+    "phishing",
+  ]);
 });
 
 test("list reads all sites with their last change in one query", async () => {

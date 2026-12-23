@@ -2,12 +2,13 @@
  * The agent plugin: one description, written out once for every client's manifest format.
  * Used by scripts/build-plugin.ts for this repository and by `agent-sites plugin` for other servers.
  */
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { readdir, readFile, rm } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GUIDE } from "../../core/src/mcp/guide.ts";
 import packageJson from "../package.json" with { type: "json" };
 import { serverOrigin } from "./config.ts";
+import { checkPaths, writeFiles } from "./folder.ts";
 
 /** Skills and logo. Beside both src/ and dist/, so the path holds in either. */
 const SOURCE = fileURLToPath(new URL("../plugin/", import.meta.url));
@@ -137,10 +138,7 @@ another server or a newer version.
 
 /** Replaces `plugin/` as a whole, so a file that is no longer generated does not linger. */
 export async function writePlugin(folder: string, files: Map<string, string | Uint8Array>) {
+  await checkPaths(folder, files.keys());
   await rm(join(folder, "plugin"), { recursive: true, force: true });
-  for (const [path, content] of files) {
-    const target = join(folder, path);
-    await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, content);
-  }
+  await writeFiles(folder, files);
 }

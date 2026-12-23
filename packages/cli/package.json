@@ -17,7 +17,7 @@
   "scripts": {
     "build": "node --experimental-strip-types build.ts && chmod +x dist/cli.js"
   },
-  "dependencies": {
+  "devDependencies": {
     "@agent-sites/format": "workspace:*",
     "modern-tar": "0.8.7"
   }

@@ -38,7 +38,35 @@ const summary = (row: VersionRow) => ({
 
 type Edits = Extract<FileChange, { edits: unknown }>["edits"];
 
-function applyEdits(path: string, bytes: Uint8Array, edits: Edits): string {
+/** Characters that the edits of one commit may search through: seconds of work, not minutes. */
+const SEARCHED_CHARACTERS = 200_000_000;
+const OLD_TEXT_LENGTH = 1_000_000;
+
+/**
+ * Where `wanted` starts in `text`, up to the second place. Knuth-Morris-Pratt, which reads the text
+ * once: `indexOf` can take minutes on repetitive text of a few hundred KB.
+ */
+function findTwo(text: string, wanted: string): number[] {
+  if (wanted.length > text.length) return [];
+  // For each start of `wanted`, how much of it could already be the start of another match.
+  const overlap = new Int32Array(wanted.length);
+  const extend = (matched: number, code: number) => {
+    while (matched && wanted.charCodeAt(matched) !== code) matched = overlap[matched - 1] as number;
+    return wanted.charCodeAt(matched) === code ? matched + 1 : 0;
+  };
+  for (let i = 1; i < wanted.length; i++)
+    overlap[i] = extend(overlap[i - 1] as number, wanted.charCodeAt(i));
+
+  const found: number[] = [];
+  for (let i = 0, matched = 0; i < text.length && found.length < 2; i++) {
+    matched = extend(matched, text.charCodeAt(i));
+    if (matched === wanted.length) found.push(i + 1 - matched);
+  }
+  return found;
+}
+
+/** `budget` is shared by all files of a commit. */
+function applyEdits(path: string, bytes: Uint8Array, edits: Edits, budget: { left: number }) {
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -48,15 +76,22 @@ function applyEdits(path: string, bytes: Uint8Array, edits: Edits): string {
   edits.forEach(({ oldText, newText }, index) => {
     const where = `${path}, edit ${index + 1}`;
     if (!oldText) throw new SiteError("invalid", `${where}: oldText must not be empty.`);
-    const at = text.indexOf(oldText);
-    let found = 0;
-    for (let next = at; next !== -1; next = text.indexOf(oldText, next + 1)) found++;
-    if (found !== 1)
+    budget.left -= text.length;
+    if (budget.left < 0 || oldText.length > OLD_TEXT_LENGTH)
+      throw new SiteError(
+        "limit",
+        `${where}: these edits are too much work for files this large. Send the whole content of the file instead, or fewer and shorter edits at a time.`,
+      );
+    const [at, second] = findTwo(text, oldText);
+    if (at === undefined)
       throw new SiteError(
         "invalid",
-        found === 0
-          ? `${where}: oldText was found 0 times and must occur exactly once. Read the file again and copy the text exactly, spaces and line breaks included. Earlier edits in the same change apply first.`
-          : `${where}: oldText was found ${found} times and must occur exactly once. Add the lines around it until only one place matches.`,
+        `${where}: oldText was found 0 times and must occur exactly once. Read the file again and copy the text exactly, spaces and line breaks included. Earlier edits in the same change apply first.`,
+      );
+    if (second !== undefined)
+      throw new SiteError(
+        "invalid",
+        `${where}: oldText was found 2 times or more and must occur exactly once. Add the lines around it until only one place matches.`,
       );
     text = text.slice(0, at) + newText + text.slice(at + oldText.length);
   });
@@ -155,6 +190,7 @@ export function createVersions(
     const stored = new Set([...base.values()].map((entry) => entry.hash));
     const added = new Map<string, Uint8Array>();
     const changed = new Set<string>();
+    const budget = { left: SEARCHED_CHARACTERS };
     for (const change of changes) {
       const { path } = change;
       if (changed.has(path))
@@ -171,7 +207,7 @@ export function createVersions(
       const content =
         "content" in change
           ? change.content
-          : applyEdits(path, await readFile(siteId, current as FileEntry), change.edits);
+          : applyEdits(path, await readFile(siteId, current as FileEntry), change.edits, budget);
       const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
       const hash = await hashBytes(bytes);
       files.set(path, { hash, size: bytes.length });

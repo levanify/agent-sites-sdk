@@ -205,6 +205,50 @@ describe("reading archives", () => {
     expect((await sites.get(ann, site.id)).draftVersion).toBe(1);
   });
 
+  test("refuses a path that is there twice, in a folder and in an export", async () => {
+    const { ports, sites, transfer, site, upload } = await withUpload();
+    const stored: number[] = [];
+    const put = ports.blobs.put;
+    ports.blobs.put = async (key, bytes) => {
+      stored.push(bytes.length);
+      await put(key, bytes);
+    };
+    const twice = [entry("a.bin", "x".repeat(LIMITS.fileBytes)), entry("./a.bin", "small")];
+    const refused = { code: "invalid", message: expect.stringMatching(/a\.bin" .*twice/) };
+    await expect(upload(await tgz(entry("site.json", manifest()), ...twice))).rejects.toMatchObject(
+      refused,
+    );
+    const info = { format: 1, name: "Trip", slug: "trip", version: 1 };
+    const exported = await tgz(
+      entry("archive.json", JSON.stringify(info)),
+      entry("files/site.json", manifest()),
+      entry("files/a.bin", "large"),
+      entry("files/a.bin", "x"),
+    );
+    await expect(transfer.importSite(ann, exported, {})).rejects.toMatchObject(refused);
+    expect(stored).toEqual([]);
+    expect((await sites.get(ann, site.id)).draftVersion).toBe(1);
+  });
+
+  test("never reads an entry larger than a file may be, nor keeps very long paths", async () => {
+    const { transfer, upload } = await withUpload();
+    const large = "x".repeat(LIMITS.fileBytes + 1);
+    const tooLarge = { code: "limit", message: expect.stringContaining(`${LIMITS.fileBytes}`) };
+    const site = [entry("site.json", manifest()), entry("a.bin", large)];
+    await expect(upload(await tgz(...site))).rejects.toMatchObject(tooLarge);
+    const info = JSON.stringify({ format: 1, name: "Trip", slug: "trip", version: 1 });
+    const exported = await tgz(
+      entry("archive.json", info),
+      entry("files/site.json", manifest({ collections: { c: {} } })),
+      entry("data/c.jsonl", large),
+    );
+    await expect(transfer.importSite(ann, exported, {})).rejects.toMatchObject(tooLarge);
+    await expect(upload(await tgz(entry("a".repeat(100_000))))).rejects.toMatchObject({
+      code: "invalid",
+      message: expect.stringMatching(/^The archive has a path of 100000 characters/),
+    });
+  });
+
   test("refuses broken archives, too many files and decompression bombs", async () => {
     const { upload } = await withUpload();
     const good = await tgz(entry("site.json", manifest()), entry("a", "y".repeat(5_000)));

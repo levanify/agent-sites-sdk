@@ -17,6 +17,7 @@ const person = (name: string): UserActor => ({
   userId: `u_${name}`,
   name,
   email: `${name}@example.com`,
+  guest: false,
 });
 export const ann = person("ann");
 export const bob = person("bob");
@@ -38,6 +39,7 @@ export async function setup(config: Config = testConfig) {
     challenge: () =>
       new Response("{}", { status: 401, headers: { "WWW-Authenticate": "Bearer realm=test" } }),
     user: async () => null,
+    currentActor: async (actor: Actor) => actor,
   } as unknown as Services["auth"];
   context.services.sites = createSites(context);
   context.services.data = createData(context);

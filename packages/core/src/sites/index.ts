@@ -1,4 +1,4 @@
-import { attribute, requirePerson, requireScope } from "../actors.ts";
+import { attribute, requireMember, requirePerson, requireScope } from "../actors.ts";
 import type { Actor, SitesService, SiteWithRole } from "../contracts.ts";
 import { all, guard, guarded, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
@@ -98,6 +98,7 @@ export function createSites(context: Context): SitesService {
       requireScope(actor, "write");
       const userId = personOf(actor);
       if (!userId) throw new SiteError("unauthorized", "Sign in to create a site.");
+      requireMember(actor, "make sites");
       if (actor.kind === "agent" && actor.siteIds)
         throw new SiteError(
           "forbidden",

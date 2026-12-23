@@ -78,13 +78,20 @@ export async function indexedFields(
 /** Deep enough for real data, shallow enough that no recursive reader of it runs out of stack. */
 const MAX_DEPTH = 64;
 
-/** Checks that `data` is a plain JSON object that fits and can be stored. Returns it as text. */
-export function toJson(data: unknown, where: string): string {
+/**
+ * Checks that `data` is a plain JSON object that fits and can be stored. Returns it as text.
+ * `isHidden`: it holds fields the writer may not read, so its size is not told.
+ */
+export function toJson(data: unknown, where: string, isHidden = false): string {
   if (!isPlainObject(data))
     throw new SiteError("invalid", `${where}: "data" must be a JSON object.`);
   checkValue(data, where, 0);
   const json = JSON.stringify(data);
   const bytes = new TextEncoder().encode(json).length;
+  if (bytes > LIMITS.documentBytes && isHidden)
+    throw new SiteError("limit", `${where}: the document would become too large. Send less.`, {
+      limit: LIMITS.documentBytes,
+    });
   if (bytes > LIMITS.documentBytes)
     throw new SiteError(
       "limit",

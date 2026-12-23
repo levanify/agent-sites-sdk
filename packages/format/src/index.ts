@@ -6,6 +6,10 @@
  * on a schedule. Nothing here names a cloud or an agent. That is what makes a site portable.
  */
 import { z } from "zod";
+import { type DocumentSchema, schemaProblems } from "./schema.ts";
+
+export { type DocumentSchema, schemaValidator } from "./schema.ts";
+export { TooMuchWork, Work } from "./work.ts";
 
 export const FORMAT_VERSION = 1;
 export const MANIFEST_PATH = "site.json";
@@ -81,8 +85,14 @@ export type Access = z.infer<typeof Access>;
 
 export const Collection = z.strictObject({
   description: z.string().max(500).optional(),
-  /** JSON Schema (2020-12) that every document must satisfy. */
-  schema: z.record(z.string(), z.unknown()).optional(),
+  /** What every document must look like, in the part of JSON Schema that `schema.ts` lists. */
+  schema: z
+    .custom<DocumentSchema>()
+    .superRefine((schema, ctx) => {
+      for (const { path, message } of schemaProblems(schema))
+        ctx.addIssue({ code: "custom", path, message });
+    })
+    .optional(),
   access: Access.default({ read: "editor", create: "editor", update: "editor", delete: "editor" }),
 });
 export type Collection = z.infer<typeof Collection>;

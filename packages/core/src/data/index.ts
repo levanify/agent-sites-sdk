@@ -60,7 +60,7 @@ export function createData({ ports }: Context): DataService {
       };
     },
 
-    write: (ctx, writes) => writeDocuments(dbOf(ctx), ports.now(), ctx, writes),
+    write: (ctx, writes) => writeDocuments(ports, ctx, writes),
 
     async revision(ctx, collection) {
       checkReadable(ctx, collection);

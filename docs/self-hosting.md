@@ -51,6 +51,12 @@ sites.example.com      CNAME  <your server>
 The TLS certificate must cover both `sites.example.com` and `*.example-sites.com`. A wildcard
 covers one level only, which is all that is needed.
 
+**If strangers may make sites on your server**, also ask for your sites domain to be added to the
+[Public Suffix List](https://publicsuffix.org/submit/), as `github.io` is. Until browsers know that the
+sites under it belong to different people, a hostile site can set a cookie for all of them. It cannot
+read another site's cookies or data that way, but enough large cookies lock that visitor out of every
+site until they clear them. For a family or a company, where you know who makes sites, it is not needed.
+
 ## Settings
 
 Environment variables, the same on every target except where noted. Cloudflare sets data and files
@@ -184,7 +190,7 @@ https://sites.example.com/callback/oidc
 ```
 
 The provider must say that the email address is verified; others are refused. **Anyone the provider
-lets through can sign in and open sites shared with everyone on the server**, so limit who that is,
+lets through becomes a member and can open sites shared with every member**, so limit who that is,
 at the provider or with `OIDC_ALLOWED_DOMAINS`.
 
 **Microsoft Entra ID**

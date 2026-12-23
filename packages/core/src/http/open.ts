@@ -5,11 +5,16 @@ import type { Role, Site } from "../contracts.ts";
 import type { Context } from "../platform.ts";
 import { page, redirect, requireSameOrigin, returnPath, siteOrigin } from "./respond.ts";
 
-/** Who may open a site. `role` is their membership. */
-export function canOpen(site: Site, draft: boolean, signedIn: boolean, role: Role | null): boolean {
+/** Who may open a site. `belongsHere`: a member of this server. `role`: what they were given on the site. */
+export function canOpen(
+  site: Site,
+  draft: boolean,
+  belongsHere: boolean,
+  role: Role | null,
+): boolean {
   if (draft) return atLeast(role, "editor");
   if (site.visibility === "public") return true;
-  return signedIn && (site.visibility === "organization" || role !== null);
+  return role !== null || (site.visibility === "organization" && belongsHere);
 }
 
 export async function handleOpen(
@@ -27,7 +32,7 @@ export async function handleOpen(
   const site = await services.sites.find(siteId);
   const role = site && (await services.sites.membership(site.id, user.userId));
   const draft = url.searchParams.get("draft") === "1";
-  if (!site || !canOpen(site, draft, true, role))
+  if (!site || !canOpen(site, draft, !user.guest, role))
     return page({
       status: 404,
       title: "You cannot open this site",

@@ -107,6 +107,9 @@ export function createServer(ports: Ports, config: Config, secret: string, oidc?
       useSecureCookies: false, // would add `__Secure-`; the session cookie gets the stricter prefix
       defaultCookieAttributes: { secure: https },
       cookies: {
+        // Without this prefix a site on a sibling domain could plant the cookie, and finish its
+        // author's own sign-in in someone else's browser.
+        oauth_state: { name: `${https ? "__Host-" : ""}agent_sites_oauth_state` },
         session_token: { name: https ? "__Host-agent_sites_session" : "agent_sites_session" },
       },
       ipAddress: { disableIpTracking: true },

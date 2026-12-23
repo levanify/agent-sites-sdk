@@ -11,19 +11,23 @@ import type { AccessLevel, ArchivedDocument, Manifest, Origin } from "@agent-sit
 export type Role = "owner" | "editor" | "viewer";
 export type Scope = "read" | "write" | "publish";
 
-/** A person using the console or a site while signed in. */
-export interface UserActor {
-  kind: "user";
+interface Person {
   userId: string;
   name: string;
   email: string;
+  /**
+   * Got the account from an invite to a site, so nobody who runs this server has vouched for them.
+   * A guest opens the sites they were added to and public ones, and cannot make sites or invite.
+   */
+  guest: boolean;
+}
+/** A person using the console or a site while signed in. */
+export interface UserActor extends Person {
+  kind: "user";
 }
 /** An agent holding a token a person granted. It can never do more than that person. */
-export interface AgentActor {
+export interface AgentActor extends Person {
   kind: "agent";
-  userId: string;
-  name: string;
-  email: string;
   /** OAuth client or API key, for the activity log and revocation. */
   clientId: string;
   /** For people: "Claude Code", "Codex", or the name given to an API key. */
@@ -58,7 +62,7 @@ export interface Attribution {
 // ---------------------------------------------------------------------------------------------
 // Sites, members, versions                                                        -> src/sites/
 
-/** `organization`: anyone signed in to this server. Only a person can change it, never an agent. */
+/** `organization`: every member of this server, but not guests. Only a person can change it, never an agent. */
 export type Visibility = "private" | "organization" | "public";
 
 export interface Site {
@@ -168,6 +172,10 @@ export interface SitesService {
   // People only: these throw `forbidden` for agents, whatever their scopes.
   setVisibility(actor: Actor, siteId: string, visibility: Visibility): Promise<SiteWithRole>;
   members(actor: Actor, siteId: string): Promise<Member[]>;
+  /**
+   * Change the role of someone on the site, or remove them. Nobody is added this way: an agent
+   * trusts the sites its person belongs to, so joining takes an invite that the person accepts.
+   */
   setMember(actor: Actor, siteId: string, userId: string, role: Role | null): Promise<void>;
   /** Returns the link to send. One use, 7 days. The server sends no email. */
   invite(
@@ -183,8 +191,9 @@ export interface SitesService {
   approvedHosts(siteId: string): Promise<string[]>;
   setHostApproval(actor: Actor, siteId: string, host: string, approved: boolean): Promise<void>;
 
+  /** Without reports, which only server admins see. */
   activity(actor: Actor, siteId: string): Promise<ActivityEntry[]>;
-  /** Every "reported" entry on this server, newest 200. Server admins only. */
+  /** Reports about sites, newest first: at most 5 for each site and 200 in all. Server admins only. */
   reports(
     actor: UserActor,
   ): Promise<(ActivityEntry & { site: Pick<Site, "id" | "name" | "slug"> })[]>;
@@ -209,7 +218,10 @@ export interface ActivityEntry {
 
 export interface Document {
   id: string;
-  /** Goes up by one on every change. Pass it back as `rev` to avoid overwriting someone. */
+  /**
+   * Goes up on every change, and is never used again for the same id, even after a delete. New
+   * documents need not start at 1. Pass it back as `rev` to avoid overwriting someone.
+   */
   rev: number;
   data: Record<string, unknown>;
   createdAt: string;
@@ -282,6 +294,8 @@ export interface DataContext {
   actor: Actor;
   /** Role of the actor on the site; null for visitors and signed-in non-members. */
   role: Role | null;
+  /** Stands for the sender's network when a page writes, so that new visitor cookies win nothing. */
+  address?: string;
 }
 
 export interface CollectionStats {
@@ -400,6 +414,8 @@ export interface User {
   email: string;
   /** Runs this server. The first person to sign in with the owner key. */
   isAdmin: boolean;
+  /** See `UserActor`. The owner key, OIDC and an admin's sign-in link make members. */
+  guest: boolean;
 }
 
 /** An OAuth client or API key a person has let in. */
@@ -428,6 +444,16 @@ export interface AuthService {
   user(userId: string): Promise<User | null>;
   findUserByEmail(email: string): Promise<User | null>;
   listUsers(actor: UserActor): Promise<User[]>;
+  /**
+   * Admins only. Ends everything the person has here at once: sign-ins, connections, keys, links and
+   * memberships. Their sites go to the admin.
+   */
+  removeUser(actor: UserActor, userId: string): Promise<void>;
+  /**
+   * The same actor with what they may do now, for work that was allowed earlier. Null when the person
+   * was removed or the agent disconnected.
+   */
+  currentActor(actor: UserActor | AgentActor): Promise<UserActor | AgentActor | null>;
   /** One-use link that signs the person in, creating the account. Admins only. The server sends no email. */
   createSignInLink(
     actor: UserActor,
@@ -436,7 +462,8 @@ export interface AuthService {
   /**
    * For someone holding an invite who has no account yet. Null when the address already has an
    * account or OIDC is set: then they must sign in themselves. Otherwise anyone able to invite
-   * could open their own invite and be signed in as somebody else.
+   * could open their own invite and be signed in as somebody else. Makes a guest, and works only as
+   * long as the invite does. `returnTo` is the page of the invite.
    */
   signInLinkFor(email: string, returnTo: string): Promise<string | null>;
   connections(actor: UserActor): Promise<Connection[]>;

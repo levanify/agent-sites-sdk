@@ -2,15 +2,28 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, extname, join, resolve } from "node:path";
 import { MANIFEST_PATH, parseManifest } from "@agent-sites/format";
-import { type Archive, asExport, type Files, pack, plain, unpack } from "./archive.ts";
+import {
+  type Archive,
+  asExport,
+  checkSlug,
+  exportOf,
+  type Files,
+  pack,
+  plain,
+  unpack,
+} from "./archive.ts";
 import { describeFinding, type Finding, findProblems, hostingBindings } from "./checks.ts";
 import { findServer, saveKey, serverOrigin } from "./config.ts";
 import { pageTitle, toDocuments, wholePage, withCollection, withManifest } from "./convert.ts";
 import { CliError, UsageError } from "./errors.ts";
 import {
   changedSince,
+  checkName,
+  checkPaths,
+  inTheWay,
   isHidden,
   kindOf,
+  LINK,
   needLink,
   readFolder,
   readLink,
@@ -92,14 +105,19 @@ async function pullInto(
   where: string | undefined,
   includeData = false,
 ): Promise<Output> {
-  const folder = where ?? info.slug;
+  const folder = where ?? checkSlug(info.slug);
   const kind = await kindOf(folder);
   if (kind === "file") throw new UsageError(`${folder} is a file. Name a folder.`);
 
   const archive = await unpack(await server.download(info.id, includeData));
+  for (const path of archive.files.keys()) checkName(path);
   const files: Files = new Map([...archive.files].filter(([path]) => !isHidden(path)));
   const hidden = [...archive.files.keys()].filter(isHidden);
-  const version = JSON.parse(new TextDecoder().decode(archive.info ?? undefined)).version as number;
+  const { version } = exportOf(archive);
+  const data = new Map(
+    [...archive.data].map(([collection, bytes]) => [`${DATA}/${collection}.jsonl`, bytes]),
+  );
+  let gone: string[] = [];
 
   if (kind === "folder") {
     const link = await readLink(folder);
@@ -109,8 +127,9 @@ async function pullInto(
       );
     const mine = await readFolder(folder);
     // A file that is only here is in the way when the site has its own at that path.
+    const blocks = inTheWay(files.keys());
     const edited = changedSince(link, mine.files).filter(
-      (path) => link.files[path] || files.has(path),
+      (path) => link.files.has(path) || blocks(path),
     );
     if (edited.length)
       throw new CliError(
@@ -118,17 +137,13 @@ async function pullInto(
         `You changed these files in ${folder} since version ${link.version}, and pulling would lose that:\n${edited.map((path) => `  ${path}`).join("\n")}\nNothing was written. Push them first, or pull into another folder.`,
         { changed: edited },
       );
-    await removeFiles(
-      folder,
-      Object.keys(link.files).filter((path) => !files.has(path)),
-    );
+    gone = [...link.files.keys()].filter((path) => !files.has(path));
   }
+  await checkPaths(folder, [...gone, ...files.keys(), ...data.keys(), LINK]);
   await mkdir(folder, { recursive: true });
+  await removeFiles(folder, gone);
   await writeFiles(folder, files);
-  for (const [collection, bytes] of archive.data) {
-    await mkdir(join(folder, DATA), { recursive: true });
-    await writeFile(join(folder, DATA, `${collection}.jsonl`), bytes);
-  }
+  await writeFiles(folder, data);
   await writeLink(
     folder,
     { server: server.origin, site: info.id, slug: info.slug, version },
@@ -155,7 +170,7 @@ async function pullInto(
 }
 
 /** Hidden, so it is never mistaken for part of the site. */
-const DATA = join(".agent-sites", "data");
+const DATA = ".agent-sites/data";
 
 export async function push(
   folder: string,
@@ -267,7 +282,7 @@ export async function create(
   const files = withManifest(bundle.files, options.name ?? title ?? name);
   const { site, text, json } = await sendNew(server, plain(files), findings, options.name);
   // The manifest may be new; the folder and the site must start out the same.
-  await writeFile(join(folder, MANIFEST_PATH), files.get(MANIFEST_PATH) as Uint8Array);
+  await writeFiles(folder, new Map([[MANIFEST_PATH, files.get(MANIFEST_PATH) as Uint8Array]]));
   await writeLink(
     folder,
     { server: server.origin, site: site.id, slug: site.slug, version: site.draftVersion },
@@ -283,8 +298,9 @@ export async function exportSite(
 ): Promise<Output> {
   const server = await connect(options.server);
   const bytes = await server.download(site, true);
-  const { info, files, data } = await unpack(bytes);
-  const { slug, version } = JSON.parse(new TextDecoder().decode(info ?? undefined));
+  const archive = await unpack(bytes);
+  const { files, data } = archive;
+  const { slug, version } = exportOf(archive);
   const target = file ?? `${slug}-v${version}.tar.gz`;
   try {
     await writeFile(target, bytes, { flag: "wx" });
@@ -391,7 +407,7 @@ async function readBundle(
   }
   const { files, links } = await readFolder(path);
   const exported = asExport(files);
-  if (exported) return { bundle: exported, findings: [] };
+  if (exported) return { bundle: exported, findings: linkFindings(links) };
   const settings = await readFile(join(path, HOSTING)).catch(() => null);
   if (settings) files.set(HOSTING, settings);
   return describeFolder(path, files, links);
@@ -427,9 +443,10 @@ function describeFolder(path: string, all: Files, links: string[]) {
 
 const linkFindings = (links: string[]): Finding[] =>
   links.map((path) => ({
-    level: "warning",
+    level: "error",
     path,
-    message: "This is a symbolic link and was left out. Put the file itself here.",
+    message:
+      "This is a symbolic link, which could lead anywhere on this computer. Put the file itself here.",
   }));
 
 const check = (files: Files, links: string[]) => [...linkFindings(links), ...findProblems(files)];

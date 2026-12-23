@@ -260,15 +260,22 @@ function platformRules(ports: () => Ports) {
   beforeAll(() => {
     services = createPlatform(ports(), testConfig).services;
   });
-  const person = (): UserActor => {
+  /** With an account: transfer links work only while whoever made them has one. */
+  async function person(): Promise<UserActor> {
     const userId = newId("user");
-    return { kind: "user", userId, name: "Ann", email: `${userId}@example.com` };
-  };
+    const email = `${userId}@example.com`;
+    const at = new Date().toISOString();
+    await ports().control.batch([
+      sql`INSERT INTO auth_user (id, name, email, email_verified, created_at, updated_at)
+        VALUES (${userId}, 'Ann', ${email}, 1, ${at}, ${at})`,
+    ]);
+    return { kind: "user", userId, name: "Ann", email, guest: false };
+  }
   const page = (text: string) => ({ path: "index.html", content: `<h1>${text}</h1>` });
   const manifest = JSON.stringify({ format: 1, name: "Trip", collections: { stops: {} } });
 
   async function newSite() {
-    const actor = person();
+    const actor = await person();
     const { id: siteId } = await services.sites.create(actor, { name: "Trip" });
     const commit = (baseVersion: number, text: string) =>
       services.sites.commit(actor, siteId, {

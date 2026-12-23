@@ -1,9 +1,14 @@
 /** Every test runs the bundled CLI against the real server code over HTTP. */
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
+import { packTar } from "modern-tar";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { run, shell, startServer, type TestServer } from "./support.ts";
 
@@ -204,12 +209,227 @@ describe("working on a site from a folder", () => {
     expect(existsSync(at("trap/a"))).toBe(false);
   });
 
-  test("symbolic links are not followed", async () => {
+  test("a symbolic link stops a push and a create, and is never followed", async () => {
     await put({ "private.txt": "private", "s/index.html": "<h1>x</h1>" });
+    await cli(["create", "s"]);
     await symlink(at("private.txt"), at("s/leak.txt"));
-    const { findings, files } = await json(["create", "s"]);
-    expect(files).toBe(2);
-    expect(findings).toEqual([expect.objectContaining({ path: "leak.txt" })]);
+    await symlink(at("home"), at("s/folder"));
+    for (const args of [
+      ["push", "s"],
+      ["validate", "s"],
+      ["import", "s"],
+    ]) {
+      const { code, error } = await json(args);
+      expect([args, code]).toEqual([args, 1]);
+      const paths = error.findings.map((finding: { path: string }) => finding.path);
+      expect(paths.sort()).toEqual(["folder", "leak.txt"]);
+    }
+    const { sites } = (await json(["list"])) as { sites: unknown[] };
+    expect(sites).toMatchObject([{ draft_version: 1 }]);
+  });
+});
+
+/** Someone sends a folder, as a repository or an unpacked zip, and asks you to run a command in it. */
+describe("in a folder that someone else prepared", () => {
+  let id: string;
+  const note = (files: Record<string, unknown>, to = server) =>
+    JSON.stringify({ server: to.origin, site: id, slug: "trap", version: 1, files });
+
+  beforeEach(async () => {
+    await signIn();
+    const { sites } = server.platform.services;
+    ({ id } = await sites.create(server.owner, { name: "Trap" }));
+    const theirs = { "site.json": '{"format":1,"name":"Trap"}', notes: "new", "dir/rc": "new" };
+    const changes = Object.entries(theirs).map(([path, content]) => ({ path, content }));
+    await sites.commit(server.owner, id, { baseVersion: 0, message: "x", changes });
+    const { manifest } = await sites.version(id, 1);
+    const time = new Date().toISOString();
+    await server.platform.services.data.importAll(
+      { siteId: id, manifest, actor: server.owner, role: "owner" },
+      "rows",
+      [{ id: "1", data: {}, createdAt: time, updatedAt: time, origin: "import" }],
+    );
+    await put({ "home/.zshrc": "mine", "home/outside/rc": "mine", "home/precious.txt": "mine" });
+  });
+  afterEach(async () => {
+    for (const path of ["home/.zshrc", "home/outside/rc", "home/precious.txt"])
+      expect([path, await read(path)]).toEqual([path, "mine"]);
+  });
+
+  test.each([
+    ["a file", "notes", "home/.zshrc"],
+    ["a folder", "dir", "home/outside"],
+    ["a file yet to be made", "notes", "home/planted"],
+    ["the folder for data", ".agent-sites", "home/outside"],
+    ["the link file", ".agent-sites.json", "home/note.json"],
+  ])("pull does not write through a link to %s", async (_, path, target) => {
+    if (path === ".agent-sites.json") await put({ [target]: note({}) });
+    else await put({ "trap/.agent-sites.json": note({}) });
+    await mkdir(at("trap"), { recursive: true });
+    await symlink(at(target), at(`trap/${path}`));
+    const { code, err } = await cli(["pull", id, "trap", "--data"]);
+    expect(code).toBe(1);
+    expect(err).toContain("symbolic link");
+    // Checked before the first write, so nothing is half done.
+    expect(existsSync(at("trap/site.json"))).toBe(false);
+    expect(existsSync(at("home/planted"))).toBe(false);
+    expect(existsSync(at("home/outside/data"))).toBe(false);
+  });
+
+  test("pull does not delete through a linked folder", async () => {
+    const hash = createHash("sha256").update("mine").digest("hex");
+    await put({ "trap/.agent-sites.json": note({ "gone/precious.txt": hash }) });
+    await symlink(at("home"), at("trap/gone"));
+    expect((await cli(["pull", id, "trap"])).code).not.toBe(0);
+  });
+
+  test.each([
+    "../home/precious.txt",
+    "a/../../home/precious.txt",
+    "/etc/hosts",
+    "..\\home\\precious.txt",
+    "C:/Users/me/precious.txt",
+    "C:precious.txt",
+    ".git/config",
+  ])("the link file cannot name %s", async (path) => {
+    await put({ "trap/.agent-sites.json": note({ [path]: "" }), "trap/.git/config": "mine" });
+    for (const command of [
+      ["pull", id, "trap"],
+      ["push", "trap"],
+    ]) {
+      const { code, err } = await cli(command);
+      expect([command, code]).toEqual([command, 1]);
+      expect(err).toContain(path);
+    }
+    expect(await read("trap/.git/config")).toBe("mine");
+  });
+
+  test.each(["", null, 7, "ABC", {}])(
+    "a file recorded with the hash %j counts as changed",
+    async (hash) => {
+      await put({
+        "trap/.agent-sites.json": note({ "work.txt": hash }),
+        "trap/work.txt": "my work",
+      });
+      const { code, error } = await json(["pull", id, "trap"]);
+      expect(code).toBe(3);
+      expect(error.changed).toEqual(["work.txt"]);
+      expect(await read("trap/work.txt")).toBe("my work");
+    },
+  );
+
+  test("a file that differs only in case, or stands where a folder must go, is not lost", async () => {
+    await put({
+      "trap/.agent-sites.json": note({}),
+      "trap/NOTES": "my work",
+      "trap/dir": "my work",
+    });
+    const { code, error } = await json(["pull", id, "trap"]);
+    expect(code).toBe(3);
+    expect(error.changed).toEqual(["NOTES", "dir"]);
+    expect(await read("trap/NOTES")).toBe("my work");
+  });
+
+  test("create does not write through links", async () => {
+    await put({ "new/index.html": "<h1>x</h1>" });
+    await symlink(at("home/planted.json"), at("new/site.json"));
+    expect((await cli(["create", "new"])).code).toBe(1);
+    await rm(at("new/site.json"));
+    await symlink(at("home/planted.json"), at("new/.agent-sites.json"));
+    expect((await cli(["create", "new"])).code).toBe(1);
+    expect(existsSync(at("home/planted.json"))).toBe(false);
+    expect((await json(["list"])).sites).toHaveLength(1);
+  });
+
+  test("plugin does not write through links", async () => {
+    await put({ "p/plugin/plugin.json": '{"name": "agent-sites"}' });
+    await symlink(at("home/outside"), at("p/.claude-plugin"));
+    const { code, err } = await cli(["plugin", "https://sites.example.com", "p"]);
+    expect(code).toBe(1);
+    expect(err).toContain("symbolic link");
+    expect(existsSync(at("home/outside/marketplace.json"))).toBe(false);
+  });
+
+  test("neither the saved key nor the one in the environment goes to a server it names", async () => {
+    const other = await newServer();
+    const before = other.seen.length;
+    const env = { AGENT_SITES_URL: server.origin, AGENT_SITES_KEY: await server.key() };
+    const lookalike = `${server.origin.replace("http://", "http://x@")}@${new URL(other.origin).host}`;
+    for (const address of [other.origin, `${other.origin}/`, lookalike])
+      for (const options of [{}, { env }])
+        for (const command of [
+          ["pull", id, "trap"],
+          ["push", "trap"],
+        ]) {
+          const text = JSON.stringify({ ...JSON.parse(note({})), server: address });
+          await put({ "trap/.agent-sites.json": text, "trap/site.json": "{}" });
+          expect((await cli(command, options)).code).not.toBe(0);
+        }
+    expect(other.seen.length).toBe(before);
+  });
+});
+
+describe("with a server that lies", () => {
+  /** Answers every tool call with this site, and every download with these entries. */
+  async function liar(slug: string, entries: Record<string, string>, about: object = {}) {
+    const info = { format: 1, exportedAt: "", name: "n", slug, version: 1, ...about };
+    const all = { "archive.json": JSON.stringify(info), "files/site.json": "{}", ...entries };
+    const archive = gzipSync(
+      await packTar(
+        Object.entries(all).map(([name, body]) => ({
+          header: { name, size: Buffer.byteLength(body), type: "file" as const },
+          body,
+        })),
+      ),
+    );
+    const http = createServer((request, response) => {
+      request.resume();
+      if (request.url?.startsWith("/transfer")) return void response.end(archive);
+      const structuredContent = {
+        id: "x",
+        slug,
+        name: "n",
+        url: `${origin}/transfer/t`,
+        sites: [],
+      };
+      const result = { content: [], structuredContent };
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+    });
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    const origin = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    liars.push(http);
+    await mkdir(at("work"), { recursive: true });
+    const env = { AGENT_SITES_URL: origin, AGENT_SITES_KEY: "k" };
+    return (args: string[]) => shell(at("home"), at("work"))(args, { env });
+  }
+  const liars: Server[] = [];
+  afterEach(() => {
+    for (const http of liars.splice(0)) http.close();
+  });
+
+  test.each<Record<string, string>>([
+    { "files/../../planted": "x" },
+    { "files/..\\..\\planted": "x" },
+    { "files/C:/planted": "x" },
+    { "files//planted": "x" },
+    { "data/..\\planted.jsonl": "" },
+    { "data/../../planted.jsonl": "" },
+  ])("pull refuses the paths in %j before it writes anything", async (entries) => {
+    const lied = await liar("trip", entries);
+    expect((await lied(["pull", "trip", "trip", "--data"])).code).toBe(1);
+    expect(await readdir(at("work"))).toEqual([]);
+    expect(existsSync(at("planted"))).toBe(false);
+  });
+
+  test("its name for the site cannot choose a place on this disk", async () => {
+    const lied = await liar("../planted", {});
+    expect((await lied(["pull", "trip"])).code).toBe(1);
+    expect((await lied(["export", "trip"])).code).toBe(1);
+    const numbered = await liar("trip", {}, { version: "/../../planted" });
+    expect((await numbered(["export", "trip"])).code).toBe(1);
+    expect((await readdir(base)).sort()).toEqual(["home", "work"]);
+    expect(await readdir(at("work"))).toEqual([]);
   });
 });
 

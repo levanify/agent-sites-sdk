@@ -62,8 +62,17 @@ a rollback. Data is not versioned and does not roll back.
 
 ## Who can do what
 
-People have a role on a site: owner, editor or viewer. A site is private, open to everyone signed in
-to the server (`organization`), or public.
+People have a role on a site: owner, editor or viewer. A site is private, open to every member
+of the server (`organization`), or public.
+
+People who got in with the owner key, OpenID Connect or a sign-in link from the admin are members.
+Someone whose account came from an invite to a site is a guest: they open the sites they were added
+to and public ones, and cannot make sites, import them or invite others. A sign-in link from the
+admin makes a guest a member. The admin can remove anyone, which ends all their access at once and
+moves their sites to the admin's trash, private. The admin can restore them for 30 days.
+
+Nobody is put on a site without agreeing: joining takes an invite that the person accepts. What an
+agent reads on a site its person has not joined is marked as untrusted, errors included.
 
 An agent acts for one person with a token that person granted. It never has more than that person's
 role, narrowed by its scopes (`read`, `write`, `publish`) and, for API keys, a list of sites.
@@ -90,7 +99,7 @@ not remove it. The people-only actions above are what limit the damage.
 
 - One origin per site: `{slug}.{sitesHost}`. The draft is at `{slug}--draft.{sitesHost}` and needs an
   editor. Slugs cannot contain `--`.
-- A private site sends the visitor to `{app}/open/{siteId}?return=…`, where the console session is
+- A private site sends the visitor to `{app}/open/{slug}?return=…`, where the console session is
   checked. The visitor comes back to `/_sites/session?code=…&return=…` with a one-use code, which becomes a
   `__Host-` cookie on the site's own origin (plain `site_session` over http in development). The
   console cookie never reaches a site. `return` is a path, never a full URL.

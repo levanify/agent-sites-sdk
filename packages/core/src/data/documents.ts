@@ -106,6 +106,12 @@ export async function insertDocuments(
   ];
 }
 
-export const bumpRevision = (siteId: string, collection: string) =>
-  sql`INSERT INTO collections (site_id, collection, revision) VALUES (${siteId}, ${collection}, 1)
-    ON CONFLICT (site_id, collection) DO UPDATE SET revision = collections.revision + 1`;
+/**
+ * Raises the collection's revision by the number of writes. It is never below any rev ever given to
+ * a document in the collection, so new documents start above it and no rev is used twice for an id.
+ */
+export const bumpRevision = (siteId: string, collection: string, writes: number) =>
+  sql`INSERT INTO collections (site_id, collection, revision)
+    VALUES (${siteId}, ${collection}, ${writes})
+    ON CONFLICT (site_id, collection) DO UPDATE SET revision = collections.revision + ${writes}
+    RETURNING revision`;

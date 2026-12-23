@@ -19,12 +19,23 @@ Names of collections and sources: lowercase letters, digits, `-` and `_`, starti
 | Field | Meaning |
 | --- | --- |
 | `description` | What it holds. Up to 500 characters. |
-| `schema` | JSON Schema (2020-12) every document must satisfy when it is written. Always give one when people other than editors can write: set types, `maxLength`, `required` and `"additionalProperties": false`. |
+| `schema` | What every document must look like when it is written, in the part of JSON Schema listed below. Always give one when people other than editors can write: set types, `maxLength`, `required` and `"additionalProperties": false`. |
 | `access` | Who may `read`, `create`, `update` and `delete`. Anything left out is for editors only. |
+
+A schema may use these keywords. Anything else is refused when you save, with the place named.
+
+- Any value: `type` (one or a list of string, number, integer, boolean, null, array, object), `enum` and `const` (strings, numbers, booleans, null), `anyOf`.
+- Strings: `minLength`, `maxLength`, `pattern`, `format` (date, date-time, email, uri, uuid).
+- Numbers: `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`.
+- Lists: `items` (one schema for all), `minItems`, `maxItems`.
+- Objects: `properties`, `required`, `additionalProperties` (true, false or a schema).
+- Notes that check nothing: `title`, `description`, `default`, `examples`, `$comment`, `$schema`.
+
+There is no `$ref`: write the schema out where it is used. For a field that may be empty use `"type": ["string", "null"]`. Patterns are regular expressions without lookahead, lookbehind, backreferences and `\b`, and match anywhere unless you use `^` and `$`.
 
 ## Access levels
 
-First someone must be able to open the site: a private site opens only for people added to it, an organization site for everyone signed in to this server, a public site for everyone. Then the level decides, from most to least open:
+First someone must be able to open the site: a private site opens only for people added to it, an organization site for every member of this server (not for guests, who only got here through an invite to a site), a public site for everyone. Then the level decides, from most to least open:
 
 | Level | Who |
 | --- | --- |

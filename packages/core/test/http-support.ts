@@ -11,6 +11,7 @@ import type {
   Version,
   Write,
 } from "../src/contracts.ts";
+import { limitStrangers } from "../src/data/limits.ts";
 import { SiteError } from "../src/errors.ts";
 import { createApp } from "../src/http/index.ts";
 import type { Config } from "../src/ports.ts";
@@ -21,6 +22,7 @@ export const person = (userId: string): UserActor => ({
   userId,
   name: userId[0]?.toUpperCase() + userId.slice(1),
   email: `${userId}@example.com`,
+  guest: userId.startsWith("guest"),
 });
 
 export const httpsConfig: Config = {
@@ -102,6 +104,7 @@ export async function testApp(config: Config = httpsConfig) {
       },
       write: async (ctx: DataContext, writes: Write[]) => {
         contexts.push(ctx);
+        await limitStrangers(ports, ctx, writes.length);
         revision++;
         return writes.map((write) => {
           const key = `${write.collection}/${write.id ?? `d${++made}`}`;

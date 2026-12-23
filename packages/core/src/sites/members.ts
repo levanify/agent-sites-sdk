@@ -1,9 +1,9 @@
 /** Who may open a site, and which outside hosts it may reach. People only. */
-import { atLeast, attribute, requirePerson } from "../actors.ts";
-import type { Role, SitesService } from "../contracts.ts";
+import { atLeast, attribute, requireMember, requirePerson } from "../actors.ts";
+import type { Attribution, Role, SitesService, User } from "../contracts.ts";
 import { all, first, guard, guarded, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
-import { hashToken, newToken } from "../ids.ts";
+import { hashToken, newId, newToken } from "../ids.ts";
 import type { Context } from "../platform.ts";
 import type { Statement } from "../ports.ts";
 import { consoleUrl, membership, open } from "./access.ts";
@@ -12,12 +12,36 @@ import { logged } from "./activity.ts";
 const INVITE_DAYS = 7;
 const DAY = 24 * 60 * 60 * 1000;
 
-const setRole = (siteId: string, userId: string, role: Role, at: string): Statement =>
-  sql`INSERT INTO members (site_id, user_id, role, added_at) VALUES (${siteId}, ${userId}, ${role}, ${at})
-    ON CONFLICT (site_id, user_id) DO UPDATE SET role = excluded.role`;
-
 const dropInvites = (siteId: string, email: string): Statement =>
   sql`DELETE FROM invites WHERE site_id = ${siteId} AND email = ${email} AND accepted_at IS NULL`;
+
+/**
+ * For the auth service, which removes a person from the whole server in one batch. Their sites go to
+ * the heir's trash, because what a removed person made must not go on as the heir's own, trusted
+ * by the heir's agents. Restoring one is the heir's decision.
+ */
+export function leaveEverySite(
+  { id, name, email }: User,
+  heir: string,
+  at: string,
+  by: Attribution,
+): Statement[] {
+  const detail = JSON.stringify({ userId: id, name });
+  return [
+    sql`INSERT INTO activity (id, site_id, at, attribution, action, detail)
+      SELECT CAST(${newId("act")} AS TEXT) || '_' || site_id, site_id, ${at}, ${JSON.stringify(by)},
+        CASE role WHEN 'owner' THEN 'site.taken_over' ELSE 'member.removed' END, ${detail}
+      FROM members WHERE user_id = ${id}`,
+    sql`INSERT INTO members (site_id, user_id, role, added_at)
+      SELECT site_id, ${heir}, 'owner', ${at} FROM members WHERE user_id = ${id} AND role = 'owner'
+      ON CONFLICT (site_id, user_id) DO UPDATE SET role = 'owner'`,
+    sql`DELETE FROM members WHERE user_id = ${id}`,
+    sql`DELETE FROM invites WHERE accepted_at IS NULL AND (email = ${email} OR invited_by = ${id}
+      OR site_id IN (SELECT id FROM sites WHERE owner_id = ${id}))`,
+    sql`UPDATE sites SET owner_id = ${heir}, visibility = 'private', updated_at = ${at},
+      trashed_at = COALESCE(trashed_at, ${at}) WHERE owner_id = ${id}`,
+  ];
+}
 
 export function createMembers(
   context: Context,
@@ -78,29 +102,37 @@ export function createMembers(
       if (role === "owner")
         throw new SiteError("invalid", "A site has one owner. Choose editor or viewer.");
       const user = await services.auth.user(userId);
-      const current = await membership(control, site.id, userId);
-      if (role ? !user : !current)
-        throw new SiteError("not_found", "That person is not here. Reload the list of members.");
-
       const at = now();
       const by = attribute(actor, site.role);
-      await control.batch(
-        role
-          ? [
-              setRole(site.id, userId, role, at),
-              logged(site.id, at, by, "member.changed", { userId, role }),
-            ]
-          : [
-              sql`DELETE FROM members WHERE site_id = ${site.id} AND user_id = ${userId}`,
-              // An invite they have not used yet would let them straight back in.
-              ...(user ? [dropInvites(site.id, user.email.toLowerCase())] : []),
-              logged(site.id, at, by, "member.removed", { userId }),
-            ],
+      await guarded(
+        control,
+        [
+          guard(sql`EXISTS (SELECT 1 FROM members
+            WHERE site_id = ${site.id} AND user_id = ${userId})`),
+          ...(role
+            ? [
+                sql`UPDATE members SET role = ${role}
+                  WHERE site_id = ${site.id} AND user_id = ${userId}`,
+                logged(site.id, at, by, "member.changed", { userId, role }),
+              ]
+            : [
+                sql`DELETE FROM members WHERE site_id = ${site.id} AND user_id = ${userId}`,
+                // An invite they have not used yet would let them straight back in.
+                ...(user ? [dropInvites(site.id, user.email.toLowerCase())] : []),
+                logged(site.id, at, by, "member.removed", { userId }),
+              ]),
+        ],
+        () =>
+          new SiteError(
+            "not_found",
+            "That person is not on this site. Reload the list of people, or invite them.",
+          ),
       );
     },
 
     async invite(actor, siteId, input) {
       requirePerson(actor, "invite people", consoleUrl(config, siteId));
+      requireMember(actor, "invite people");
       const site = await open(context, actor, siteId, "owner");
       const email = input.email.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+$/.test(email) || email.length > 254)
@@ -148,7 +180,9 @@ export function createMembers(
           guard(sql`EXISTS (SELECT 1 FROM invites JOIN sites ON sites.id = invites.site_id
             WHERE invites.token_hash = ${hash} AND invites.accepted_at IS NULL AND sites.trashed_at IS NULL)`),
           sql`UPDATE invites SET accepted_at = ${at} WHERE token_hash = ${hash}`,
-          setRole(invite.site_id, actor.userId, role, at),
+          sql`INSERT INTO members (site_id, user_id, role, added_at)
+            VALUES (${invite.site_id}, ${actor.userId}, ${role}, ${at})
+            ON CONFLICT (site_id, user_id) DO UPDATE SET role = excluded.role`,
           logged(invite.site_id, at, attribute(actor, role), "member.joined", { role }),
         ],
         unusable,

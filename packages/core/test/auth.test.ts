@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createAuth } from "../src/auth/index.ts";
 import { authSecret, createServer } from "../src/auth/server.ts";
 import { AUTH_TABLES, migrateAuth } from "../src/auth/tables.ts";
-import type { AuthService, UserActor } from "../src/contracts.ts";
+import type { AuthService, Services, UserActor } from "../src/contracts.ts";
 import { all } from "../src/db/sql.ts";
+import { createPlatform } from "../src/platform.ts";
 import type { Config, Outbound } from "../src/ports.ts";
 import { type TestPorts, testConfig, testPorts } from "./support.ts";
 
@@ -18,6 +19,7 @@ const DAY = 24 * 60 * MINUTE;
 let ports: TestPorts;
 let config: Config;
 let auth: AuthService;
+let services: Services;
 let deferred: Promise<unknown>[];
 
 /** better-auth reads the clock itself, so both clocks move together. */
@@ -32,7 +34,8 @@ async function setup(options: Partial<Config> = {}, outbound?: Outbound) {
   deferred = [];
   ports.defer = (work) => void deferred.push(work);
   await migrateAuth(ports.control);
-  auth = createAuth({ ports, config, services: {} as never });
+  services = createPlatform(ports, config).services;
+  auth = services.auth;
 }
 
 beforeEach(async () => {
@@ -80,6 +83,22 @@ class Browser {
     const cookie = [...this.cookies].map(([name, value]) => `${name}=${value}`).join("; ");
     return auth.currentUser(new Request(APP, { headers: { cookie } }));
   }
+}
+
+/** A site of `owner` with an invite to it. `page` is the path of the invite. */
+async function inviteTo(owner: UserActor, email: string, name = "Trip") {
+  const site = await services.sites.create(owner, { name });
+  const { url } = await services.sites.invite(owner, site.id, { email, role: "viewer" });
+  return { site, page: new URL(url).pathname };
+}
+/** Accept an invite as someone without an account, up to being on the site. */
+async function joinAsGuest(owner: UserActor, email = "gus@example.net") {
+  const { site, page } = await inviteTo(owner, email);
+  const browser = new Browser();
+  await browser.post(new URL((await auth.signInLinkFor(email, page)) as string).pathname);
+  const guest = (await browser.user()) as UserActor;
+  await services.sites.acceptInvite(guest, page.replace("/invites/", ""));
+  return { browser, guest, site };
 }
 
 const location = (response: Response) => response.headers.get("location") ?? "";
@@ -233,25 +252,52 @@ describe("sign-in links", () => {
   });
 
   test("an invite makes a new account but never signs in to one that exists", async () => {
-    const early = await auth.signInLinkFor("olive@example.com", "/invite/abc");
     const { owner } = await signInOwner();
-    expect(await auth.signInLinkFor("Olive@example.com", "/invite/abc")).toBeNull();
-    // Sent before the owner's account existed, opened after.
+    const forOwner = await inviteTo(owner, owner.email);
+    expect(await auth.signInLinkFor("Olive@example.com", forOwner.page)).toBeNull();
+
+    // Made before Mia's account existed, opened after.
+    const { page } = await inviteTo(owner, "mia@example.com");
+    const early = (await auth.signInLinkFor("mia@example.com", page)) as string;
+    await signInMember(owner);
     const inviter = new Browser();
-    const response = await inviter.post(new URL(early as string).pathname);
-    expect(location(response)).toBe(`${APP}/signin?return=%2Finvite%2Fabc`);
+    const response = await inviter.post(new URL(early).pathname);
+    expect(location(response)).toBe(`${APP}/signin?return=${encodeURIComponent(page)}`);
     expect(await inviter.user()).toBeNull();
 
-    const fresh = await auth.signInLinkFor("new@example.com", "/invite/abc");
+    const fresh = await inviteTo(owner, "new@example.com");
+    const link = (await auth.signInLinkFor("new@example.com", fresh.page)) as string;
     const guest = new Browser();
-    expect(location(await guest.post(new URL(fresh as string).pathname))).toBe(`${APP}/invite/abc`);
+    expect(location(await guest.post(new URL(link).pathname))).toBe(`${APP}${fresh.page}`);
     expect(await guest.user()).toMatchObject({ email: "new@example.com" });
-    expect(await auth.user(owner.userId)).toMatchObject({ isAdmin: true });
+  });
+
+  test("an invite that was replaced, withdrawn or has expired makes no account", async () => {
+    const { owner } = await signInOwner();
+    const email = "gus@example.net";
+    const spoilt: ((siteId: string) => unknown)[] = [
+      (siteId) => services.sites.invite(owner, siteId, { email, role: "viewer" }),
+      (siteId) => services.sites.trash(owner, siteId),
+      () => setClock(7 * DAY + MINUTE / 2),
+    ];
+    for (const spoil of spoilt) {
+      setClock(0);
+      const { site, page } = await inviteTo(owner, email);
+      setClock(MINUTE); // so the link outlasts the invite
+      const path = new URL((await auth.signInLinkFor(email, page)) as string).pathname;
+      expect((await new Browser().send(path)).status).toBe(200);
+      await spoil(site.id);
+      const browser = new Browser();
+      expect((await browser.send(path)).status).toBe(404);
+      expect((await browser.post(path)).status).toBe(404);
+      expect(await auth.findUserByEmail(email)).toBeNull();
+    }
   });
 
   test("the owner's link takes an account back from whoever opened its invite first", async () => {
     const { owner } = await signInOwner();
-    const invite = await auth.signInLinkFor("mia@example.com", "/");
+    const { page } = await inviteTo(owner, "mia@example.com");
+    const invite = await auth.signInLinkFor("mia@example.com", page);
     const inviter = new Browser();
     await inviter.post(new URL(invite as string).pathname);
     const intruder = (await inviter.user()) as UserActor;
@@ -274,6 +320,140 @@ describe("sign-in links", () => {
 const agentWith = (token: string) =>
   auth.currentAgent(new Request(MCP, { headers: { authorization: `Bearer ${token}` } }));
 
+describe("guests", () => {
+  const refused = { code: "forbidden", message: expect.stringContaining("Ask the server's owner") };
+
+  test("open only what they were added to, and make or invite nothing", async () => {
+    const { owner } = await signInOwner();
+    const { guest, site } = await joinAsGuest(owner);
+    expect(owner.guest).toBe(false);
+    expect(guest.guest).toBe(true);
+    const shared = await services.sites.create(owner, { name: "Payroll" });
+    await services.sites.setVisibility(owner, shared.id, "organization");
+    const { key } = await auth.createApiKey(guest, {
+      name: "x",
+      scopes: ["read", "write", "publish"],
+      siteIds: null,
+    });
+    const agent = await agentWith(key);
+    if (!agent) throw new Error("no agent");
+    const { member } = await signInMember(owner);
+
+    expect(await services.sites.get(member, shared.id)).toMatchObject({ role: "viewer" });
+    for (const actor of [guest, agent]) {
+      expect(await services.sites.get(actor, site.id)).toMatchObject({ role: "viewer" });
+      await expect(services.sites.get(actor, shared.id)).rejects.toMatchObject({
+        code: "not_found",
+      });
+      await expect(services.sites.create(actor, { name: "Mine" })).rejects.toMatchObject(refused);
+      await expect(
+        services.transfer.importSite(actor, new Uint8Array(3), {}),
+      ).rejects.toMatchObject(refused);
+    }
+    await expect(
+      services.sites.invite(guest, site.id, { email: "x@example.com", role: "viewer" }),
+    ).rejects.toMatchObject(refused);
+
+    await services.sites.setVisibility(owner, shared.id, "public");
+    expect(await services.sites.get(guest, shared.id)).toMatchObject({ role: "viewer" });
+  });
+
+  test("become members through a sign-in link from the admin, and keep their sites", async () => {
+    const { owner } = await signInOwner();
+    const { guest, site } = await joinAsGuest(owner);
+    const { member } = await signInMember(owner, guest.email);
+    expect(member).toMatchObject({ userId: guest.userId, guest: false });
+    expect(await services.sites.membership(site.id, member.userId)).toBe("viewer");
+    await services.sites.create(member, { name: "Mine" });
+  });
+});
+
+describe("removing a person", () => {
+  test("ends everything they had at once and puts their sites in the admin's trash", async () => {
+    const { owner } = await signInOwner();
+    const { browser, member } = await signInMember(owner);
+    const theirs = await services.sites.create(member, { name: "Mia's site" });
+    const trashed = await services.sites.create(member, { name: "Old" });
+    await services.sites.trash(member, trashed.id);
+    const other = await services.sites.create(owner, { name: "Olive's site" });
+    const { url } = await services.sites.invite(owner, other.id, {
+      email: member.email,
+      role: "editor",
+    });
+    await services.sites.acceptInvite(member, url.split("/").at(-1) as string);
+    await services.sites.commit(member, theirs.id, {
+      baseVersion: 0,
+      changes: [{ path: "site.json", content: JSON.stringify({ format: 1, name: "Mia's" }) }],
+      message: "one",
+    });
+    await services.sites.publish(member, theirs.id, 1);
+    await services.sites.setVisibility(member, theirs.id, "public");
+    const { key } = await auth.createApiKey(member, { name: "x", scopes: ["read"], siteIds: null });
+    const { clientId, access_token, refresh_token } = await connect(browser);
+    const session = await auth.redeemSiteCode(
+      theirs.id,
+      await auth.createSiteCode(member.userId, theirs.id),
+    );
+    const code = await auth.createSiteCode(member.userId, theirs.id);
+    const link = await auth.createSignInLink(owner, { email: member.email, name: "Mia" });
+    const byThem = await services.sites.invite(member, theirs.id, {
+      email: "friend@example.com",
+      role: "editor",
+    });
+    const forThem = await services.sites.invite(owner, other.id, {
+      email: member.email,
+      role: "editor",
+    });
+
+    await auth.removeUser(owner, member.userId);
+
+    expect(await browser.user()).toBeNull();
+    expect(await agentWith(key)).toBeNull();
+    expect(await agentWith(access_token)).toBeNull();
+    expect((await refresh(clientId, refresh_token)).status).toBe(400);
+    expect(await auth.siteUser(theirs.id, session?.token as string)).toBeNull();
+    expect(await auth.redeemSiteCode(theirs.id, code)).toBeNull();
+    expect((await new Browser().post(new URL(link.url).pathname)).status).toBe(404);
+    for (const { url } of [byThem, forThem])
+      expect(await services.sites.invitation(url.split("/").at(-1) as string)).toBeNull();
+    expect(await auth.listUsers(owner)).toMatchObject([{ id: owner.userId }]);
+
+    // Neither live for visitors nor trusted by the admin's agents, until the admin decides.
+    await expect(services.sites.get(owner, theirs.id)).rejects.toMatchObject({ code: "not_found" });
+    expect(await services.sites.list(owner)).toMatchObject([{ id: other.id }]);
+    const trash = await services.sites.listTrash(owner);
+    expect(trash.map((site) => site.id).sort()).toEqual([theirs.id, trashed.id].sort());
+    expect(await services.sites.restore(owner, theirs.id)).toMatchObject({
+      role: "owner",
+      ownerId: owner.userId,
+      visibility: "private",
+    });
+    expect(await services.sites.members(owner, theirs.id)).toMatchObject([{ role: "owner" }]);
+    expect(await services.sites.members(owner, other.id)).toHaveLength(1);
+    const entries = await services.sites.activity(owner, theirs.id);
+    expect(entries.find((entry) => entry.action === "site.taken_over")).toMatchObject({
+      by: { label: "Olive Owner" },
+      detail: { name: "Mia Member" },
+    });
+    const elsewhere = await services.sites.activity(owner, other.id);
+    expect(elsewhere.map((entry) => entry.action)).toContain("member.removed");
+  });
+
+  test("is for the admin, and never of the admin", async () => {
+    const { owner } = await signInOwner();
+    const { member } = await signInMember(owner);
+    await expect(auth.removeUser(member, owner.userId)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(auth.removeUser(member, member.userId)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(auth.removeUser(owner, owner.userId)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(auth.removeUser(owner, "user_gone")).rejects.toMatchObject({ code: "not_found" });
+    expect(await auth.listUsers(owner)).toHaveLength(2);
+  });
+});
+
 describe("API keys", () => {
   test("work until revoked, are stored hashed, and note their use once a minute", async () => {
     const { owner } = await signInOwner();
@@ -292,6 +472,7 @@ describe("API keys", () => {
       userId: owner.userId,
       name: "Olive Owner",
       email: "olive@example.com",
+      guest: false,
       clientId: connection.id,
       clientName: "Nightly import",
       scopes: ["read", "publish"],
@@ -716,6 +897,26 @@ describe("OAuth for MCP clients", () => {
     expect(location(denied).startsWith(LOOPBACK)).toBe(true);
   });
 
+  test("nothing from before a disconnect works once the client is allowed again", async () => {
+    const { browser, owner } = await signInOwner();
+    const { clientId, access_token, refresh_token } = await connect(browser);
+    const path = await authorizePath(clientId);
+    const pending = (await allow(browser, path)).searchParams.get("code");
+    const crossing = (await allow(browser, path)).searchParams.get("code");
+    const [connection] = await auth.connections(owner);
+    await auth.revoke(owner, connection?.id as string);
+    const crossed = await exchange(clientId, crossing);
+
+    const back = await allow(browser, path);
+    expect((await exchange(clientId, pending)).status).toBe(400);
+    for (const old of [access_token, crossed.body.access_token])
+      expect(await agentWith(old)).toBeNull();
+    for (const old of [refresh_token, crossed.body.refresh_token])
+      expect((await refresh(clientId, old)).status).toBe(400);
+    const again = await exchange(clientId, back.searchParams.get("code"));
+    expect(await agentWith(again.body.access_token)).not.toBeNull();
+  });
+
   test("a client's name cannot inject markup", async () => {
     const { browser } = await signInOwner();
     const clientId = await register({ client_name: "<img src=x>\u202eevil" });
@@ -733,6 +934,190 @@ describe("OAuth for MCP clients", () => {
     });
     expect(response.status).toBe(200);
     expect(await agentWith(access_token)).toBeNull();
+  });
+});
+
+describe("links an agent made", () => {
+  const FILES = [
+    { path: "site.json", content: JSON.stringify({ format: 1, name: "Trip" }) },
+    { path: "index.html", content: "<h1>Hello</h1>" },
+  ];
+  async function withSite(owner: UserActor) {
+    const site = await services.sites.create(owner, { name: "Trip" });
+    await services.sites.commit(owner, site.id, { baseVersion: 0, changes: FILES, message: "one" });
+    return site;
+  }
+  /** One link each way, as an agent holding `credential`. */
+  async function links(siteId: string, credential: string) {
+    const agent = await agentWith(credential);
+    if (!agent) throw new Error("no agent");
+    const input = { baseVersion: 1, mode: "merge", message: "late" } as const;
+    const up = await services.transfer.createUpload(agent, siteId, input);
+    const down = await services.transfer.createDownload(agent, siteId, { includeData: true });
+    const last = (url: string) => url.split("/").at(-1) as string;
+    return { up: last(up.url), down: last(down.url) };
+  }
+  const forbidden = { code: "forbidden" };
+
+  test("stop when its key is revoked, even in the middle of an upload", async () => {
+    const { owner } = await signInOwner();
+    const site = await withSite(owner);
+    const scopes = ["read", "write"] as ("read" | "write")[];
+    const { key, connection } = await auth.createApiKey(owner, {
+      name: "x",
+      scopes,
+      siteIds: null,
+    });
+    const { up, down } = await links(site.id, key);
+    const good = await services.transfer.sendDownload(down);
+    expect(good.status).toBe(200);
+    const archive = new Uint8Array(await good.arrayBuffer());
+
+    await expect(
+      services.transfer.receiveUpload(up, async () => {
+        await auth.revoke(owner, connection.id);
+        return archive;
+      }),
+    ).rejects.toMatchObject(forbidden);
+    const unread = async () => {
+      throw new Error("the body was read");
+    };
+    await expect(services.transfer.receiveUpload(up, unread)).rejects.toMatchObject(forbidden);
+    await expect(services.transfer.sendDownload(down)).rejects.toMatchObject(forbidden);
+    expect((await services.sites.get(owner, site.id)).draftVersion).toBe(1);
+  });
+
+  test("stop when the client is allowed less, disconnected or its person removed", async () => {
+    const { browser, owner } = await signInOwner();
+    const { browser: hers, member } = await signInMember(owner);
+    const site = await withSite(member);
+    const { clientId, access_token } = await connect(hers);
+    const first = await links(site.id, access_token);
+    await allow(hers, await authorizePath(clientId), ["read"]);
+    const unread = async () => new Uint8Array();
+    await expect(services.transfer.receiveUpload(first.up, unread)).rejects.toMatchObject({
+      details: { missingScope: "write" },
+    });
+    expect((await services.transfer.sendDownload(first.down)).status).toBe(200);
+
+    const [connection] = await auth.connections(member);
+    await auth.revoke(member, connection?.id as string);
+    await allow(hers, await authorizePath(clientId));
+    await expect(services.transfer.sendDownload(first.down)).rejects.toMatchObject(forbidden);
+
+    const own = await services.transfer.createDownload(member, site.id, { includeData: true });
+    await auth.removeUser(owner, member.userId);
+    await expect(
+      services.transfer.sendDownload(own.url.split("/").at(-1) as string),
+    ).rejects.toMatchObject(forbidden);
+    expect(await browser.user()).toEqual(owner);
+  });
+});
+
+describe("client registration", () => {
+  const metadata = { redirect_uris: ["https://a.test/cb"], token_endpoint_auth_method: "none" };
+  const from = (address: string) => {
+    const browser = new Browser();
+    browser.address = address;
+    return browser.send("/oauth2/register", {
+      method: "POST",
+      body: JSON.stringify(metadata),
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const clients = () =>
+    all<{ client_id: string }>(ports.control, { sql: "SELECT * FROM auth_oauth_client" });
+
+  test("counts one IPv6 network as one address, for registering and for the owner key", async () => {
+    for (let i = 0; i < 100; i++)
+      expect((await from(`2001:db8:1:1::${i.toString(16)}`)).ok).toBe(true);
+    expect((await from("2001:db8:1:1:ffff::1")).status).toBe(429);
+    expect((await from("2001:db8:1:2::1")).ok).toBe(true);
+    expect((await from("198.51.100.9")).ok).toBe(true);
+
+    const attacker = new Browser();
+    for (let i = 0; i < 10; i++) {
+      attacker.address = `2001:db8:1:1::${i}`;
+      await attacker.post("/signin", [["key", `guess-${i}`]]);
+    }
+    attacker.address = "2001:db8:1:1:2::";
+    expect((await attacker.post("/signin", ownerForm())).status).toBe(429);
+  });
+
+  test("forgets clients nobody allowed after a day, and keeps the others", async () => {
+    const { browser } = await signInOwner();
+    const { clientId } = await connect(browser);
+    const idle = await register();
+    setClock(DAY - MINUTE);
+    const recent = await register();
+    await Promise.all(deferred);
+    expect((await clients()).map((row) => row.client_id)).toContain(idle);
+    setClock(DAY + MINUTE);
+    const last = await register();
+    await Promise.all(deferred);
+    const left = (await clients()).map((row) => row.client_id);
+    expect(left.sort()).toEqual([clientId, recent, last].sort());
+  });
+
+  test("counts the day from the last disconnect", async () => {
+    const { browser, owner } = await signInOwner();
+    const { clientId } = await connect(browser);
+    setClock(5 * DAY);
+    const again = await signInOwner();
+    const [connection] = await auth.connections(owner);
+    await auth.revoke(owner, connection?.id as string);
+    await register();
+    await Promise.all(deferred);
+    // The app still has its client id.
+    const back = await allow(again.browser, await authorizePath(clientId));
+    expect((await exchange(clientId, back.searchParams.get("code"))).status).toBe(200);
+
+    const [next] = await auth.connections(owner);
+    await auth.revoke(owner, next?.id as string);
+    setClock(6 * DAY + MINUTE);
+    const last = await register();
+    await Promise.all(deferred);
+    expect((await clients()).map((row) => row.client_id)).toEqual([last]);
+  });
+
+  test("keeps a few KB at most, and only what it uses", async () => {
+    const big = await json("/oauth2/register", { ...metadata, client_name: "A".repeat(6000) });
+    expect(big.status).toBe(413);
+    expect(await big.json()).toMatchObject({ error: "invalid_client_metadata" });
+    const token = await new Browser().send("/oauth2/token", {
+      method: "POST",
+      body: "x".repeat(200_000),
+    });
+    expect(token.status).toBe(413);
+    expect(await token.json()).toMatchObject({ error: "invalid_request" });
+    const extra = await json("/oauth2/register", {
+      ...metadata,
+      tos_uri: "https://a.test/tos",
+      require_pkce: false,
+    });
+    expect(extra.ok).toBe(true);
+    expect(await clients()).toMatchObject([{ tos: null, require_pkce: null }]);
+  });
+
+  test("refuses a jwks_uri, which the server would have to fetch", async () => {
+    await setup({ appOrigin: "https://sites.example.com" });
+    const fetched = vi.fn();
+    vi.stubGlobal("fetch", fetched);
+    const response = await json("/oauth2/register", {
+      ...metadata,
+      token_endpoint_auth_method: "private_key_jwt",
+      jwks_uri: "https://sites.example.com/healthz",
+    });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error_description).toContain("jwks_uri");
+    const jwks = { keys: [{ kty: "OKP", crv: "Ed25519", x: "AAAA", kid: "k", alg: "EdDSA" }] };
+    const inline = await json("/oauth2/register", {
+      ...metadata,
+      token_endpoint_auth_method: "private_key_jwt",
+      jwks,
+    });
+    expect((await inline.json()).jwks).toEqual(jwks);
+    expect(fetched).not.toHaveBeenCalled();
   });
 });
 
@@ -908,7 +1293,7 @@ describe("sign-in through an OpenID provider", () => {
     const { browser, response } = await signIn();
     expect(location(response)).toBe(`${APP}/sites`);
     const user = await browser.user();
-    expect(user).toMatchObject({ email: "mia@example.com", name: "Mia" });
+    expect(user).toMatchObject({ email: "mia@example.com", name: "Mia", guest: false });
     expect(await (await signIn()).browser.user()).toEqual(user);
     const kept = await all(ports.control, { sql: "SELECT * FROM auth_account" });
     expect(kept).toHaveLength(1);
@@ -926,6 +1311,16 @@ describe("sign-in through an OpenID provider", () => {
     expect(await page.text()).toContain(reason);
     expect(await browser.user()).toBeNull();
     expect(await auth.findUserByEmail(claims.email as string)).toBeNull();
+  });
+
+  test("a site cannot plant the cookie that ties a sign-in to a browser", async () => {
+    await setup({ oidc, appOrigin: "https://sites.example.com" });
+    await provider(mia);
+    const browser = new Browser();
+    await browser.send("/signin/oidc?return=/");
+    expect([...browser.cookies.keys()]).toEqual(["__Host-agent_sites_oauth_state"]);
+    expect(browser.setCookies.join()).toMatch(/; Path=\/;.*; Secure/);
+    expect(browser.setCookies.join()).not.toMatch(/Domain=/i);
   });
 
   test("refuses an ID token with the wrong nonce or audience, and a changed state", async () => {
@@ -949,9 +1344,11 @@ describe("sign-in through an OpenID provider", () => {
   });
 
   test("invites do not sign anyone in, even those sent before it was turned on", async () => {
-    const link = (await auth.signInLinkFor("new@example.com", "/invite/abc")) as string;
-    auth = createAuth({ ports, config: { ...config, oidc }, services: {} as never });
-    expect(await auth.signInLinkFor("new@example.com", "/invite/abc")).toBeNull();
+    const { owner } = await signInOwner();
+    const { page } = await inviteTo(owner, "new@example.com");
+    const link = (await auth.signInLinkFor("new@example.com", page)) as string;
+    auth = createAuth({ ports, config: { ...config, oidc }, services });
+    expect(await auth.signInLinkFor("new@example.com", page)).toBeNull();
     const browser = new Browser();
     await browser.post(new URL(link).pathname);
     expect(await browser.user()).toBeNull();

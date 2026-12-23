@@ -117,7 +117,7 @@ export async function invitePage(
   if (!invitation)
     throw new SiteError(
       "not_found",
-      "This invitation was already used or has expired. Ask the person who sent it for a new one.",
+      "This invitation was already used, withdrawn or has expired. Ask the person who sent it for a new one.",
     );
   if (form)
     return redirect((await services.auth.signInLinkFor(invitation.email, path)) ?? signIn(path));
@@ -134,7 +134,8 @@ export async function invitePage(
           {role === "editor"
             ? "You will be able to open it and to change the site and its data."
             : "You will be able to open it."}{" "}
-          The people who run it will see your name and email address.
+          The people who run it will see your name and email address, and your agents will trust
+          what is on it. {user ? "Accept" : "Continue"} only if you know who sent you this.
         </p>
         <p>
           The invitation is for {email}.{user && ` You are signed in as ${user.email}.`}

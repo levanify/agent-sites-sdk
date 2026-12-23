@@ -89,7 +89,7 @@ it("opens a private site and its draft through the console session, until access
   expect(new URL(stranger.visited.at(-1) as string).pathname).toBe("/signin");
 
   await platform.services.sites.trash(actor, site.id);
-  expect((await owner.once(`${site.origin}/`)).status).toBe(404);
+  expect((await owner.open(`${site.origin}/`)).status).toBe(404);
 });
 
 it("lets visitors of a public site write under its rules and limits, and report it", async () => {

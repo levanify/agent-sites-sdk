@@ -1,6 +1,6 @@
 /** The real sites, transfer and data services, with small fakes for sign-in and sources. */
 import type { Manifest } from "@agent-sites/format";
-import type { AgentActor, Services, User, UserActor } from "../src/contracts.ts";
+import type { Actor, AgentActor, Services, User, UserActor } from "../src/contracts.ts";
 import { createData } from "../src/data/index.ts";
 import type { Context } from "../src/platform.ts";
 import { createSites } from "../src/sites/index.ts";
@@ -12,6 +12,7 @@ export const person = (name: string): UserActor => ({
   userId: `u_${name}`,
   name,
   email: `${name}@example.com`,
+  guest: false,
 });
 export const ann = person("ann");
 export const bob = person("bob");
@@ -42,11 +43,15 @@ export async function setup() {
     name: user.name,
     email: user.email,
     isAdmin: user === ann,
+    guest: user.guest,
   }));
   const synced: { siteId: string; manifest: Manifest }[] = [];
   const context: Context = { ports, config: testConfig, services: {} as Services };
   context.services = {
-    auth: { user: async (id: string) => users.find((user) => user.id === id) ?? null },
+    auth: {
+      user: async (id: string) => users.find((user) => user.id === id) ?? null,
+      currentActor: async (actor: Actor) => actor,
+    },
     sources: {
       sync: async (siteId: string, manifest: Manifest) => void synced.push({ siteId, manifest }),
     },
@@ -64,8 +69,10 @@ export async function setup() {
     await sites.commit(ann, site.id, { baseVersion: 0, changes: start, message: "start" });
     return site;
   };
-  /** Add someone the way the console does. */
-  const share = (siteId: string, user: UserActor, role: "editor" | "viewer") =>
-    sites.setMember(ann, siteId, user.userId, role);
+  /** Invite someone, who accepts. */
+  const share = async (siteId: string, user: UserActor, role: "editor" | "viewer") => {
+    const { url } = await sites.invite(ann, siteId, { email: user.email, role });
+    await sites.acceptInvite(user, url.split("/").at(-1) as string);
+  };
   return { context, ports, sites, transfer, synced, later, newSite, share };
 }

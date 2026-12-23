@@ -7,6 +7,9 @@ import type { Context } from "../platform.ts";
 import type { Statement } from "../ports.ts";
 import { membership, open, personOf } from "./access.ts";
 
+/** Whoever floods the reports of one site must not push the others off the admin's list. */
+const REPORTS_PER_SITE = 5;
+
 /** As a statement, so an action and its log entry commit together. */
 export function logged(
   siteId: string,
@@ -43,7 +46,9 @@ export function createActivity(
       const site = await open(context, actor, siteId, "editor");
       const rows = await all<ActivityRow>(
         control,
-        sql`SELECT at, attribution, action, detail FROM activity WHERE site_id = ${site.id}
+        // Whoever reports a site must not become known to the people who made it.
+        sql`SELECT at, attribution, action, detail FROM activity
+          WHERE site_id = ${site.id} AND action <> 'reported'
           ORDER BY at DESC, id DESC LIMIT 200`,
       );
       return rows.map(fromRow);
@@ -55,10 +60,12 @@ export function createActivity(
         throw new SiteError("forbidden", "Only an admin of this server can read reports.");
       const rows = await all<ActivityRow & { site_id: string; name: string; slug: string }>(
         control,
-        sql`SELECT activity.at, activity.attribution, activity.action, activity.detail,
-            activity.site_id, sites.name, sites.slug
-          FROM activity JOIN sites ON sites.id = activity.site_id WHERE activity.action = 'reported'
-          ORDER BY activity.at DESC, activity.id DESC LIMIT 200`,
+        sql`SELECT recent.*, sites.name, sites.slug
+          FROM (SELECT id, site_id, at, attribution, action, detail,
+              ROW_NUMBER() OVER (PARTITION BY site_id ORDER BY at DESC, id DESC) AS place
+            FROM activity WHERE action = 'reported') recent
+          JOIN sites ON sites.id = recent.site_id WHERE recent.place <= ${REPORTS_PER_SITE}
+          ORDER BY recent.at DESC, recent.id DESC LIMIT 200`,
       );
       return rows.map((row) => ({
         ...fromRow(row),

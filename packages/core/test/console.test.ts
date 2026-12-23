@@ -209,12 +209,6 @@ describe("one site", () => {
     expect(viewer).toContain('href="https://quarterly-numbers.sites.example.org"');
   });
 
-  it("does not show the reason of a report to the people who run the site", async () => {
-    const page = await html(fixture(), "/sites/site_trip");
-    expect(page).toContain("reported the site to the people who run this server");
-    expect(page).not.toContain("the reason a visitor typed");
-  });
-
   it.each([
     [{ do: "publish", version: "5" }, "published", ["publish", "site_trip", 5]],
     [
@@ -361,6 +355,21 @@ describe("other pages", () => {
     expect((await get(member, "/people")).status).toBe(403);
     expect((await get(member, "/reports")).status).toBe(403);
     expect(await html(member, "/")).not.toContain('href="/people"');
+  });
+
+  it("removes a person after saying what happens to their sites", async () => {
+    const server = fixture();
+    const page = await html(server, "/people");
+    expect(page).toContain("Remove Ann Lee from this server?");
+    expect(page).toContain("Their sites close and move to your trash");
+    expect(page).not.toContain("Remove Long from this server");
+    expect(page).toContain("<span>Guest</span>");
+    const response = await post(server, "/people", { do: "remove", user: "user_ann" });
+    expect(server.calls).toEqual([["removeUser", "user_ann"]]);
+    expect(response.headers.get("location")).toBe("/people?done=person-removed");
+    expect((await post(fixture("member"), "/people", { do: "remove", user: "x" })).status).toBe(
+      403,
+    );
   });
 
   it("imports an uploaded archive", async () => {

@@ -3,7 +3,8 @@ import type { AgentActor, Connection, Scope, UserActor } from "../contracts.ts";
 import { all, first, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { hashToken, newId, newToken } from "../ids.ts";
-import type { Ports } from "../ports.ts";
+import type { Ports, Statement } from "../ports.ts";
+import { isGuest, keepClients } from "./accounts.ts";
 
 const KEY_PREFIX = "ask";
 const SCOPES: Scope[] = ["read", "write", "publish"];
@@ -17,6 +18,7 @@ interface Grant {
   user_id: string;
   user_name: string;
   user_email: string;
+  email_verified: number;
 }
 
 export const clientLabel = (name: string | null) =>
@@ -42,6 +44,7 @@ export function createConnections(ports: Ports, resource: string) {
     userId: grant.user_id,
     name: grant.user_name,
     email: grant.user_email,
+    guest: isGuest(grant),
     clientId: grant.connection_id,
     clientName: clientLabel(grant.client_name),
     scopes,
@@ -52,7 +55,7 @@ export function createConnections(ports: Ports, resource: string) {
     const row = await first<Grant & { scopes: string; site_ids: string | null }>(
       control,
       sql`SELECT k.id AS connection_id, k.name AS client_name, k.last_used_at, k.scopes, k.site_ids,
-                 u.id AS user_id, u.name AS user_name, u.email AS user_email
+                 u.id AS user_id, u.name AS user_name, u.email AS user_email, u.email_verified
           FROM auth_api_key k JOIN auth_user u ON u.id = k.user_id
           WHERE k.key_hash = ${await hashToken(key)}`,
     );
@@ -70,7 +73,7 @@ export function createConnections(ports: Ports, resource: string) {
     const row = await first<Grant & { scopes: string; resources: string | null; allowed: string }>(
       control,
       sql`SELECT g.id AS connection_id, c.name AS client_name, g.last_used_at, t.scopes, t.resources,
-                 g.scopes AS allowed, u.id AS user_id, u.name AS user_name, u.email AS user_email
+                 g.scopes AS allowed, u.id AS user_id, u.name AS user_name, u.email AS user_email, u.email_verified
           FROM auth_oauth_access_token t
           JOIN auth_oauth_consent g ON g.client_id = t.client_id AND g.user_id = t.user_id
           JOIN auth_oauth_client c ON c.client_id = t.client_id
@@ -162,13 +165,36 @@ export function createConnections(ports: Ports, resource: string) {
       };
     },
 
+    /**
+     * Before allowing a client with no connection. A code or token from an earlier connection, or
+     * from a request that crossed with its removal, would otherwise come back to life.
+     */
+    async forgetEarlier(userId: string, clientId: string): Promise<void> {
+      const none = sql`NOT EXISTS (SELECT 1 FROM auth_oauth_consent
+        WHERE user_id = ${userId} AND client_id = ${clientId})`;
+      const drop = (table: string, which: Statement): Statement => ({
+        sql: `DELETE FROM ${table} WHERE ${which.sql} AND ${none.sql}`,
+        params: [...(which.params ?? []), ...(none.params ?? [])],
+      });
+      const theirs = sql`user_id = ${userId} AND client_id = ${clientId}`;
+      // Codes are kept as JSON. This means "contains" in both databases; D1 limits LIKE to 50 bytes.
+      const codes = sql`REPLACE(value, ${`"userId":${JSON.stringify(userId)}`}, '') <> value
+        AND REPLACE(value, ${`"client_id":${JSON.stringify(clientId)}`}, '') <> value`;
+      await control.batch([
+        drop("auth_oauth_access_token", theirs),
+        drop("auth_oauth_refresh_token", theirs),
+        drop("auth_verification", codes),
+      ]);
+    },
+
     async revoke({ userId }: UserActor, id: string): Promise<void> {
       const grant = sql`(SELECT client_id FROM auth_oauth_consent WHERE id = ${id} AND user_id = ${userId})`;
       const tokensIn = (table: string) => ({
         sql: `DELETE FROM ${table} WHERE user_id = ? AND client_id IN ${grant.sql}`,
         params: [userId, ...(grant.params ?? [])],
       });
-      const [, , consent, key] = await control.batch([
+      const [, , , consent, key] = await control.batch([
+        keepClients(sql`id = ${id} AND user_id = ${userId}`),
         tokensIn("auth_oauth_access_token"),
         tokensIn("auth_oauth_refresh_token"),
         sql`DELETE FROM auth_oauth_consent WHERE id = ${id} AND user_id = ${userId}`,

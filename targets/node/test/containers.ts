@@ -47,7 +47,11 @@ try {
     "agent-sites-test-s3",
     7070,
     ...["--env", "ROOT_ACCESS_KEY=agent-sites", "--env", "ROOT_SECRET_KEY=agent-sites-test"],
-    ...["versity/versitygw:v1.12.0", "posix", "/tmp"],
+    ...[
+      "versity/versitygw@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158",
+      "posix",
+      "/tmp",
+    ],
   );
   const azurite = start(
     "agent-sites-test-azurite",

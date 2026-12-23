@@ -10,6 +10,7 @@ import {
 } from "@agent-sites/format";
 import { type ParsedTarEntryWithData, packTar, unpackTar } from "modern-tar";
 import { CliError } from "./errors.ts";
+import { isHidden } from "./folder.ts";
 
 /** The server holds one part in memory at a time, and may have little. Its exports use this size. */
 const PART_BYTES = 4 * 1024 * 1024;
@@ -91,9 +92,16 @@ export async function unpack(bytes: Uint8Array): Promise<Archive> {
     throw new CliError("failed", "This is not a complete .tar.gz file.");
   }
   let entries: Files = new Map();
-  for (const { header, data } of unpacked)
-    if (header.type === "file")
-      entries.set(header.name.replace(/^(\.\/+)+/, ""), data ?? new Uint8Array());
+  for (const { header, data } of unpacked) {
+    const path = header.name.replace(/^(\.\/+)+/, "");
+    if (header.type === "file") entries.set(path, data ?? new Uint8Array());
+    // node_modules is left out of a site anyway, and is full of links.
+    else if (header.type !== "directory" && !isHidden(path))
+      throw new CliError(
+        "failed",
+        `"${path}" in the archive is a ${header.type}. Only plain files can be used; to pack what links point to, add -h to the tar command.`,
+      );
+  }
 
   // Made with `tar czf site.tar.gz my-site`: everything is in one folder.
   const top = `${[...entries.keys()][0]?.split("/")[0]}/`;
@@ -114,12 +122,13 @@ export function asExport(entries: Files): Archive | null {
   const parts: { collection: string; part: number; bytes: Uint8Array }[] = [];
   for (const [path, bytes] of entries) {
     if (path.startsWith(ARCHIVE.files)) archive.files.set(path.slice(ARCHIVE.files.length), bytes);
+    if (!path.startsWith(ARCHIVE.data)) continue;
     // A large collection comes as stops.jsonl, stops.2.jsonl and so on.
     const [, collection, part = "1"] =
-      (path.startsWith(ARCHIVE.data) &&
-        /^([^./]+)(?:\.(\d+))?\.jsonl$/.exec(path.slice(ARCHIVE.data.length))) ||
-      [];
-    if (collection) parts.push({ collection, part: Number(part), bytes });
+      /^([a-z][a-z0-9_-]{0,62})(?:\.(\d+))?\.jsonl$/.exec(path.slice(ARCHIVE.data.length)) ?? [];
+    if (!collection)
+      throw new CliError("failed", `"${path}" in the export is not a file of any collection.`);
+    parts.push({ collection, part: Number(part), bytes });
   }
   for (const { collection, bytes } of parts.sort((a, b) => a.part - b.part))
     archive.data.set(
@@ -127,4 +136,24 @@ export function asExport(entries: Files): Archive | null {
       Buffer.concat([archive.data.get(collection) ?? new Uint8Array(), bytes]),
     );
   return archive;
+}
+
+/** Which version of which site a server's export is. Both go into names on this disk. */
+export function exportOf({ info }: Archive): { slug: string; version: number } {
+  let about: { slug?: unknown; version?: unknown } = {};
+  try {
+    about = { ...JSON.parse(new TextDecoder().decode(info ?? undefined)) };
+  } catch {}
+  const { slug, version } = about;
+  if (typeof version !== "number")
+    throw new CliError("failed", "What the server sent is not an export of a site.");
+  return { slug: checkSlug(slug), version };
+}
+
+export function checkSlug(slug: unknown): string {
+  if (typeof slug === "string" && /^[a-z0-9-]+$/.test(slug)) return slug;
+  throw new CliError(
+    "failed",
+    `The server calls the site ${JSON.stringify(slug)}, which is not a site's address.`,
+  );
 }

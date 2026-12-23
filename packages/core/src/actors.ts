@@ -20,7 +20,7 @@ export function attribute(actor: Actor, role: Role | null): Attribution {
       };
     case "agent":
       return {
-        origin: "agent",
+        origin: role ? "agent" : "visitor",
         id: `user:${actor.userId}`,
         label: `${actor.name} via ${actor.clientName}`,
       };
@@ -48,6 +48,15 @@ export function requireScope(actor: Actor, scope: Scope): void {
       "forbidden",
       `This connection does not have the "${scope}" permission. Ask the person to reconnect and allow it.`,
       { missingScope: scope },
+    );
+}
+
+/** For what only members of this server may do. Agents of a guest are guests too. */
+export function requireMember(actor: Actor, what: string): void {
+  if ((actor.kind === "user" || actor.kind === "agent") && actor.guest)
+    throw new SiteError(
+      "forbidden",
+      `Guests of this server cannot ${what}. Ask the server's owner to make ${actor.kind === "user" ? "you" : actor.name} a member.`,
     );
 }
 

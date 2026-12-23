@@ -27,18 +27,25 @@ const SESSION = "site_session";
 const SIGN_IN_STATE = "site_signin";
 const BODY_BYTES = 5 * 1024 * 1024;
 
-/** One request to a site. Identity and role are looked up afresh each time. */
-export interface Visit {
+/** One request to a site's address. Identity and role are looked up afresh each time. */
+interface Arrival {
   context: Context;
   request: Request;
   url: URL;
   /** The site's own origin, live or draft. */
   origin: string;
-  site: Site;
+  slug: string;
+  /** Null where there is no site, which only someone who signed in may be told. */
+  site: Site | null;
   draft: boolean;
   user: UserActor | null;
   /** Membership. Null for visitors and for signed-in people who were never added. */
   role: Role | null;
+}
+
+/** An arrival that may see the site. */
+export interface Visit extends Arrival {
+  site: Site;
 }
 
 export async function handleSite(
@@ -81,8 +88,6 @@ async function route(
   if (request.headers.get("service-worker"))
     return new Response("Service workers are not available on sites.\n", { status: 403 });
 
-  const site = await services.sites.find(slug);
-  if (!site) return notFoundPage();
   const url = new URL(request.url);
   const reading = request.method === "GET" || request.method === "HEAD";
 
@@ -96,32 +101,28 @@ async function route(
         })
       : methodNotAllowed("GET", "HEAD");
 
+  const site = await services.sites.find(slug);
   const token = readCookie(request, cookieName(config, SESSION));
-  const user = token ? await services.auth.siteUser(site.id, token) : null;
-  const visit: Visit = {
-    context,
-    request,
-    url,
-    origin: siteOrigin(config, slug, draft),
-    site,
-    draft,
-    user,
-    role: user && (await services.sites.membership(site.id, user.userId)),
-  };
+  const user = site && token ? await services.auth.siteUser(site.id, token) : null;
+  const role = site && user && (await services.sites.membership(site.id, user.userId));
+  const origin = siteOrigin(config, slug, draft);
+  const arrival: Arrival = { context, request, url, origin, slug, site, draft, user, role };
 
   // These work without access: they are how someone gets it, or gives it up.
   switch (url.pathname) {
     case "/_sites/signin":
       return request.method === "GET"
-        ? startSignIn(visit, returnPath(url.searchParams.get("return")))
+        ? startSignIn(arrival, returnPath(url.searchParams.get("return")))
         : methodNotAllowed("GET");
     case "/_sites/session":
-      return request.method === "GET" ? finishSignIn(visit) : methodNotAllowed("GET");
+      return request.method === "GET" ? finishSignIn(arrival) : methodNotAllowed("GET");
     case "/_sites/signout":
-      return request.method === "POST" ? signOut(visit, token) : methodNotAllowed("POST");
+      return request.method === "POST" ? signOut(arrival, token) : methodNotAllowed("POST");
   }
 
-  if (!canOpen(site, draft, user !== null, visit.role)) return refuse(visit);
+  const isMember = user !== null && !user.guest;
+  if (!site || !canOpen(site, draft, isMember, role)) return refuse(arrival);
+  const visit: Visit = { ...arrival, site };
 
   if (url.pathname === "/_sites/report" && !draft && site.visibility !== "private")
     return report(visit);
@@ -135,7 +136,7 @@ async function route(
         ? "This site has no files yet."
         : "The people making this site have not published it. Come back later.",
       ...(!draft &&
-        atLeast(visit.role, "editor") && {
+        atLeast(role, "editor") && {
           link: { href: siteOrigin(config, slug, true), label: "Open the draft" },
         }),
     });
@@ -143,7 +144,7 @@ async function route(
 
   if (url.pathname === "/_sites/me")
     return reading
-      ? json({ signedIn: user !== null, name: user?.name ?? null, role: visit.role })
+      ? json({ signedIn: user !== null, name: user?.name ?? null, role })
       : methodNotAllowed("GET", "HEAD");
   if (/^\/_sites\/data(\/|$)/.test(url.pathname)) return handleData(visit, version.manifest);
   if (/^\/_sites(\/|$)/.test(url.pathname)) return notFoundPage();
@@ -193,13 +194,17 @@ function contentSecurityPolicy(hosts: string[]): string {
   ].join("; ");
 }
 
-/** Someone without access: strangers sign in, everyone else is told whom to ask. */
-async function refuse(visit: Visit): Promise<Response> {
-  const { request, url, user } = visit;
+/**
+ * Someone without access, or an address without a site: strangers sign in, everyone else is told
+ * whom to ask. A stranger gets the same answer for both, so that nobody can find out which private
+ * sites exist.
+ */
+async function refuse(arrival: Arrival): Promise<Response> {
+  const { request, url, user } = arrival;
   const path = url.pathname + url.search;
   const mode = request.headers.get("sec-fetch-mode");
   const opensPage = request.method === "GET" && (mode === null || mode === "navigate");
-  if (!user && opensPage && !url.pathname.startsWith("/_sites/")) return startSignIn(visit, path);
+  if (!user && opensPage && !url.pathname.startsWith("/_sites/")) return startSignIn(arrival, path);
   if (url.pathname.startsWith("/_sites/"))
     return json(
       {
@@ -223,22 +228,22 @@ async function refuse(visit: Visit): Promise<Response> {
  * `state` ties the code that comes back to this browser. It is reused while it lasts, so two tabs
  * opened together can both finish.
  */
-function startSignIn(visit: Visit, returnTo: string): Response {
-  const { config } = visit.context;
-  const state = readCookie(visit.request, cookieName(config, SIGN_IN_STATE)) ?? newToken("state");
-  const open = new URL(`${config.appOrigin}/open/${visit.site.id}`);
+function startSignIn(arrival: Arrival, returnTo: string): Response {
+  const { config } = arrival.context;
+  const state = readCookie(arrival.request, cookieName(config, SIGN_IN_STATE)) ?? newToken("state");
+  const open = new URL(`${config.appOrigin}/open/${arrival.slug}`);
   open.searchParams.set("return", returnTo);
   open.searchParams.set("state", state);
-  if (visit.draft) open.searchParams.set("draft", "1");
+  if (arrival.draft) open.searchParams.set("draft", "1");
   return redirect(open.href, { "set-cookie": setCookie(config, SIGN_IN_STATE, state, 600) });
 }
 
-async function finishSignIn(visit: Visit): Promise<Response> {
-  const { url, site, request, context } = visit;
+async function finishSignIn(arrival: Arrival): Promise<Response> {
+  const { url, site, request, context, origin } = arrival;
   const returnTo = returnPath(url.searchParams.get("return"));
   const expected = readCookie(request, cookieName(context.config, SIGN_IN_STATE));
   const session =
-    expected && expected === url.searchParams.get("state")
+    site && expected && expected === url.searchParams.get("state")
       ? await context.services.auth.redeemSiteCode(site.id, url.searchParams.get("code") ?? "")
       : null;
   if (!session)
@@ -248,15 +253,15 @@ async function finishSignIn(visit: Visit): Promise<Response> {
       text: "Each one works once, for a minute, in the browser that asked for it.",
       link: { href: `/_sites/signin?return=${encodeURIComponent(returnTo)}`, label: "Try again" },
     });
-  return redirect(visit.origin + returnTo, {
+  return redirect(origin + returnTo, {
     "set-cookie": setCookie(context.config, SESSION, session.token),
   });
 }
 
-async function signOut(visit: Visit, token: string | null): Promise<Response> {
-  const { context, request, origin, site } = visit;
+async function signOut(arrival: Arrival, token: string | null): Promise<Response> {
+  const { context, request, origin, site } = arrival;
   requireSameOrigin(request, origin);
-  if (token) await context.services.auth.endSiteSession(site.id, token);
+  if (site && token) await context.services.auth.endSiteSession(site.id, token);
   const response = await page({
     status: 200,
     title: "Signed out",

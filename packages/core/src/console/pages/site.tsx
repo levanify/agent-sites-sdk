@@ -40,8 +40,9 @@ const VISIBILITIES: Record<Visibility, { name: string; means: string }> = {
     means: "They sign in to open it. Nobody else can.",
   },
   organization: {
-    name: "Everyone on this server",
-    means: "Anyone with an account here can open it, also people who join later.",
+    name: "Every member of this server",
+    means:
+      "Also people who join later. Guests, who are here because of an invite to a site, open only the sites they were added to.",
   },
   public: {
     name: "Anyone with the address",
@@ -779,7 +780,9 @@ function describe({ action, detail }: ActivityEntry, members: Member[]): string 
     case "member.changed":
       return `made ${person} ${role}`;
     case "member.removed":
-      return `removed ${person}`;
+      return `removed ${detail.name ?? person}`;
+    case "site.taken_over":
+      return `removed ${name} from this server, which moved the site to trash`;
     case "host.approved":
       return `allowed ${host}`;
     case "host.withdrawn":
@@ -790,8 +793,6 @@ function describe({ action, detail }: ActivityEntry, members: Member[]): string 
       return `entered the secret ${name} for ${host}`;
     case "secret.deleted":
       return `deleted the secret ${name}`;
-    case "reported":
-      return "reported the site to the people who run this server";
     default:
       return action.replaceAll(/[._-]+/g, " ");
   }

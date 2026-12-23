@@ -89,7 +89,8 @@ async function roleOn(control: Sql, site: SiteRow, actor: Actor): Promise<Role |
   const userId = personOf(actor);
   const member = userId && (await membership(control, site.id, userId));
   if (member) return member;
-  const open = site.visibility === "public" || (site.visibility === "organization" && userId);
+  const belongs = "guest" in actor && !actor.guest;
+  const open = site.visibility === "public" || (site.visibility === "organization" && belongs);
   return open ? "viewer" : null;
 }
 

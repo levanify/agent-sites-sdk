@@ -6,16 +6,22 @@
  * all of it, because every lookup joins the user.
  */
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
+import { attribute } from "../actors.ts";
 import type { AuthService, UserActor } from "../contracts.ts";
 import { first, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { hashToken } from "../ids.ts";
 import type { Context } from "../platform.ts";
+import { leaveEverySite } from "../sites/members.ts";
 import { createAccounts, expiredRows } from "./accounts.ts";
+import { readRegistration } from "./clients.ts";
 import { clientLabel, createConnections } from "./connections.ts";
 import { consentPage, linkPage, messagePage, signInPage } from "./pages.tsx";
 import { readForm, readText, redirect, returnUrl } from "./request.ts";
 import { type AuthServer, authSecret, createServer, mcpResource, SCOPES } from "./server.ts";
+
+/** Where the console shows an invite. The rest of the path is its token. */
+const INVITES = /^\/invites\//;
 
 const METHODS = ["GET", "POST"] as const;
 type Handler = (request: Request, url: URL) => Promise<Response>;
@@ -41,7 +47,8 @@ const ERRORS: Record<string, string> = {
     "Your address has an account here that was never confirmed. Ask the server's owner for a sign-in link, open it, and then try again.",
 };
 
-export function createAuth({ ports, config }: Context): AuthService {
+export function createAuth(context: Context): AuthService {
+  const { ports, config } = context;
   const { appOrigin, oidc } = config;
   const resource = mcpResource(config);
   const accounts = createAccounts(ports);
@@ -78,6 +85,7 @@ export function createAuth({ ports, config }: Context): AuthService {
         userId: found.user.id,
         name: found.user.name,
         email: found.user.email,
+        guest: !found.user.emailVerified,
       }
     );
   }
@@ -132,12 +140,20 @@ export function createAuth({ ports, config }: Context): AuthService {
       "This link no longer works",
       "Sign-in links work once, for 7 days. Ask the person who sent it for a new one.",
     );
-  const showLink: Handler = async (_, url) => {
+  /** Null also when it came from an invite that was withdrawn, replaced or used meanwhile. */
+  const findLink = async (url: URL) => {
     const link = await accounts.peekLink(linkToken(url));
+    if (!link || link.from_admin) return link;
+    const invite = await context.services.sites.invitation(link.return_to.replace(INVITES, ""));
+    return invite?.email === link.email ? link : null;
+  };
+  const showLink: Handler = async (_, url) => {
+    const link = await findLink(url);
     return link ? linkPage(link) : deadLink();
   };
   const useLink: Handler = async (request, url) => {
     await readForm(request, appOrigin);
+    if (!(await findLink(url))) return deadLink();
     const used = await accounts.useLink(linkToken(url), !oidc);
     if (!used) return deadLink();
     if (used.userId) return startSession(request, used.userId, used.returnTo);
@@ -202,6 +218,11 @@ export function createAuth({ ports, config }: Context): AuthService {
 
   const answerConsent: Handler = async (request) => {
     const form = await readForm(request, appOrigin);
+    const user = await currentUser(request);
+    const query = form.get("request") ?? "";
+    const clientId = new URLSearchParams(query).get("client_id");
+    if (!user || !clientId || !(await verifyOAuthQueryParams(query, await secret())))
+      return messagePage(400, "This page has expired", "Go back to the app and connect again.");
     const accept = form.get("answer") === "allow";
     const scopes = form.getAll("scope");
     if (accept && !scopes.some((scope) => scope !== "offline_access"))
@@ -210,11 +231,12 @@ export function createAuth({ ports, config }: Context): AuthService {
         "Nothing was allowed",
         "Go back and leave at least one of read, write and publish checked, or cancel.",
       );
+    if (accept) await connections.forgetEarlier(user.userId, clientId);
     const { url } = await (await server()).api.oauth2Consent({
       body: {
         accept,
         scope: accept ? scopes.join(" ") : undefined,
-        oauth_query: form.get("request") ?? "",
+        oauth_query: query,
       },
       headers: request.headers,
     });
@@ -223,8 +245,9 @@ export function createAuth({ ports, config }: Context): AuthService {
 
   /** For programs, which bring no cookie: the token, registration and revocation endpoints. */
   const forward: Handler = async (request, url) => {
+    const registering = url.pathname === "/oauth2/register";
     if (
-      url.pathname === "/oauth2/register" &&
+      registering &&
       (await accounts.tooMany("register", request, { each: 100, all: 1000, minutes: 60 }))
     )
       return Response.json(
@@ -236,11 +259,11 @@ export function createAuth({ ports, config }: Context): AuthService {
       );
     const headers = new Headers(request.headers);
     headers.delete("cookie");
-    const body = await readText(request);
+    const body = registering ? await readRegistration(request) : await readText(request);
     const response = await (await server()).handler(
       new Request(`${appOrigin}${url.pathname}`, { method: "POST", headers, body }),
     );
-    if (url.pathname === "/oauth2/token" && response.ok) tidy();
+    if (response.ok) tidy();
     return response;
   };
 
@@ -318,6 +341,14 @@ export function createAuth({ ports, config }: Context): AuthService {
       return await handler(request, url);
     } catch (error) {
       const { status, message } = expected(error);
+      if (route.cors) {
+        const refused =
+          url.pathname === "/oauth2/register" ? "invalid_client_metadata" : "invalid_request";
+        return Response.json(
+          { error: status < 500 ? refused : "server_error", error_description: message },
+          { status },
+        );
+      }
       return messagePage(status, "That did not work", message);
     }
   }
@@ -351,6 +382,27 @@ export function createAuth({ ports, config }: Context): AuthService {
     async listUsers(actor) {
       await requireAdmin(actor);
       return accounts.list();
+    },
+    async removeUser(actor, userId) {
+      await requireAdmin(actor);
+      if (userId === actor.userId)
+        throw new SiteError("forbidden", "You run this server, so you cannot remove yourself.");
+      const user = await accounts.user(userId);
+      if (!user)
+        throw new SiteError("not_found", "That person is no longer here. Reload the list.");
+      const by = attribute(actor, "owner");
+      await accounts.remove(
+        user,
+        leaveEverySite(user, actor.userId, ports.now().toISOString(), by),
+      );
+    },
+    async currentActor(actor) {
+      const person = await accounts.actor(actor.userId);
+      if (!person || actor.kind === "user") return person;
+      const connection = (await connections.list(person)).find(({ id }) => id === actor.clientId);
+      if (!connection) return null;
+      const scopes = actor.scopes.filter((scope) => connection.scopes.includes(scope));
+      return { ...actor, ...person, kind: "agent", scopes };
     },
     async createSignInLink(actor, input) {
       await requireAdmin(actor);

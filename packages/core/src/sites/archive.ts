@@ -16,6 +16,8 @@ import { SiteError } from "../errors.ts";
 const UNPACKED_BYTES = LIMITS.siteBytes + LIMITS.importDataBytes + 50 * 1024 * 1024;
 /** Keeps the list of paths small. `checkFiles` counts exactly. */
 const MAX_ENTRIES = LIMITS.filesPerSite + 1_000;
+/** Room for a site's longest path inside two folders. */
+const PATH_LENGTH = 2 * LIMITS.pathLength;
 const SLICE = 64 * 1024;
 
 /** What an entry is, once the layout of the whole archive is known. */
@@ -113,6 +115,11 @@ const withoutDot = (name: string) => name.replace(/^(\.\/+)+/, "");
 function keep(path: string, type: TarHeader["type"]): boolean {
   if (isMacJunk(path) || (isToolFolder(path) && !inExport(path))) return false;
   if (type === "directory") return false;
+  if (path.length > PATH_LENGTH)
+    throw new SiteError(
+      "invalid",
+      `The archive has a path of ${path.length} characters; a site's can have ${LIMITS.pathLength}.`,
+    );
   if (type !== "file")
     throw new SiteError(
       "invalid",
@@ -123,16 +130,23 @@ function keep(path: string, type: TarHeader["type"]): boolean {
   return true;
 }
 
-/** Sizes by path of everything that is not junk. */
+/** Sizes by path of everything that is not junk. Later passes only read what this has let through. */
 async function list(body: Uint8Array): Promise<Map<string, number>> {
   const sizes = new Map<string, number>();
   const parts = { "site files": 0, "documents in data/": 0, "node_modules or .git": 0 };
   for await (const { place: header } of scan(body)) {
     const path = withoutDot(header.name);
     const kept = keep(path, header.type);
-    if (kept && isData(path) && sizes.has(path))
-      throw new SiteError("invalid", `"${path}" is in the archive twice.`);
-    if (kept) sizes.set(path, header.size);
+    if (kept) {
+      // Whatever its folder: only the last size would be checked, but every copy would be stored.
+      if (sizes.has(path))
+        throw new SiteError("invalid", `"${path}" is in the archive twice. Keep one of them.`);
+      if (header.size > LIMITS.fileBytes)
+        throw limit(
+          `"${path}" is ${header.size} bytes; one file in an archive can have at most ${LIMITS.fileBytes}.`,
+        );
+      sizes.set(path, header.size);
+    }
     if (sizes.size > MAX_ENTRIES)
       throw limit(`The archive has too many files; a site can have ${LIMITS.filesPerSite}.`);
     parts[!kept ? "node_modules or .git" : isData(path) ? "documents in data/" : "site files"] +=

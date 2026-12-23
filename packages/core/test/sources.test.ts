@@ -191,6 +191,24 @@ test("prune deletes only what this source created", async () => {
   expect((await documents()).map((d) => d.id)).toEqual(["b", "by-agent", "by-person", "x"]);
 });
 
+test("a row someone else stored first becomes the source's own, even when it is the same", async () => {
+  await site("s1", { feed: rows });
+  const claimed = { op: "upsert", collection: "items", id: "a", data: { id: "a" } } as const;
+  await context.services.data.write(
+    { siteId: "s1", manifest: manifests.s1 as Manifest, actor: owner, role: "owner" },
+    [claimed],
+  );
+  respond = async () => json({ data: { list: [{ id: "a" }] } });
+  await refresh();
+  expect(await documents()).toMatchObject([{ id: "a", author_id: "source:feed" }]);
+  later(MINUTE);
+  expect((await refresh()).message).toContain("0 new or changed, 0 deleted");
+  later(MINUTE);
+  respond = async () => json({ data: { list: [] } });
+  await refresh();
+  expect(await documents()).toEqual([]);
+});
+
 test("a wrong path fails and deletes nothing", async () => {
   await site("s1", { feed: rows });
   respond = async () => json({ data: { list: [{ id: "a" }] } });

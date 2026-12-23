@@ -141,7 +141,7 @@ describe("opening a private site", () => {
 
     const signedOut = await browser.open(url);
     expect(browser.visited.at(-1)).toMatch(
-      /^https:\/\/app\.example\.com\/signin\?return=%2Fopen%2Fsite_trip%3F/,
+      /^https:\/\/app\.example\.com\/signin\?return=%2Fopen%2Ftrip%3F/,
     );
     expect(await signedOut.text()).not.toContain("Day 2");
 
@@ -198,6 +198,61 @@ describe("opening a private site", () => {
     test.members.clear();
     expect((await ann.open(`${test.origin("trip")}/`)).status).toBe(403);
     expect((await ann.once(`${test.origin("trip")}/_sites/data/stops`)).status).toBe(403);
+  });
+
+  it("answers alike for a private site and for no site, whatever a stranger asks", async () => {
+    test.addSite("trip", { visibility: "private" });
+    test.addSite("unpublished", { visibility: "private", liveVersion: null });
+    const answer = async (slug: string, path: string, init: RequestInit = {}, user?: string) => {
+      const visitor = new Browser(test);
+      if (user) visitor.signInToConsole(user);
+      const headers = new Headers(init.headers);
+      if (init.method === "POST") headers.set("origin", test.origin(slug));
+      const url = `${test.origin(slug)}${path}`;
+      const first = await visitor.once(url, { ...init, headers });
+      const last = user ? await visitor.open(url, { ...init, headers }) : first;
+      const seen = [
+        first.status,
+        [...first.headers],
+        await first.clone().text(),
+        last.status,
+        last === first ? "" : await last.text(),
+        ...visitor.visited,
+      ];
+      expect(JSON.stringify(seen)).not.toContain("site_trip");
+      return JSON.stringify(seen)
+        .replaceAll(slug.replace("--draft", ""), "SLUG")
+        .replace(/state_\w+/g, "STATE");
+    };
+    const requests: [string, RequestInit?][] = [
+      ["/"],
+      ["/day?n=2"],
+      ["/", { method: "HEAD" }],
+      ["/", { method: "POST" }],
+      ["/a.png", { headers: { "sec-fetch-mode": "no-cors" } }],
+      ["/sw.js", { headers: { "service-worker": "script" } }],
+      ["/", { headers: { cookie: "__Host-site_session=session_guess" } }],
+      ...[
+        ...["client.js", "me", "data", "data/stops", "report", "version", "else"],
+        ...["signin?return=/day", "session?code=c&state=s", "signout"],
+      ].flatMap((path): [string, RequestInit?][] => [
+        [`/_sites/${path}`],
+        [`/_sites/${path}`, { method: "POST" }],
+      ]),
+    ];
+    for (const [path, init] of requests)
+      for (const draft of ["", "--draft"])
+        for (const user of [undefined, "bob"]) {
+          const what = `${init?.method ?? "GET"} ${path} ${draft} ${user}`;
+          const none = await answer(`nope${draft}`, path, init, user);
+          expect(await answer(`trip${draft}`, path, init, user), what).toBe(none);
+          expect(await answer(`unpublished${draft}`, path, init, user), what).toBe(none);
+        }
+
+    browser.signInToConsole("bob");
+    const refused = await browser.open(`${test.origin("nope")}/`);
+    expect(refused.status).toBe(404);
+    expect(await refused.text()).toContain("does not exist, or it has not been shared with you");
   });
 
   it("answers scripts and images with 401, not a redirect to another origin", async () => {
@@ -292,6 +347,16 @@ describe("who sees what", () => {
     expect(page.headers.get("x-robots-tag")).toBe("noindex");
     // Sibling sites are same-site, so our cookie goes along with their <script src>.
     expect(page.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+  });
+
+  it("keeps guests of the server out of an organization site they were not added to", async () => {
+    const site = test.addSite("wiki", { visibility: "organization" });
+    test.services.auth.siteUser = async () => ({ ...person("gus"), guest: true });
+    const open = () =>
+      browser.once(`${test.origin("wiki")}/`, { headers: { cookie: "__Host-site_session=s" } });
+    expect((await open()).status).toBe(403);
+    test.addMember(site, "gus", "viewer");
+    expect((await open()).status).toBe(200);
   });
 
   it("serves the draft to editors only, on its own origin and session", async () => {

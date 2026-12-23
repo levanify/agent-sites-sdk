@@ -148,7 +148,7 @@ test("writes in a batch see earlier ones, and one failure undoes them all", asyn
   const { data, editor, ports } = await dataFixture({ items: {} });
   const results = await data.write(editor, [
     create("items", "a", { x: 1, y: 1 }),
-    { op: "update", collection: "items", id: "a", data: { y: null }, rev: 1 },
+    { op: "update", collection: "items", id: "a", data: { y: null } },
     create("items", "b"),
     { op: "delete", collection: "items", id: "b" },
     { op: "upsert", collection: "items", id: "b", data: { again: true } },
@@ -158,7 +158,7 @@ test("writes in a batch see earlier ones, and one failure undoes them all", asyn
     ["a", 2, { x: 1, y: null }],
     ["b", 1, {}],
     null,
-    ["b", 1, { again: true }],
+    ["b", 3, { again: true }],
   ]);
   ports.clock = new Date("2027-02-01T00:00:00.000Z");
   const [replaced] = await data.write(editor, [
@@ -261,24 +261,139 @@ test("documents must fit the schema, including what an update leaves", async () 
   const schema = {
     type: "object",
     required: ["day"],
-    properties: { day: { type: "integer" }, tags: { prefixItems: [{ type: "string" }] } },
+    properties: { day: { type: "integer" }, tags: { items: { type: "string" } } },
   };
-  const { data, editor } = await dataFixture({
-    stops: { schema },
-    broken: { schema: { properties: { a: { pattern: "(" } } } },
-  });
+  const { data, editor } = await dataFixture({ stops: { schema } });
   await data.write(editor, [create("stops", "a", { day: 1 })]);
   await expect(
     data.write(editor, [{ op: "update", collection: "stops", id: "a", data: { day: "two" } }]),
-  ).rejects.toThrow(/writes\[0\].*"stops".*\/day: .*"integer"/);
+  ).rejects.toThrow(/writes\[0\].*"stops".*day must be of type integer/);
   await expect(data.write(editor, [create("stops", "b")])).rejects.toThrow(/"day"/);
   await expect(data.write(editor, [create("stops", "b", { day: 1, tags: [1] })])).rejects.toThrow(
-    /\/tags\/0/,
+    /tags\[0\]/,
   );
-  await expect(data.write(editor, [create("broken", "a", { a: "x" })])).rejects.toMatchObject({
-    code: "invalid",
-    message: expect.stringContaining("site.json"),
+});
+
+test("checking documents against patterns made to be slow ends, whatever is written", async () => {
+  const slow = "(a|a|a|a|a|a|a|a|a?|a*)*b";
+  const { data, as } = await dataFixture({
+    c: { access: { create: "anyone" }, schema: { properties: { a: { pattern: "^(a+)+$" } } } },
+    d: { access: { create: "anyone" }, schema: { properties: { a: { pattern: slow } } } },
   });
+  const started = performance.now();
+  await expect(
+    data.write(as(visitor("v")), [create("c", "x", { a: `${"a".repeat(31)}!` })]),
+  ).rejects.toMatchObject({ code: "invalid" });
+  const long = { a: "a".repeat(250_000) };
+  await expect(
+    data.write(as(visitor("v")), [create("d", "x", long), create("d", "y", long)]),
+  ).rejects.toMatchObject({ code: "limit", message: expect.stringContaining("schema") });
+  expect(performance.now() - started).toBeLessThan(3_000);
+});
+
+test("a rev is not used twice for one id, however the document was replaced", async () => {
+  const { data, editor, owner } = await dataFixture({ items: {} });
+  const seen = new Set<number>();
+  const now = async () => (await data.get(editor, "items", "x")).rev;
+  const remove: Write = { op: "delete", collection: "items", id: "x" };
+  const change: Write = { op: "update", collection: "items", id: "x", data: {} };
+  const archived = { id: "x", data: {}, createdAt: "2027-01-01", updatedAt: "2027-01-01" };
+  const steps = [
+    () => data.write(editor, [create("items", "x"), change, change]),
+    () => data.write(editor, [remove, create("items", "x")]),
+    () => data.write(editor, [remove]).then(() => data.write(editor, [create("items", "x")])),
+    () => data.write(editor, [change, remove, create("items", "x"), change]),
+    () => data.importAll(owner, "items", [{ ...archived, origin: "member" }]),
+    () => data.write(editor, [change]),
+    () => data.importAll(owner, "items", [{ ...archived, origin: "member" }]),
+  ];
+  for (const step of steps) {
+    const stale = [...seen];
+    const written = await step();
+    if (written) expect(written.at(-1)?.rev).toBe(await now());
+    expect(stale).not.toContain(await now());
+    for (const rev of stale)
+      await expect(data.write(editor, [{ ...change, rev } as Write])).rejects.toMatchObject({
+        code: "conflict",
+      });
+    seen.add(await now());
+  }
+});
+
+test("an author has no rights over a document someone else made under the same id meanwhile", async () => {
+  let meanwhile: (() => Promise<unknown>) | null = null;
+  const access = { read: "author", create: "anyone", update: "author", delete: "author" };
+  const { data, as, owner } = await dataFixture({ c: { access } }, async (batch) => {
+    const run = isWrite(batch) && meanwhile;
+    if (!run) return;
+    meanwhile = null;
+    await run();
+  });
+  const eve = as(visitor("eve"));
+  const bob = as(visitor("bob"));
+  await data.write(eve, [create("c", "x", { by: "eve" })]);
+  meanwhile = async () => {
+    await data.write(eve, [{ op: "delete", collection: "c", id: "x" }]);
+    await data.write(bob, [create("c", "x", { by: "bob" })]);
+  };
+  await expect(
+    data.write(eve, [{ op: "replace", collection: "c", id: "x", data: { by: "eve again" } }]),
+  ).rejects.toMatchObject({ code: "not_found" });
+  expect(await data.get(owner, "c", "x")).toMatchObject({ data: { by: "bob" } });
+});
+
+test("claiming an id first gives no rights over what an editor or a source puts there", async () => {
+  const access = { read: "author", create: "anyone", update: "author", delete: "author" };
+  const { data, as, editor } = await dataFixture({ c: { access } });
+  const squatter = as(visitor("v"));
+  const source = as({ kind: "system", reason: "source", source: "rates" }, "editor");
+  for (const [id, who, op] of [
+    ["a", editor, "replace"],
+    ["b", editor, "upsert"],
+    ["c", source, "upsert"],
+  ] as const) {
+    await data.write(squatter, [create("c", id, { mine: true })]);
+    await data.write(who, [{ op, collection: "c", id, data: { secret: id } }]);
+    await expect(data.get(squatter, "c", id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      data.write(squatter, [{ op: "upsert", collection: "c", id, data: {} }]),
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect((await data.get(who, "c", id)).mine).toBe(true);
+  }
+  // Correcting one field of someone's document leaves it theirs.
+  await data.write(squatter, [create("c", "d", { text: "helo" })]);
+  await data.write(editor, [{ op: "update", collection: "c", id: "d", data: { text: "hello" } }]);
+  expect(await data.get(squatter, "c", "d")).toMatchObject({ data: { text: "hello" }, mine: true });
+});
+
+test("refusals tell a writer who may not read the document nothing about it", async () => {
+  const schema = { properties: { salary: { maxLength: 6 }, total: { type: "number" } } };
+  const { data, as, editor } = await dataFixture({
+    c: { schema, access: { read: "editor", create: "anyone", update: "anyone" } },
+  });
+  await data.write(editor, [create("c", "x", { salary: "123456", notes: "n".repeat(500) })]);
+  const refusal = (who: DataContext, write: object) =>
+    data.write(who, [{ collection: "c", id: "x", ...write } as Write]).then(
+      () => null,
+      ({ code, message, details }) => ({ code, message, details }),
+    );
+  const stranger = as(visitor("v"));
+  const big = { op: "update", data: { pad: "x".repeat(LIMITS.documentBytes - 100) } };
+  expect((await refusal(editor, big))?.details.bytes).toBeGreaterThan(LIMITS.documentBytes);
+  const size = await refusal(stranger, big);
+  expect(size).toMatchObject({ code: "limit", details: { limit: LIMITS.documentBytes } });
+  expect(size?.details).not.toHaveProperty("bytes");
+  expect(size?.message).not.toMatch(/\d{3}/);
+  for (const write of [
+    { op: "create", data: {} },
+    { op: "update", data: {}, rev: 99 },
+  ]) {
+    expect((await refusal(editor, write))?.details.currentRev).toBe(1);
+    const conflict = await refusal(stranger, write);
+    expect(conflict?.code).toBe("conflict");
+    expect(conflict?.details.currentRev).toBeUndefined();
+    expect(conflict?.message).not.toMatch(/rev 1\b/);
+  }
 });
 
 test("a site cannot pass its document limit, but a full one can still be changed", async () => {

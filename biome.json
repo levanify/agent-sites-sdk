@@ -9,7 +9,6 @@
     "includes": [
       "**",
       "!**/dist",
-      "!docs/research",
       "!**/worker-configuration.d.ts",
       "!examples",
       "!plugin",

@@ -9,7 +9,7 @@ import {
   type Manifest,
 } from "@agent-sites/format";
 import { z } from "zod";
-import { atLeast, requireScope } from "../actors.ts";
+import { atLeast, requireMember, requireScope } from "../actors.ts";
 import type {
   AgentActor,
   DataContext,
@@ -141,6 +141,17 @@ export function createTransfer(context: Context): TransferService {
     };
   }
 
+  /** What whoever made the link may do now, which can be less than when they made it. */
+  async function whoMade(link: { actor: Person }): Promise<Person> {
+    const actor = await services.auth.currentActor(link.actor);
+    if (!actor)
+      throw new SiteError(
+        "forbidden",
+        "The connection that made this link was removed, so the link no longer works. Connect again, then ask for a new one.",
+      );
+    return actor;
+  }
+
   /** Viewers get what visitors get: the live version, without data or site.json. */
   async function downloadable(
     actor: Person,
@@ -249,9 +260,13 @@ export function createTransfer(context: Context): TransferService {
 
     async receiveUpload(token, readBody) {
       const hash = await hashToken(token);
-      const { siteId, actor, input } = await findLink<UploadInput>("upload", hash);
-      await open(context, actor, siteId, "editor");
+      const link = await findLink<UploadInput>("upload", hash);
+      const { siteId, input } = link;
+      const uploader = await whoMade(link);
+      requireScope(uploader, "write");
+      await open(context, uploader, siteId, "editor");
       const body = await readBody();
+      const actor = await whoMade(link); // A slow upload may have outlived the connection.
       // One statement both checks and claims, so of two uploads at once only one gets the link.
       const now = ports.now().toISOString();
       const [claim] = await control.batch([
@@ -285,10 +300,9 @@ export function createTransfer(context: Context): TransferService {
     },
 
     async sendDownload(token) {
-      const { siteId, actor, input } = await findLink<DownloadInput>(
-        "download",
-        await hashToken(token),
-      );
+      const link = await findLink<DownloadInput>("download", await hashToken(token));
+      const { siteId, input } = link;
+      const actor = await whoMade(link);
       const { site, version } = await downloadable(actor, siteId, input);
       const info = new TextEncoder().encode(
         JSON.stringify({
@@ -326,6 +340,7 @@ export function createTransfer(context: Context): TransferService {
 
     async importSite(actor, body, input) {
       requireScope(actor, "write");
+      requireMember(actor, "import sites");
       const archive = await openArchive(body);
 
       // Everything that can be checked is checked before the site exists.

@@ -12,13 +12,44 @@ import {
   isForbiddenCimdClientMetadataField,
   registerClientMetadataDocument,
 } from "@better-auth/oauth-provider/internal";
+import { SiteError } from "../errors.ts";
 import type { Ports } from "../ports.ts";
 import { readText } from "./request.ts";
 
 const DISCOVERY_ID = "cimd";
 const REFETCH_AFTER_MS = 60 * 60 * 1000;
 const TIMEOUT_MS = 5_000;
-const MAX_BYTES = 20_000;
+/** What a client says about itself is a few names and addresses. */
+const MAX_BYTES = 5 * 1024;
+
+/** The part of a registration we use. The rest is dropped, so nothing else can have an effect. */
+const REGISTERED = [
+  "client_name",
+  "redirect_uris",
+  "grant_types",
+  "response_types",
+  "scope",
+  "application_type",
+  "token_endpoint_auth_method",
+  "jwks",
+];
+
+export async function readRegistration(request: Request): Promise<string> {
+  let given: unknown;
+  try {
+    given = JSON.parse(await readText(request, MAX_BYTES));
+  } catch (error) {
+    if (error instanceof SiteError) throw error;
+  }
+  if (typeof given !== "object" || given === null)
+    throw new SiteError("invalid", "Send the client's metadata as a JSON object.");
+  // better-auth would fetch it, from inside our network and without the outbound port.
+  if ("jwks_uri" in given)
+    throw new SiteError("invalid", "jwks_uri is not supported. Send the keys themselves as jwks.");
+  return JSON.stringify(
+    Object.fromEntries(Object.entries(given).filter(([name]) => REGISTERED.includes(name))),
+  );
+}
 
 /** A page on a public host, written the one canonical way. The outbound port checks addresses again. */
 function isDocumentUrl(clientId: string): boolean {

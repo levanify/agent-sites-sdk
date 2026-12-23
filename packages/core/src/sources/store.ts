@@ -26,12 +26,18 @@ export async function store(
   const db = ports.siteData(siteId);
   const found = await db.batch(
     chunks(ids, 90).map((some) => ({
-      sql: `SELECT id, data FROM documents WHERE site_id = ? AND collection = ?
+      sql: `SELECT id, data, author_id FROM documents WHERE site_id = ? AND collection = ?
             AND id IN (${some.map(() => "?").join(", ")})`,
       params: [siteId, collection, ...some],
     })),
   );
-  const stored = new Map(found.flatMap(({ rows }) => rows.map((row) => [row.id, row.data])));
+  // What someone else created is written even when it is the same, which makes it this source's own.
+  const stored = new Map(
+    found
+      .flatMap(({ rows }) => rows)
+      .filter((row) => row.author_id === `source:${name}`)
+      .map((row) => [row.id, row.data]),
+  );
   const prune = source.mode === "rows" && source.prune;
   const own = prune
     ? await all<{ id: string }>(

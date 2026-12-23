@@ -1,13 +1,17 @@
-/** Sites on disk: a folder of files, and the note that says which site it is. */
+/**
+ * Sites on disk: a folder of files, and the note that says which site it is. The folder may come
+ * from a stranger, note included, and the paths in it from any server. So nothing is written or
+ * deleted except through `writeFiles` and `removeFiles`, which stay inside the folder.
+ */
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { pathProblem } from "@agent-sites/format";
 import type { Files } from "./archive.ts";
 import { CliError, UsageError } from "./errors.ts";
 
 /** Written by `pull`, `push` and `create`. Never uploaded. */
-const LINK = ".agent-sites.json";
+export const LINK = ".agent-sites.json";
 
 export interface Link {
   server: string;
@@ -16,7 +20,7 @@ export interface Link {
   /** The version this folder was last the same as. */
   version: number;
   /** Path -> SHA-256 at that version, to tell what has changed here since. */
-  files: Record<string, string>;
+  files: Map<string, string>;
 }
 
 export const sha256 = (bytes: Uint8Array | string) =>
@@ -30,7 +34,7 @@ export const isHidden = (path: string) =>
   path.split("/").some((part) => part.startsWith(".") && part !== ".well-known") ||
   path.split("/").includes("node_modules");
 
-/** `links` are symbolic links, which are left out: one could point at anything on this machine. */
+/** `links` are symbolic links, which are not followed: one could point at anything on this machine. */
 export async function readFolder(folder: string): Promise<{ files: Files; links: string[] }> {
   const files: Files = new Map();
   const links: string[] = [];
@@ -56,16 +60,32 @@ export async function kindOf(path: string): Promise<"file" | "folder" | "empty" 
 }
 
 export async function readLink(folder: string): Promise<Link | null> {
-  const text = await readFile(join(folder, LINK), "utf8").catch(() => null);
+  const text = await readFile(await locate(folder, LINK), "utf8").catch(() => null);
   if (text === null) return null;
+  const damaged = (why: string) =>
+    new CliError("failed", `${join(folder, LINK)} ${why}. Pull the site into a new folder.`);
+  let link: Record<string, unknown>;
   try {
-    const link = JSON.parse(text) as Link;
-    if (link.server && link.site && link.files) return link;
-  } catch {}
-  throw new CliError(
-    "failed",
-    `${join(folder, LINK)} is damaged. Pull the site into a new folder.`,
-  );
+    link = { ...JSON.parse(text) };
+  } catch {
+    throw damaged("is damaged");
+  }
+  const { server, site, slug, version, files } = link;
+  if (
+    typeof server !== "string" ||
+    typeof site !== "string" ||
+    typeof slug !== "string" ||
+    typeof version !== "number" ||
+    typeof files !== "object" ||
+    files === null
+  )
+    throw damaged("is damaged");
+  for (const path of Object.keys(files)) {
+    const problem = diskProblem(path) ?? (isHidden(path) && "is hidden");
+    if (problem) throw damaged(`lists "${path}", which ${problem}`);
+  }
+  // A hash that is not one matches no file, so its file counts as changed.
+  return { server, site, slug, version, files: new Map(Object.entries(files)) };
 }
 
 export async function needLink(folder: string): Promise<Link> {
@@ -77,29 +97,92 @@ export async function needLink(folder: string): Promise<Link> {
 }
 
 export const writeLink = (folder: string, link: Omit<Link, "files">, files: Files) =>
-  writeFile(join(folder, LINK), `${JSON.stringify({ ...link, files: hashes(files) }, null, 2)}\n`);
+  writeFiles(
+    folder,
+    new Map([
+      [LINK, `${JSON.stringify({ ...link, files: Object.fromEntries(hashes(files)) }, null, 2)}\n`],
+    ]),
+  );
 
-export const hashes = (files: Files): Record<string, string> =>
-  Object.fromEntries([...files].map(([path, bytes]) => [path, sha256(bytes)]));
+const hashes = (files: Files) => new Map([...files].map(([path, bytes]) => [path, sha256(bytes)]));
 
 /** Paths that differ between the folder and what it was last the same as. */
 export function changedSince(link: Link, files: Files): string[] {
   const now = hashes(files);
-  return [...new Set([...Object.keys(link.files), ...Object.keys(now)])]
-    .filter((path) => link.files[path] !== now[path])
+  return [...new Set([...link.files.keys(), ...now.keys()])]
+    .filter((path) => link.files.get(path) !== now.get(path))
     .sort();
 }
 
-/** Paths come from a server, so they are checked again before they touch this disk. */
-export async function writeFiles(folder: string, files: Files) {
-  for (const [path, bytes] of files) {
-    const problem = pathProblem(path);
-    if (problem) throw new CliError("failed", `The site has a file "${path}", which ${problem}.`);
-    const target = join(folder, ...path.split("/"));
+/** Whether writing `theirs` would replace a file of ours that has another name or is in its place. */
+export function inTheWay(theirs: Iterable<string>): (ours: string) => boolean {
+  // Many disks do not tell NOTES from notes.
+  const fold = (path: string) => `${path.normalize("NFC").toLowerCase()}/`;
+  const taken = [...theirs].map(fold);
+  return (ours) => {
+    const path = fold(ours);
+    return taken.some((other) => other.startsWith(path) || path.startsWith(other));
+  };
+}
+
+/** Why a path that is fine on a server cannot be used on a disk, or null. */
+export function diskProblem(path: string, platform: string = process.platform): string | null {
+  const problem = pathProblem(path);
+  if (problem) return problem;
+  if (/^[a-z]:/i.test(path)) return "must not start with a drive letter";
+  // Windows reads a:b as a stream of a, drops dots and spaces at the end, knows .git as GIT~1, and
+  // has devices such as NUL in every folder.
+  const odd = /[<>:"|?*]|[. ]$|~\d|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
+  if (platform === "win32" && path.split("/").some((part) => odd.test(part)))
+    return "is not a name that Windows can store";
+  return null;
+}
+
+export function checkName(path: string) {
+  const problem = diskProblem(path);
+  if (problem) throw new CliError("failed", `The site has a file "${path}", which ${problem}.`);
+}
+
+/** Where a path is in the folder. Refuses one that a symbolic link takes somewhere else. */
+async function locate(folder: string, path: string): Promise<string> {
+  checkName(path);
+  let place = folder;
+  for (const part of path.split("/")) {
+    place = join(place, part);
+    if ((await lstat(place).catch(() => null))?.isSymbolicLink())
+      throw new CliError(
+        "failed",
+        `${place} is a symbolic link, which could lead anywhere on this computer. Remove it, or use a new folder.`,
+      );
+  }
+  return place;
+}
+
+/** Throws if any of the paths leads out of the folder. For checking all of them before the first change. */
+export async function checkPaths(folder: string, paths: Iterable<string>) {
+  for (const path of paths) await locate(folder, path);
+}
+
+export async function writeFiles(folder: string, files: Map<string, Uint8Array | string>) {
+  for (const [path, content] of files) {
+    const target = await locate(folder, path);
     await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, bytes);
+    await writeFile(target, content);
   }
 }
 
-export const removeFiles = (folder: string, paths: string[]) =>
-  Promise.all(paths.map((path) => rm(join(folder, ...path.split("/")), { force: true })));
+/** Also removes the folders that this leaves empty: a new version may have a file by that name. */
+export async function removeFiles(folder: string, paths: string[]) {
+  for (const path of paths) {
+    await rm(await locate(folder, path), { force: true });
+    const parts = path.split("/");
+    while (parts.pop() && parts.length)
+      if (
+        !(await rmdir(join(folder, ...parts)).then(
+          () => true,
+          () => false,
+        ))
+      )
+        break;
+  }
+}
