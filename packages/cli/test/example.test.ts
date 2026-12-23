@@ -1,10 +1,8 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Manifest, parseManifest } from "@agent-sites/format";
+import { type Manifest, parseManifest, schemaValidator, Work } from "@agent-sites/format";
 import { beforeAll, expect, test } from "vitest";
-// The validator the server uses; a dependency of core only.
-import { Validator } from "../../core/node_modules/@cfworker/json-schema/dist/esm/index.js";
 import { findProblems } from "../src/checks.ts";
 import { readFolder } from "../src/folder.ts";
 
@@ -23,14 +21,14 @@ test("the seed data fits the schemas and the pages of the example", async () => 
     const collection = file.replace(".jsonl", "");
     const schema = manifest.collections[collection]?.schema;
     if (!schema) throw new Error(`${collection} has no schema`);
-    const validator = new Validator(schema, "2020-12", false);
+    const problems = schemaValidator(schema);
     const text = await readFile(join(TRIP, "data", file), "utf8");
     const documents = text
       .trimEnd()
       .split("\n")
       .map((line) => JSON.parse(line));
     for (const document of documents)
-      expect(validator.validate(document.data).errors, `${file} ${document.id}`).toEqual([]);
+      expect(problems(document.data, new Work(1e7)), `${file} ${document.id}`).toEqual([]);
     expect(new Set(documents.map((document) => document.id)).size).toBe(documents.length);
     rows.set(collection, documents);
   }
