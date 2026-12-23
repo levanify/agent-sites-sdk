@@ -48,16 +48,22 @@ const CONTROL: string[][] = [
 const SITE_DATA: string[][] = [
   [
     `CREATE TABLE guards (ok INTEGER NOT NULL CHECK (ok = 1))`,
+    // `data` comes last: SQLite reads a large document's overflow pages to reach any column after it.
     `CREATE TABLE documents (
       site_id TEXT NOT NULL, collection TEXT NOT NULL, id TEXT NOT NULL {bytes}, rev INTEGER NOT NULL,
-      data TEXT NOT NULL, author_id TEXT NOT NULL, attribution TEXT NOT NULL,
-      created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+      author_id TEXT NOT NULL, attribution TEXT NOT NULL, outside INTEGER NOT NULL,
+      created_at TEXT NOT NULL {bytes}, updated_at TEXT NOT NULL {bytes}, data TEXT NOT NULL,
       PRIMARY KEY (site_id, collection, id))`,
     // One row per filterable field per document. `value` sorts the way Query promises.
     `CREATE TABLE document_fields (
       site_id TEXT NOT NULL, collection TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL {bytes},
       id TEXT NOT NULL {bytes}, PRIMARY KEY (site_id, collection, field, value, id))`,
-    `CREATE INDEX document_fields_by_id ON document_fields (site_id, collection, id)`,
+    // Covers "value of this field in this document"; without `field, value` sorting is quadratic.
+    `CREATE INDEX document_fields_by_id ON document_fields (site_id, collection, id, field, value)`,
+    // Caps on what people without a role may write. `bucket` names the visitor, or the whole site.
+    `CREATE TABLE write_limits (
+      site_id TEXT NOT NULL, bucket TEXT NOT NULL, window_start TEXT NOT NULL, hits INTEGER NOT NULL,
+      PRIMARY KEY (site_id, bucket))`,
     `CREATE TABLE collections (
       site_id TEXT NOT NULL, collection TEXT NOT NULL, revision INTEGER NOT NULL,
       PRIMARY KEY (site_id, collection))`,

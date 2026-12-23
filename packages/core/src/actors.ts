@@ -10,10 +10,14 @@ export const atLeast = (role: Role | null, minimum: Role) =>
  * What gets stored beside anything an actor writes. `role` is the actor's role on the site: someone
  * signed in who was never added to it is a stranger, so what they write counts as a visitor's.
  */
-export function attribute(actor: Actor, role: Role | null, sourceName?: string): Attribution {
+export function attribute(actor: Actor, role: Role | null): Attribution {
   switch (actor.kind) {
     case "user":
-      return { origin: role ? "member" : "visitor", id: `user:${actor.userId}`, label: actor.name };
+      return {
+        origin: role ? "member" : "visitor",
+        id: `user:${actor.userId}`,
+        label: actor.name,
+      };
     case "agent":
       return {
         origin: "agent",
@@ -23,17 +27,17 @@ export function attribute(actor: Actor, role: Role | null, sourceName?: string):
     case "visitor":
       return { origin: "visitor", id: `visitor:${actor.visitorId}`, label: "Visitor" };
     case "system":
-      return actor.reason === "source"
-        ? {
-            origin: "source",
-            id: `source:${sourceName ?? ""}`,
-            label: `Source ${sourceName ?? ""}`.trim(),
-          }
-        : {
-            origin: "import",
-            id: "import",
-            label: actor.reason === "import" ? "Import" : "Schedule",
-          };
+      if (actor.reason === "source")
+        return {
+          origin: "source",
+          id: `source:${actor.source ?? ""}`,
+          label: `Source ${actor.source ?? ""}`.trim(),
+        };
+      return {
+        origin: "import",
+        id: "import",
+        label: actor.reason === "import" ? "Import" : "Schedule",
+      };
   }
 }
 

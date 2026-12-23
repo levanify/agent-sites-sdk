@@ -3,7 +3,7 @@ import type { Services } from "./contracts.ts";
 import { createData } from "./data/index.ts";
 import { createApp } from "./http/index.ts";
 import type { Config, Ports } from "./ports.ts";
-import { createSites } from "./sites/index.ts";
+import { createSites, purgeTrash } from "./sites/index.ts";
 import { createTransfer } from "./sites/transfer.ts";
 import { createSources } from "./sources/index.ts";
 
@@ -37,7 +37,7 @@ export function createPlatform(ports: Ports, config: Config): Platform {
     services: context.services,
     fetch: async (request) => app.fetch(request),
     tick: async () => {
-      await context.services.sources.runDue();
+      await Promise.all([context.services.sources.runDue(), purgeTrash(context)]);
     },
   };
 }

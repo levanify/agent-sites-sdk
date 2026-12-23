@@ -80,8 +80,10 @@ and the console shows.
 ## Text written by strangers
 
 A visitor can type into a public site, and an agent may read it later while holding other tools.
-Every document records who last wrote it. MCP results put documents from visitors and sources in a
-separate block, labelled as untrusted content to be treated as data. This lowers the risk; it does
+Every document records who last wrote it, and whether any part of it may still come from a visitor
+or an outside service. That mark survives edits by members and agents, exports and imports; only
+rewriting the whole document clears it. MCP results put marked documents in a separate block,
+labelled as untrusted content to be treated as data. This lowers the risk; it does
 not remove it. The people-only actions above are what limit the damage.
 
 ## Serving sites

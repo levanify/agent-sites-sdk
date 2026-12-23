@@ -13,8 +13,11 @@ export const MANIFEST_PATH = "site.json";
 /** Published limits. Every host enforces the same numbers, so a site that fits one fits all. */
 export const LIMITS = {
   filesPerSite: 2_000,
-  fileBytes: 20 * 1024 * 1024,
-  siteBytes: 100 * 1024 * 1024,
+  fileBytes: 10 * 1024 * 1024,
+  /** All files of one version, unpacked. Small enough to hold in a Worker's 128 MB of memory. */
+  siteBytes: 50 * 1024 * 1024,
+  /** An uploaded or exported .tar.gz, compressed. */
+  archiveBytes: 50 * 1024 * 1024,
   pathLength: 300,
   collections: 50,
   documentBytes: 256 * 1024,
@@ -226,6 +229,8 @@ export interface ArchivedDocument {
   updatedAt: string;
   /** Who wrote it, for the reader's information. Never used to grant access after an import. */
   origin: Origin;
+  /** Some of it may have been written by a visitor or an outside service. Missing means true. */
+  outside?: boolean;
 }
 
 export interface ArchiveInfo {
@@ -236,5 +241,5 @@ export interface ArchiveInfo {
   version: number;
 }
 
-/** What kind of writer produced a document. Agents must treat `visitor` and `source` as untrusted. */
+/** What kind of writer produced a document. */
 export type Origin = "member" | "agent" | "visitor" | "source" | "import";
