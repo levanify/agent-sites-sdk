@@ -108,7 +108,7 @@ export function createAuth({ ports, config }: Context): AuthService {
     const form = await readForm(request, appOrigin);
     const returnTo = form.get("return");
     // Counted before looking at the key, so that many guesses at once do not slip through.
-    if (await accounts.tooMany("owner-key", request, { each: 10, all: 300, minutes: 15 }))
+    if (await accounts.tooMany("owner-key", request, { each: 10, minutes: 15 }))
       return showSignIn(returnTo, "Too many tries. Wait 15 minutes, then try again.", 429);
     if (!config.ownerKey || !(await sameText(form.get("key") ?? "", config.ownerKey)))
       return showSignIn(returnTo, "That is not the owner key.", 403);

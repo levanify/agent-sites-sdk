@@ -1,0 +1,296 @@
+/** Everything on `{slug}.{sitesHost}` and `{slug}--draft.{sitesHost}`. Site files are untrusted. */
+import { CLIENT_JS } from "@agent-sites/client";
+import { atLeast } from "../actors.ts";
+import type { Role, Site, UserActor, Version } from "../contracts.ts";
+import { newId, newToken } from "../ids.ts";
+import type { Context } from "../platform.ts";
+import { fileResponse, findFile } from "./files.ts";
+import { canOpen } from "./open.ts";
+import {
+  cookieName,
+  failure,
+  json,
+  limitBody,
+  methodNotAllowed,
+  notFoundPage,
+  page,
+  readCookie,
+  redirect,
+  requireSameOrigin,
+  returnPath,
+  setCookie,
+  siteOrigin,
+} from "./respond.ts";
+import { handleData, mayReport } from "./site-data.ts";
+
+const SESSION = "site_session";
+const SIGN_IN_STATE = "site_signin";
+const BODY_BYTES = 5 * 1024 * 1024;
+
+/** One request to a site. Identity and role are looked up afresh each time. */
+export interface Visit {
+  context: Context;
+  request: Request;
+  url: URL;
+  /** The site's own origin, live or draft. */
+  origin: string;
+  site: Site;
+  draft: boolean;
+  user: UserActor | null;
+  /** Membership. Null for visitors and for signed-in people who were never added. */
+  role: Role | null;
+}
+
+export async function handleSite(
+  context: Context,
+  request: Request,
+  slug: string,
+  draft: boolean,
+): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  const api = path === "/_sites/me" || /^\/_sites\/data(\/|$)/.test(path);
+  const response = await route(context, request, slug, draft).catch((error) =>
+    failure(request, error, api),
+  );
+  const headers = new Headers(response.headers);
+  const defaults = {
+    "content-security-policy": contentSecurityPolicy([]),
+    "cross-origin-opener-policy": "same-origin",
+    "cross-origin-resource-policy": "same-origin",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex",
+  };
+  for (const [name, value] of Object.entries(defaults))
+    if (!headers.has(name)) headers.set(name, value);
+  return new Response(request.method === "HEAD" ? null : response.body, {
+    status: response.status,
+    headers,
+  });
+}
+
+async function route(
+  context: Context,
+  incoming: Request,
+  slug: string,
+  draft: boolean,
+): Promise<Response> {
+  const { config, services } = context;
+  const request = limitBody(incoming, BODY_BYTES);
+  // A service worker would outlive a rollback, a change of permission and the site itself.
+  if (request.headers.get("service-worker"))
+    return new Response("Service workers are not available on sites.\n", { status: 403 });
+
+  const site = await services.sites.find(slug);
+  if (!site) return notFoundPage();
+  const url = new URL(request.url);
+  const reading = request.method === "GET" || request.method === "HEAD";
+
+  if (url.pathname === "/_sites/client.js")
+    return reading
+      ? new Response(CLIENT_JS, {
+          headers: {
+            "content-type": "text/javascript; charset=utf-8",
+            "cache-control": "public, max-age=300",
+          },
+        })
+      : methodNotAllowed("GET", "HEAD");
+
+  const token = readCookie(request, cookieName(config, SESSION));
+  const user = token ? await services.auth.siteUser(site.id, token) : null;
+  const visit: Visit = {
+    context,
+    request,
+    url,
+    origin: siteOrigin(config, slug, draft),
+    site,
+    draft,
+    user,
+    role: user && (await services.sites.membership(site.id, user.userId)),
+  };
+
+  // These work without access: they are how someone gets it, or gives it up.
+  switch (url.pathname) {
+    case "/_sites/signin":
+      return request.method === "GET"
+        ? startSignIn(visit, returnPath(url.searchParams.get("return")))
+        : methodNotAllowed("GET");
+    case "/_sites/session":
+      return request.method === "GET" ? finishSignIn(visit) : methodNotAllowed("GET");
+    case "/_sites/signout":
+      return request.method === "POST" ? signOut(visit, token) : methodNotAllowed("POST");
+  }
+
+  if (!canOpen(site, draft, user !== null, visit.role)) return refuse(visit);
+
+  if (url.pathname === "/_sites/report" && !draft && site.visibility !== "private")
+    return report(visit);
+
+  const number = draft ? site.draftVersion : site.liveVersion;
+  if (!number)
+    return page({
+      status: 404,
+      title: draft ? "Nothing here yet" : "Not published yet",
+      text: draft
+        ? "This site has no files yet."
+        : "The people making this site have not published it. Come back later.",
+      ...(!draft &&
+        atLeast(visit.role, "editor") && {
+          link: { href: siteOrigin(config, slug, true), label: "Open the draft" },
+        }),
+    });
+  const version = await services.sites.version(site.id, number);
+
+  if (url.pathname === "/_sites/me")
+    return reading
+      ? json({ signedIn: user !== null, name: user?.name ?? null, role: visit.role })
+      : methodNotAllowed("GET", "HEAD");
+  if (/^\/_sites\/data(\/|$)/.test(url.pathname)) return handleData(visit, version.manifest);
+  if (/^\/_sites(\/|$)/.test(url.pathname)) return notFoundPage();
+  return reading ? serveFile(visit, version) : methodNotAllowed("GET", "HEAD");
+}
+
+async function serveFile(visit: Visit, version: Version): Promise<Response> {
+  const { request, site, draft, url } = visit;
+  const { sites } = visit.context.services;
+  const file = findFile(version, url.pathname);
+  if (!file) return notFoundPage();
+  if (file.isFolder && !url.pathname.endsWith("/"))
+    return new Response(null, {
+      status: 308,
+      // Not remembered by browsers: the next version may have a file here.
+      headers: {
+        location: `${visit.origin}${url.pathname}/${url.search}`,
+        "cache-control": "no-store",
+      },
+    });
+  const approved = version.manifest.hosts.length ? await sites.approvedHosts(site.id) : [];
+  const open = !draft && site.visibility === "public";
+  return fileResponse(request, file, () => sites.readFile(site.id, file.entry), {
+    "content-security-policy": contentSecurityPolicy(
+      version.manifest.hosts.filter((host) => approved.includes(host)),
+    ),
+    "cache-control": `${open ? "public" : "private"}, no-cache`,
+    // Sibling sites count as "same site", so browsers would send them our cookie. Only a public
+    // file may be loaded from elsewhere.
+    ...(open && { "cross-origin-resource-policy": "cross-origin", "x-robots-tag": "all" }),
+  });
+}
+
+function contentSecurityPolicy(hosts: string[]): string {
+  const outside = hosts.map((host) => ` https://${host}`).join("");
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline'${outside}`,
+    `style-src 'self' 'unsafe-inline'${outside}`,
+    `img-src 'self' data: blob:${outside}`,
+    `font-src 'self'${outside}`,
+    `connect-src 'self'${outside}`,
+    "frame-ancestors 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+  ].join("; ");
+}
+
+/** Someone without access: strangers sign in, everyone else is told whom to ask. */
+async function refuse(visit: Visit): Promise<Response> {
+  const { request, url, user } = visit;
+  const path = url.pathname + url.search;
+  const mode = request.headers.get("sec-fetch-mode");
+  const opensPage = request.method === "GET" && (mode === null || mode === "navigate");
+  if (!user && opensPage && !url.pathname.startsWith("/_sites/")) return startSignIn(visit, path);
+  if (url.pathname.startsWith("/_sites/"))
+    return json(
+      {
+        error: user
+          ? { code: "forbidden", message: "You no longer have access to this site." }
+          : { code: "unauthorized", message: "Reload the page to sign in." },
+      },
+      user ? 403 : 401,
+    );
+  return page({
+    status: user ? 403 : 401,
+    title: user ? "You do not have access" : "Please sign in",
+    text: user
+      ? `You are signed in as ${user.email}. Ask the site's owner to add you, or sign in as someone else.`
+      : "This site is only open to people it has been shared with.",
+    link: { href: `/_sites/signin?return=${encodeURIComponent(path)}`, label: "Sign in" },
+  });
+}
+
+/**
+ * `state` ties the code that comes back to this browser. It is reused while it lasts, so two tabs
+ * opened together can both finish.
+ */
+function startSignIn(visit: Visit, returnTo: string): Response {
+  const { config } = visit.context;
+  const state = readCookie(visit.request, cookieName(config, SIGN_IN_STATE)) ?? newToken("state");
+  const open = new URL(`${config.appOrigin}/open/${visit.site.id}`);
+  open.searchParams.set("return", returnTo);
+  open.searchParams.set("state", state);
+  if (visit.draft) open.searchParams.set("draft", "1");
+  return redirect(open.href, { "set-cookie": setCookie(config, SIGN_IN_STATE, state, 600) });
+}
+
+async function finishSignIn(visit: Visit): Promise<Response> {
+  const { url, site, request, context } = visit;
+  const returnTo = returnPath(url.searchParams.get("return"));
+  const expected = readCookie(request, cookieName(context.config, SIGN_IN_STATE));
+  const session =
+    expected && expected === url.searchParams.get("state")
+      ? await context.services.auth.redeemSiteCode(site.id, url.searchParams.get("code") ?? "")
+      : null;
+  if (!session)
+    return page({
+      status: 400,
+      title: "That sign-in link has expired",
+      text: "Each one works once, for a minute, in the browser that asked for it.",
+      link: { href: `/_sites/signin?return=${encodeURIComponent(returnTo)}`, label: "Try again" },
+    });
+  return redirect(visit.origin + returnTo, {
+    "set-cookie": setCookie(context.config, SESSION, session.token),
+  });
+}
+
+async function signOut(visit: Visit, token: string | null): Promise<Response> {
+  const { context, request, origin, site } = visit;
+  requireSameOrigin(request, origin);
+  if (token) await context.services.auth.endSiteSession(site.id, token);
+  const response = await page({
+    status: 200,
+    title: "Signed out",
+    text: "You are signed out of this site.",
+    link: { href: "/", label: "Back to the site" },
+  });
+  response.headers.set("set-cookie", setCookie(context.config, SESSION, "", 0));
+  return response;
+}
+
+async function report(visit: Visit): Promise<Response> {
+  const { context, request, origin, site, user, url } = visit;
+  const path = returnPath(url.searchParams.get("path"));
+  if (request.method === "GET" || request.method === "HEAD")
+    return page({
+      status: 200,
+      title: "Report this page",
+      text: `Tell the people who run this server what is wrong with ${url.host}${path}`,
+      form: { button: "Send report", textarea: { name: "reason", label: "What is wrong?" } },
+    });
+  if (request.method !== "POST") return methodNotAllowed("GET", "HEAD", "POST");
+  requireSameOrigin(request, origin);
+  const reason = new URLSearchParams(await request.text()).get("reason")?.trim().slice(0, 500);
+  if (reason && (await mayReport(visit)))
+    await context.services.sites.record(
+      site.id,
+      user ?? { kind: "visitor", visitorId: newId("reporter") },
+      "reported",
+      { reason, path },
+    );
+  return page({
+    status: 200,
+    title: "Thank you",
+    text: "Your report has been sent.",
+    link: { href: "/", label: "Back to the site" },
+  });
+}

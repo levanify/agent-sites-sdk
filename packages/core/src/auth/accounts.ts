@@ -167,14 +167,14 @@ export function createAccounts(ports: Ports) {
     },
 
     /**
-     * Counts a try and says whether it was one too many. `each` is per address. `all` is for the
-     * whole server, against someone who has many addresses; it is high, because reaching it locks
-     * everybody out for the rest of the window.
+     * Counts a try and says whether it was one too many. `each` is per address. `all`, for things
+     * strangers may fill our tables with, is for the whole server and locks everybody out when
+     * reached, so do not use it for sign-in.
      */
     async tooMany(
       what: string,
       request: Request,
-      most: { each: number; all: number; minutes: number },
+      most: { each: number; all?: number; minutes: number },
     ): Promise<boolean> {
       const window = Math.floor(ports.now().getTime() / (most.minutes * MINUTE));
       const count = (who: string) =>
@@ -185,7 +185,8 @@ export function createAccounts(ports: Ports) {
       const address = request.headers.get("x-forwarded-for") ?? "unknown";
       const tries = async (who: string) =>
         (await first<{ count: number }>(control, count(who)))?.count ?? 0;
-      return (await tries(`from ${address}`)) > most.each || (await tries("all")) > most.all;
+      if ((await tries(`from ${address}`)) > most.each) return true;
+      return most.all !== undefined && (await tries("all")) > most.all;
     },
 
     async createSiteCode(userId: string, siteId: string): Promise<string> {

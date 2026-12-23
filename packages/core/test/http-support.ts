@@ -1,0 +1,236 @@
+/** The real HTTP layer over small fake services, for http*.test.ts and the client library's tests. */
+import { Manifest } from "@agent-sites/format";
+import { attribute } from "../src/actors.ts";
+import type {
+  DataContext,
+  Document,
+  Role,
+  Services,
+  Site,
+  UserActor,
+  Version,
+  Write,
+} from "../src/contracts.ts";
+import { SiteError } from "../src/errors.ts";
+import { createApp } from "../src/http/index.ts";
+import type { Config } from "../src/ports.ts";
+import { testConfig, testPorts } from "./support.ts";
+
+export const person = (userId: string): UserActor => ({
+  kind: "user",
+  userId,
+  name: userId[0]?.toUpperCase() + userId.slice(1),
+  email: `${userId}@example.com`,
+});
+
+export const httpsConfig: Config = {
+  ...testConfig,
+  appOrigin: "https://app.example.com",
+  sitesHost: "example-sites.com",
+};
+
+export async function testApp(config: Config = httpsConfig) {
+  const ports = await testPorts();
+  const sites = new Map<string, Site>();
+  const members = new Map<string, Role>();
+  const versions = new Map<string, Version>();
+  const contents = new Map<string, Uint8Array>();
+  const approved = new Set<string>();
+  const recorded: unknown[][] = [];
+  const codes = new Map<string, string>();
+  const sessions = new Map<string, string>();
+  const documents = new Map<string, Document & { authorId: string }>();
+  const contexts: DataContext[] = [];
+  let revision = 0;
+  let tokens = 0;
+  let made = 0;
+
+  const actorId = (ctx: DataContext) => attribute(ctx.actor, ctx.role).id;
+  const services = {
+    auth: {
+      handle: async () => null,
+      currentUser: async (request: Request) => {
+        const id = /console=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+        return id ? person(id) : null;
+      },
+      currentAgent: async () => null,
+      challenge: () =>
+        new Response(null, { status: 401, headers: { "www-authenticate": "Bearer" } }),
+      createSiteCode: async (userId: string, siteId: string) => {
+        const code = `code${++tokens}`;
+        codes.set(code, `${siteId} ${userId}`);
+        return code;
+      },
+      redeemSiteCode: async (siteId: string, code: string) => {
+        const [boundTo, userId] = codes.get(code)?.split(" ") ?? [];
+        codes.delete(code);
+        if (boundTo !== siteId || !userId) return null;
+        const token = `session${++tokens}`;
+        sessions.set(token, `${siteId} ${userId}`);
+        return { token, user: person(userId) };
+      },
+      siteUser: async (siteId: string, token: string) => {
+        const [boundTo, userId] = sessions.get(token)?.split(" ") ?? [];
+        return boundTo === siteId && userId ? person(userId) : null;
+      },
+      endSiteSession: async (_: string, token: string) => void sessions.delete(token),
+    },
+    sites: {
+      find: async (key: string) =>
+        [...sites.values()].find((site) => site.id === key || site.slug === key) ?? null,
+      membership: async (siteId: string, userId: string) =>
+        members.get(`${siteId} ${userId}`) ?? null,
+      version: async (siteId: string, number: number) => versions.get(`${siteId} ${number}`),
+      readFile: async (_: string, entry: { hash: string }) => contents.get(entry.hash),
+      approvedHosts: async () => [...approved],
+      record: async (...entry: unknown[]) => void recorded.push(entry),
+    },
+    data: {
+      get: async (ctx: DataContext, collection: string, id: string) => {
+        const found = documents.get(`${collection}/${id}`);
+        if (!found) throw new SiteError("not_found", "There is no such document.");
+        return { ...found, mine: found.authorId === actorId(ctx) };
+      },
+      query: async (ctx: DataContext, collection: string) => {
+        contexts.push(ctx);
+        if (!ctx.manifest.collections[collection])
+          throw new SiteError("not_found", `There is no collection "${collection}".`);
+        const found = [...documents]
+          .filter(([key]) => key.startsWith(`${collection}/`))
+          .map(([, doc]) => ({ ...doc, mine: doc.authorId === actorId(ctx) }));
+        return { documents: found, nextCursor: null, total: found.length };
+      },
+      write: async (ctx: DataContext, writes: Write[]) => {
+        contexts.push(ctx);
+        revision++;
+        return writes.map((write) => {
+          const key = `${write.collection}/${write.id ?? `d${++made}`}`;
+          const before = documents.get(key);
+          if (write.op === "create" && before)
+            throw new SiteError("conflict", "It exists already.");
+          if ("rev" in write && write.rev && write.rev !== before?.rev)
+            throw new SiteError("conflict", "Someone changed it first.", {
+              currentRev: before?.rev,
+            });
+          if (write.op === "delete") {
+            documents.delete(key);
+            return null;
+          }
+          const at = ports.now().toISOString();
+          const { authorId, ...document } = {
+            id: key.slice(write.collection.length + 1),
+            rev: (before?.rev ?? 0) + 1,
+            data: { ...(write.op === "update" && before?.data), ...write.data },
+            createdAt: before?.createdAt ?? at,
+            updatedAt: at,
+            by: attribute(ctx.actor, ctx.role),
+            outside: ctx.role === null,
+            authorId: before?.authorId ?? actorId(ctx),
+            mine: true,
+          };
+          documents.set(key, { ...document, authorId });
+          return document;
+        });
+      },
+      revision: async () => revision,
+    },
+    transfer: {
+      receiveUpload: async (token: string, readBody: () => Promise<Uint8Array>) => {
+        if (token !== "up_1") throw new SiteError("not_found", "This link has expired.");
+        return { number: 3, files: { [`${(await readBody()).length} bytes`]: {} } };
+      },
+      importSite: async (_: unknown, body: Uint8Array, input: object) => ({
+        id: "site_new",
+        size: body.length,
+        ...input,
+      }),
+    },
+  } as unknown as Services;
+
+  const app = createApp({ ports, config, services });
+  const { protocol } = new URL(config.appOrigin);
+
+  return {
+    ...{ config, ports, services, app, sites, members, approved, recorded, sessions, contexts },
+    origin: (host: string) => `${protocol}//${host}.${config.sitesHost}`,
+    /** Version 1 is live and version 2 the draft, both with these files. */
+    addSite(
+      slug: string,
+      options: Partial<Site> = {},
+      files: Record<string, string> = {},
+      manifest = {},
+    ) {
+      const site: Site = {
+        ...{ id: `site_${slug}`, slug, name: `The ${slug} site`, ownerId: "owner" },
+        ...{ visibility: "public", draftVersion: 2, liveVersion: 1, createdAt: "", updatedAt: "" },
+        ...options,
+      };
+      sites.set(site.id, site);
+      const tree: Version["files"] = {};
+      for (const [path, text] of Object.entries({
+        "site.json": "{}",
+        "index.html": "<h1>Home</h1>",
+        ...files,
+      })) {
+        const bytes = new TextEncoder().encode(text);
+        tree[path] = { hash: `hash-of-${slug}-${path}`, size: bytes.length };
+        contents.set(`hash-of-${slug}-${path}`, bytes);
+      }
+      for (const number of [1, 2])
+        versions.set(`${site.id} ${number}`, {
+          ...{ number, message: "", by: attribute(person("owner"), "owner"), createdAt: "" },
+          files: tree,
+          manifest: Manifest.parse({
+            ...{ format: 1, name: number === 1 ? "live" : "draft", collections: { stops: {} } },
+            ...manifest,
+          }),
+        });
+      return site;
+    },
+    addMember: (site: Site, userId: string, role: Role) =>
+      members.set(`${site.id} ${userId}`, role),
+  };
+}
+
+export type TestApp = Awaited<ReturnType<typeof testApp>>;
+
+/** Keeps cookies per host and follows redirects, as far as a browser would. */
+export class Browser {
+  readonly cookies = new Map<string, Map<string, string>>();
+  readonly visited: string[] = [];
+  constructor(
+    readonly test: Pick<TestApp, "app" | "config">,
+    /** What the target would put in x-forwarded-for. */
+    readonly address?: string,
+  ) {}
+
+  async once(url: string, init: RequestInit = {}): Promise<Response> {
+    const { host } = new URL(url);
+    const jar = this.cookies.get(host) ?? new Map<string, string>();
+    this.cookies.set(host, jar);
+    const headers = new Headers(init.headers);
+    if (this.address) headers.set("x-forwarded-for", this.address);
+    if (jar.size) headers.set("cookie", [...jar].map(([k, v]) => `${k}=${v}`).join("; "));
+    const response = await this.test.app.fetch(new Request(url, { ...init, headers }));
+    for (const cookie of response.headers.getSetCookie()) {
+      const [, name, value] = /^([^=]+)=([^;]*)/.exec(cookie) ?? [];
+      if (/Max-Age=0/.test(cookie)) jar.delete(name as string);
+      else jar.set(name as string, value as string);
+    }
+    this.visited.push(url);
+    return response;
+  }
+
+  async open(url: string, init: RequestInit = {}): Promise<Response> {
+    let response = await this.once(url, init);
+    for (let hops = 0; response.status === 303; hops++) {
+      if (hops > 8) throw new Error(`Too many redirects: ${this.visited.slice(-4).join(" -> ")}`);
+      response = await this.once(response.headers.get("location") as string);
+    }
+    return response;
+  }
+
+  signInToConsole(userId: string) {
+    this.cookies.set(new URL(this.test.config.appOrigin).host, new Map([["console", userId]]));
+  }
+}

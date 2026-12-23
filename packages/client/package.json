@@ -5,7 +5,9 @@
   "type": "module",
   "license": "Apache-2.0",
   "exports": {
-    ".": "./src/index.ts",
-    "./source": "./src/source.ts"
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "node --experimental-strip-types build.ts"
   }
 }
