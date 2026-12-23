@@ -1,0 +1,10 @@
+{"id":"day-01","data":{"date":"2027-04-08","city":"beijing","title":"Arrive, and duck for dinner"},"createdAt":"2026-12-24T00:00:00.000Z","updatedAt":"2026-12-24T00:00:00.000Z","origin":"import","outside":false}
+{"id":"day-02","data":{"date":"2027-04-09","city":"beijing","title":"The Forbidden City"},"createdAt":"2026-12-24T00:00:00.000Z","updatedAt":"2026-12-24T00:00:00.000Z","origin":"import","outside":false}
+{"id":"day-03","data":{"date":"2027-04-10","city":"beijing","title":"The Great Wall at Mutianyu"},"createdAt":"2026-12-24T00:00:00.000Z","updatedAt":"2026-12-24T00:00:00.000Z","origin":"import","outside":false}
+{"id":"day-04","data":{"date":"2027-04-11","city":"beijing","title":"Temple of Heaven, Summer Palace"},"createdAt":"2026-12-24T00:00:00.000Z","updatedAt":"2026-12-24T00:00:00.000Z","origin":"import","outside":false}
+{"id":"day-05","data":{"date":"2027-04-12","city":"xian","title":"Fast train to Xi'an"},"createdAt":"2026-12-24T00:00:00.000Z","updatedAt":"2026-12-24T00:00:00.000Z","origin":"import","outside":false}
+{"id":"day-06","data":{"date":"2027-04-13","city":"xian","title":"The Terracotta Army"},"createdAt":"2026-12-24T00:00:00.000Z","updatedAt":"2026-12-24T00:00:00.000Z","origin":"import","outside":false}
+{"id":"day-07","data":{"date":"2027-04-14","city":"xian","title":"City wall and the pagoda"},"createdAt":"2026-12-24T00:00:00.000Z","updatedAt":"2026-12-24T00:00:00.000Z","origin":"import","outside":false}
+{"id":"day-08","data":{"date":"2027-04-15","city":"shanghai","title":"Fast train to Shanghai"},"createdAt":"2026-12-24T00:00:00.000Z","updatedAt":"2026-12-24T00:00:00.000Z","origin":"import","outside":false}
+{"id":"day-09","data":{"date":"2027-04-16","city":"shanghai","title":"Old town and plane trees"},"createdAt":"2026-12-24T00:00:00.000Z","updatedAt":"2026-12-24T00:00:00.000Z","origin":"import","outside":false}
+{"id":"day-10","data":{"date":"2027-04-17","city":"shanghai","title":"Last morning, then home"},"createdAt":"2026-12-24T00:00:00.000Z","updatedAt":"2026-12-24T00:00:00.000Z","origin":"import","outside":false}

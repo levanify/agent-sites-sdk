@@ -16,5 +16,12 @@
     "jsxImportSource": "hono/jsx",
     "types": ["node"]
   },
-  "include": ["packages/*/src", "packages/*/test", "targets/*/src", "targets/*/test", "*.ts"]
+  "include": [
+    "packages/*/src",
+    "packages/*/test",
+    "targets/*/src",
+    "targets/*/test",
+    "*.ts",
+    "scripts/*.ts"
+  ]
 }

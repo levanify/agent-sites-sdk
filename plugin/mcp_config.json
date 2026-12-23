@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "agent-sites": {
+      "serverUrl": "http://localhost:8787/mcp"
+    }
+  }
+}

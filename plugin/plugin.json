@@ -1,0 +1,39 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-sites",
+  "version": "0.1.0",
+  "description": "Build and edit small websites that keep their data and that any of your AI agents can open and change.",
+  "author": {
+    "name": "Agent Sites"
+  },
+  "license": "Apache-2.0",
+  "keywords": [
+    "websites",
+    "hosting",
+    "publishing",
+    "dashboards",
+    "trackers",
+    "mcp"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Agent Sites",
+        "shortDescription": "Sites any of your agents can edit",
+        "longDescription": "Build and edit small websites that keep their data and that any of your AI agents can open and change.",
+        "developerName": "Agent Sites",
+        "category": "Productivity",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "defaultPrompt": [
+          "Make a trip planner I can share with my family.",
+          "Update my site with the new dates."
+        ],
+        "composerIcon": "./assets/logo.png",
+        "logo": "./assets/logo.png"
+      }
+    }
+  }
+}

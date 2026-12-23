@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Agent Sites">
+  <rect width="512" height="512" rx="112" fill="#123c69"/>
+  <path d="M112 152a32 32 0 0 1 32-32h224a32 32 0 0 1 32 32v208a32 32 0 0 1-32 32H144a32 32 0 0 1-32-32z" fill="#fff"/>
+  <path d="M112 152a32 32 0 0 1 32-32h224a32 32 0 0 1 32 32v32H112z" fill="#ffc145"/>
+  <path d="M184 328 256 248 328 328" fill="none" stroke="#123c69" stroke-width="20" stroke-linejoin="round"/>
+  <g fill="#123c69"><circle cx="184" cy="328" r="30"/><circle cx="256" cy="248" r="30"/><circle cx="328" cy="328" r="30"/></g>
+</svg>

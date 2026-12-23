@@ -1,0 +1,130 @@
+{
+  "format": 1,
+  "name": "Beijing, Xi'an, Shanghai",
+  "description": "A ten-day trip planner: itinerary, bookings, packing, budget, weather and phrases. Members read it, editors change it.",
+  "collections": {
+    "days": {
+      "description": "One document per day of the trip. The city is a key in js/cities.js.",
+      "access": { "read": "viewer" },
+      "schema": {
+        "type": "object",
+        "required": ["date", "city", "title"],
+        "additionalProperties": false,
+        "properties": {
+          "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "city": { "enum": ["beijing", "xian", "shanghai"] },
+          "title": { "type": "string", "minLength": 1, "maxLength": 80 }
+        }
+      }
+    },
+    "stops": {
+      "description": "Things to do. `date` matches a day; `order` sorts within it and may be a fraction.",
+      "access": { "read": "viewer" },
+      "schema": {
+        "type": "object",
+        "required": ["date", "order", "title", "done"],
+        "additionalProperties": false,
+        "properties": {
+          "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "order": { "type": "number" },
+          "time": { "type": "string", "pattern": "^(\\d{2}:\\d{2})?$" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "zh": { "type": "string", "maxLength": 80, "description": "Name in Chinese, to show to people." },
+          "address": { "type": "string", "maxLength": 200, "description": "Address in Chinese." },
+          "note": { "type": "string", "maxLength": 1000 },
+          "done": { "type": "boolean" }
+        }
+      }
+    },
+    "bookings": {
+      "description": "References and private notes. Editors only.",
+      "access": { "read": "editor" },
+      "schema": {
+        "type": "object",
+        "required": ["date", "kind", "title"],
+        "additionalProperties": false,
+        "properties": {
+          "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "kind": { "enum": ["Flight", "Train", "Stay", "Ticket", "Car", "Other"] },
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "reference": { "type": "string", "maxLength": 80 },
+          "notes": { "type": "string", "maxLength": 2000 }
+        }
+      }
+    },
+    "packing": {
+      "access": { "read": "viewer" },
+      "schema": {
+        "type": "object",
+        "required": ["group", "item", "order", "done"],
+        "additionalProperties": false,
+        "properties": {
+          "group": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "item": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "order": { "type": "number" },
+          "done": { "type": "boolean" }
+        }
+      }
+    },
+    "costs": {
+      "description": "Planned and paid costs for the whole group, each in the currency it is charged in.",
+      "access": { "read": "viewer" },
+      "schema": {
+        "type": "object",
+        "required": ["category", "title", "amount", "currency", "paid"],
+        "additionalProperties": false,
+        "properties": {
+          "category": { "enum": ["Flights", "Hotels", "Trains", "Food", "Sights", "Getting around", "Other"] },
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "amount": { "type": "number", "minimum": 0 },
+          "currency": { "enum": ["CNY", "SGD"] },
+          "paid": { "type": "boolean" }
+        }
+      }
+    },
+    "phrases": {
+      "access": { "read": "anyone" },
+      "schema": {
+        "type": "object",
+        "required": ["group", "zh", "pinyin", "en", "order"],
+        "additionalProperties": false,
+        "properties": {
+          "group": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "zh": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "pinyin": { "type": "string", "maxLength": 120 },
+          "en": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "order": { "type": "number" }
+        }
+      }
+    },
+    "weather": {
+      "description": "Filled by the weather source: one document per city.",
+      "access": { "read": "anyone" }
+    },
+    "rates": {
+      "description": "Filled by the rates source: what one yuan is worth.",
+      "access": { "read": "anyone" }
+    }
+  },
+  "sources": {
+    "weather": {
+      "description": "Open-Meteo forecast for the three cities. No key needed. One row per city, told apart by longitude.",
+      "url": "https://api.open-meteo.com/v1/forecast?latitude=39.9042,34.3416,31.2304&longitude=116.4074,108.9398,121.4737&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FShanghai&forecast_days=16",
+      "schedule": "15 */6 * * *",
+      "timezone": "Asia/Shanghai",
+      "into": "weather",
+      "mode": "rows",
+      "key": "longitude",
+      "fields": { "longitude": "longitude", "current": "current", "daily": "daily" }
+    },
+    "rates": {
+      "description": "Daily reference rates from frankfurter.dev. No key needed.",
+      "url": "https://api.frankfurter.dev/v2/rates?base=CNY&quotes=SGD",
+      "schedule": "30 6 * * *",
+      "timezone": "Asia/Shanghai",
+      "into": "rates",
+      "mode": "rows",
+      "key": "quote"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "agent-sites",
+  "version": "0.1.0",
+  "description": "Build and edit small websites that keep their data and that any of your AI agents can open and change.",
+  "author": {
+    "name": "Agent Sites"
+  },
+  "displayName": "Agent Sites",
+  "license": "Apache-2.0",
+  "keywords": [
+    "websites",
+    "hosting",
+    "publishing",
+    "dashboards",
+    "trackers",
+    "mcp"
+  ]
+}

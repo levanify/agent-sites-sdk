@@ -7,6 +7,16 @@
   "bin": {
     "agent-sites": "./dist/cli.js"
   },
+  "files": [
+    "dist",
+    "plugin"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "node --experimental-strip-types build.ts && chmod +x dist/cli.js"
+  },
   "dependencies": {
     "@agent-sites/format": "workspace:*",
     "modern-tar": "0.8.7"

@@ -1,0 +1,891 @@
+/* Railway signage: one enamel sign, one line in the colour of the city, everything else quiet. */
+:root {
+  color-scheme: light dark;
+  --ground: #e6ecef;
+  --sign: #ffffff;
+  --ink: #12202b;
+  --soft: #455663;
+  --rule: #c3ced5;
+  --control: #ffffff;
+  --beijing: #a3262a;
+  --xian: #1a6652;
+  --shanghai: #17559e;
+  --beijing-text: var(--beijing);
+  --xian-text: var(--xian);
+  --shanghai-text: var(--shanghai);
+  --city: var(--beijing);
+  --city-text: var(--beijing-text);
+  --sans: "Avenir Next", Avenir, "Segoe UI Variable Text", "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --han: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  --gap: 1rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #0f1a22;
+    --sign: #1c2b36;
+    --ink: #f0f5f8;
+    --soft: #a9bac6;
+    --rule: #344855;
+    --control: #1c2b36;
+    --beijing: #b5373a;
+    --xian: #1f7a62;
+    --shanghai: #2566b5;
+    --beijing-text: #f59a94;
+    --xian-text: #76d0b5;
+    --shanghai-text: #93c0f7;
+  }
+}
+[data-city="xian"] {
+  --city: var(--xian);
+  --city-text: var(--xian-text);
+}
+[data-city="shanghai"] {
+  --city: var(--shanghai);
+  --city-text: var(--shanghai-text);
+}
+[data-city="beijing"] {
+  --city: var(--beijing);
+  --city-text: var(--beijing-text);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 500 1.0625rem/1.45 var(--sans);
+  -webkit-text-size-adjust: 100%;
+  padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+}
+h1,
+h2,
+h3,
+p,
+ol,
+ul {
+  margin: 0;
+  padding: 0;
+}
+ol,
+ul {
+  list-style: none;
+}
+:lang(zh-CN) {
+  font-family: var(--han);
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+:focus-visible {
+  outline: 3px solid var(--city-text);
+  outline-offset: 2px;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0.75rem var(--gap) 0.5rem;
+}
+.top h1 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+#status {
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+.offline #status {
+  flex-basis: 100%;
+  margin-top: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--ground);
+}
+.page {
+  padding: 0 var(--gap);
+}
+#view:focus {
+  outline: none;
+}
+
+/* Tabs */
+#tabs {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 2;
+  display: flex;
+  background: var(--sign);
+  border-top: 1px solid var(--rule);
+  padding: 0 0.25rem env(safe-area-inset-bottom);
+}
+#tabs a {
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+  min-height: 3.75rem;
+  color: var(--soft);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+  border-top: 4px solid transparent;
+  margin-top: -1px;
+}
+#tabs a[aria-current] {
+  color: var(--city-text);
+  border-top-color: var(--city);
+}
+
+/* The station board */
+.board {
+  background: var(--sign);
+  border-radius: 6px;
+  text-align: center;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--rule);
+}
+.board-zh {
+  padding-top: 0.75rem;
+  font-size: clamp(4rem, 21vw, 5.75rem);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+}
+.board-pinyin {
+  padding-bottom: 0.75rem;
+  font-size: 1.375rem;
+  letter-spacing: 0.02em;
+}
+.band {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: stretch;
+  background: var(--city);
+  color: #fff;
+}
+.band-day {
+  align-self: center;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.way {
+  position: relative;
+  display: grid;
+  align-content: center;
+  min-height: 3.75rem;
+  padding: 0.375rem 2rem;
+  border: 0;
+  background: none;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.way:focus-visible {
+  outline-color: #fff;
+  outline-offset: -5px;
+}
+.way-date {
+  font-size: 0.9375rem;
+}
+.way-city {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.back {
+  text-align: left;
+}
+.on {
+  text-align: right;
+}
+button.way::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: solid #fff;
+  border-width: 0 0 3px 3px;
+}
+.back::before {
+  left: 1rem;
+  transform: translateY(-50%) rotate(45deg);
+}
+.on::before {
+  right: 1rem;
+  transform: translateY(-50%) rotate(-135deg);
+}
+.board-date {
+  padding: 0.625rem 1rem;
+}
+.board-date span {
+  display: block;
+  color: var(--soft);
+}
+
+/* The line: one station per day */
+.line {
+  display: flex;
+  margin: 0.75rem -0.375rem 0;
+}
+.station {
+  flex: 1;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 4.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+.station-week {
+  color: var(--soft);
+  font-size: 0.8125rem;
+}
+.station-date {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.station-dot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 1.5rem;
+}
+.station-dot::before {
+  content: "";
+  position: absolute;
+  inset: 0.5625rem 0;
+  background: var(--city);
+}
+.station:first-child .station-dot::before {
+  left: 50%;
+}
+.station:last-child .station-dot::before {
+  right: 50%;
+}
+.station-dot::after {
+  content: "";
+  position: relative;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  border: 4px solid var(--city);
+  background: var(--ground);
+}
+.station.past .station-dot::after {
+  background: var(--city);
+}
+.station[aria-current] .station-dot::after {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-width: 6px;
+  background: var(--sign);
+}
+
+/* Weather now */
+.now {
+  margin-top: 1.5rem;
+}
+.now h2 {
+  font-size: 1.0625rem;
+}
+.now ul {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+.now li {
+  display: grid;
+  border-top: 4px solid var(--city);
+  padding-top: 0.375rem;
+  line-height: 1.3;
+}
+.now-city {
+  font-size: 0.9375rem;
+}
+.now-temperature {
+  font-size: 1.625rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.now-words {
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+
+/* Shared by the sections */
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3rem;
+  margin-top: 1rem;
+}
+.heading h2 {
+  font-size: 1.5rem;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.count,
+.hint {
+  color: var(--soft);
+}
+.hint {
+  font-size: 0.9375rem;
+}
+.empty,
+.notice {
+  max-width: 34rem;
+  padding: 1.5rem 0;
+  color: var(--soft);
+}
+.notice {
+  color: var(--ink);
+}
+.notice .button {
+  margin-top: 0.75rem;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0.5rem 1rem;
+  border: 1.5px solid var(--soft);
+  border-radius: 6px;
+  background: var(--control);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.button:active {
+  background: var(--rule);
+}
+.button:disabled {
+  opacity: 0.6;
+}
+.primary {
+  border-color: var(--city);
+  background: var(--city);
+  color: #fff;
+}
+.primary:active {
+  background: var(--ink);
+  color: var(--ground);
+}
+.quiet {
+  flex: none;
+  border-color: transparent;
+  background: none;
+  color: var(--city-text);
+  padding: 0.5rem 0.75rem;
+  margin-right: -0.75rem;
+}
+.danger {
+  margin-left: auto;
+  color: var(--beijing-text);
+  border-color: currentColor;
+}
+.wide {
+  width: 100%;
+  margin-top: 1rem;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+/* A day's stops, strung on the city's line */
+.stops {
+  margin-top: 0.5rem;
+}
+.stop {
+  position: relative;
+  display: grid;
+  grid-template-columns: 3rem 1fr;
+}
+.stop::before {
+  content: "";
+  position: absolute;
+  left: 1.3125rem;
+  width: 0.375rem;
+  inset-block: 0;
+  background: var(--city);
+}
+.stop:first-child::before {
+  top: 1.75rem;
+}
+.stop:last-child::before {
+  bottom: calc(100% - 1.75rem);
+}
+.stop:only-child::before {
+  display: none;
+}
+.tick {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 3rem;
+  height: 3.5rem;
+}
+.tick input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: 0;
+  border: 4px solid var(--city);
+  border-radius: 50%;
+  background: var(--sign);
+  cursor: pointer;
+}
+.tick input:checked {
+  background: var(--city);
+}
+.tick input:checked::after,
+.check input:checked::after {
+  content: "";
+  width: 0.4375rem;
+  height: 0.8125rem;
+  margin-top: -0.1875rem;
+  border: solid #fff;
+  border-width: 0 3px 3px 0;
+  transform: rotate(45deg);
+}
+input[type="checkbox"]:disabled {
+  cursor: default;
+}
+.stop-body {
+  min-width: 0;
+  padding-left: 0.5rem;
+  border-bottom: 1px solid var(--rule);
+}
+.stop:last-child .stop-body {
+  border-bottom: 0;
+}
+.stop-head {
+  display: grid;
+  grid-template-columns: 3.75rem 1fr;
+  width: 100%;
+  padding: 0.9375rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.stop-time {
+  grid-row: span 2;
+  font-variant-numeric: tabular-nums;
+  color: var(--soft);
+}
+.stop-title {
+  font-weight: 700;
+}
+.stop-zh {
+  color: var(--soft);
+  font-weight: 400;
+}
+.done .stop-title {
+  color: var(--soft);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+.stop-more {
+  display: grid;
+  gap: 0.875rem;
+  padding: 0 0 1.125rem;
+}
+
+/* Lists */
+.group {
+  margin-top: 1.5rem;
+}
+.group h3 {
+  font-size: 1.125rem;
+}
+.rows {
+  margin-top: 0.25rem;
+}
+.rows li {
+  border-bottom: 1px solid var(--rule);
+}
+.pack,
+.cost,
+.phrase {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.check {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: 3.25rem;
+  padding: 0.375rem 0;
+  cursor: pointer;
+}
+.check input {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: 0;
+  border: 2.5px solid var(--soft);
+  border-radius: 5px;
+  background: var(--control);
+}
+.check input:checked {
+  border-color: var(--city);
+  background: var(--city);
+}
+.pack input:checked + span {
+  color: var(--soft);
+  text-decoration: line-through;
+}
+.booking {
+  padding: 1rem 0;
+}
+.booking-when,
+.booking-notes {
+  color: var(--soft);
+}
+.booking-title {
+  font-size: 1.1875rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.booking-notes {
+  white-space: pre-line;
+}
+.booking .actions {
+  margin-top: 0.75rem;
+}
+.reference {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+.phrase-open {
+  flex: 1;
+  display: grid;
+  gap: 0.0625rem;
+  padding: 0.75rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.phrase-zh {
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.phrase-pinyin {
+  color: var(--soft);
+}
+
+/* Money */
+.converter {
+  padding: 0.5rem 0 1.25rem;
+}
+.converter div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin: 0.375rem 0 0.5rem;
+  font-size: 1.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.converter-in {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex: 0 1 11rem;
+}
+.converter input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.25rem 0.625rem;
+  border: 1.5px solid var(--soft);
+  border-radius: 6px;
+  background: var(--control);
+}
+.totals {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.totals caption {
+  text-align: left;
+  font-size: 1.125rem;
+  font-weight: 700;
+  padding-bottom: 0.25rem;
+}
+.totals th,
+.totals td {
+  padding: 0.5rem 0;
+  text-align: right;
+  border-bottom: 1px solid var(--rule);
+  font-weight: 500;
+  vertical-align: top;
+}
+.totals th:first-child {
+  text-align: left;
+  width: 46%;
+}
+.totals thead th {
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+.bar {
+  display: block;
+  height: 5px;
+  margin-top: 0.3125rem;
+  width: max(3px, calc(var(--share) * 100%));
+  background: var(--city);
+}
+.totals tfoot tr:first-child > * {
+  border-top: 2.5px solid var(--ink);
+  font-weight: 700;
+  font-size: 1.1875rem;
+}
+.totals .paid > * {
+  color: var(--soft);
+}
+.cost {
+  min-height: 3.75rem;
+}
+.cost-title {
+  flex: 1;
+}
+.cost-title small {
+  display: block;
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+.cost-amount {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dialogs */
+dialog {
+  border: 0;
+  padding: 0;
+  color: var(--ink);
+  background: var(--sign);
+}
+dialog::backdrop {
+  background: rgb(8 16 22 / 0.6);
+}
+.sheet {
+  width: 100%;
+  max-width: 34rem;
+  max-height: 92dvh;
+  margin: auto auto 0;
+  border-radius: 12px 12px 0 0;
+}
+.sheet form {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem var(--gap) calc(1.25rem + env(safe-area-inset-bottom));
+}
+.sheet h2 {
+  font-size: 1.375rem;
+}
+.field {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.field label {
+  font-weight: 600;
+}
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 3rem;
+  padding: 0.625rem 0.75rem;
+  border: 1.5px solid var(--soft);
+  border-radius: 6px;
+  background: var(--ground);
+}
+.check.wide {
+  margin: 0;
+}
+.problem {
+  color: var(--beijing-text);
+  font-weight: 600;
+}
+.problem:empty {
+  display: none;
+}
+.card {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  align-content: center;
+  justify-items: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  text-align: center;
+  background: #fff;
+  color: #000;
+}
+.card[open] {
+  display: grid;
+}
+.card-zh {
+  font-size: min(calc(86vw / var(--length)), 9rem, 42vh);
+  font-weight: 600;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.card-address {
+  font-size: 1.625rem;
+  line-height: 1.4;
+}
+.card-pinyin {
+  font-size: 1.375rem;
+}
+.card-en {
+  color: #455663;
+}
+.card .button:not(.primary) {
+  background: #fff;
+  color: #000;
+}
+.card .actions {
+  margin-top: 1rem;
+}
+#toast {
+  position: fixed;
+  z-index: 3;
+  inset: auto var(--gap) calc(5rem + env(safe-area-inset-bottom));
+  max-width: 34rem;
+  margin-inline: auto;
+  padding: 0.875rem 1rem;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--ground);
+  visibility: hidden;
+}
+#toast.shown {
+  visibility: visible;
+}
+
+/* Phone: the board belongs to the plan, and the weather follows the stops. */
+@media (max-width: 859px) {
+  .page {
+    display: flex;
+    flex-direction: column;
+  }
+  #side {
+    display: contents;
+  }
+  #view {
+    order: 1;
+  }
+  .now {
+    order: 2;
+  }
+  body:not([data-tab="plan"]) :is(.board, .line, .now) {
+    display: none;
+  }
+}
+
+/* Wide: the sign stays put on the left whatever is open on the right. */
+@media (min-width: 860px) {
+  body {
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: 0 2rem 3rem;
+  }
+  .top {
+    padding: 1.75rem 0 0;
+  }
+  .page {
+    display: grid;
+    grid-template-columns: 24rem minmax(0, 38rem);
+    gap: 4rem;
+    padding: 0;
+  }
+  #side {
+    position: sticky;
+    top: 5rem;
+    align-self: start;
+    padding-top: 1.5rem;
+  }
+  #tabs {
+    position: sticky;
+    inset: 0 auto auto;
+    margin: 0 0 0.5rem;
+    padding: 0;
+    gap: 2rem;
+    background: var(--ground);
+    border: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  #tabs a {
+    flex: none;
+    min-height: 3.5rem;
+    margin: 0 0 -1px;
+    border-top: 0;
+    border-bottom: 4px solid transparent;
+    font-size: 1.0625rem;
+  }
+  #tabs a[aria-current] {
+    border-bottom-color: var(--city);
+  }
+  .heading h2 {
+    font-size: 1.75rem;
+  }
+  .button.wide {
+    width: auto;
+  }
+  .sheet {
+    margin: auto;
+    border-radius: 12px;
+  }
+  #toast {
+    bottom: 1.5rem;
+  }
+}
+@media (hover: hover) {
+  .stop-head:hover .stop-title,
+  .phrase-open:hover .phrase-en {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .button:not(.primary, .quiet):hover {
+    border-color: var(--ink);
+  }
+}

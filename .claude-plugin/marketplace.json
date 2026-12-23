@@ -1,0 +1,15 @@
+{
+  "name": "agent-sites",
+  "description": "Build and edit small websites that keep their data and that any of your AI agents can open and change.",
+  "owner": {
+    "name": "Agent Sites"
+  },
+  "plugins": [
+    {
+      "name": "agent-sites",
+      "source": "./plugin",
+      "description": "Build and edit small websites that keep their data and that any of your AI agents can open and change.",
+      "category": "Productivity"
+    }
+  ]
+}
