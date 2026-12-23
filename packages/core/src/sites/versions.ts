@@ -1,25 +1,24 @@
 /** Commits, publishing and reading what was committed. */
-import {
-  describeAccess,
-  LIMITS,
-  MANIFEST_PATH,
-  type Manifest,
-  parseManifest,
-  pathProblem,
-  secretsUsed,
-} from "@agent-sites/format";
+import { describeAccess, MANIFEST_PATH, type Manifest, secretsUsed } from "@agent-sites/format";
 import { attribute, requireScope } from "../actors.ts";
-import type { Attribution, FileChange, FileEntry, SitesService, Version } from "../contracts.ts";
+import type {
+  Actor,
+  Attribution,
+  FileChange,
+  FileEntry,
+  SitesService,
+  SiteWithRole,
+  Version,
+} from "../contracts.ts";
 import { all, first, guard, guarded, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { hashBytes } from "../ids.ts";
 import type { Context } from "../platform.ts";
-import { scheduleProblem } from "../sources/index.ts";
 import { consoleUrl, open } from "./access.ts";
 import { logged } from "./activity.ts";
+import { checkFiles, checkMessage, readManifest } from "./check.ts";
 
-const MESSAGE_LENGTH = 1_000;
-const PARALLEL_UPLOADS = 6;
+export const PARALLEL_UPLOADS = 6;
 
 export const blobKey = (siteId: string, hash: string) => `${siteId}/${hash}`;
 
@@ -64,47 +63,58 @@ function applyEdits(path: string, bytes: Uint8Array, edits: Edits): string {
   return text;
 }
 
-/** A site must also fit in a folder on any disk, including ones that ignore case. */
-function checkTree(files: Map<string, FileEntry>): void {
-  if (files.size > LIMITS.filesPerSite)
-    throw new SiteError(
-      "limit",
-      `The site would have ${files.size} files; at most ${LIMITS.filesPerSite} are allowed.`,
-    );
-  let bytes = 0;
-  const seen = new Map<string, string>();
-  for (const [path, entry] of files) {
-    bytes += entry.size;
-    const key = path.normalize("NFC").toLowerCase();
-    const other = seen.get(key);
-    if (other !== undefined)
-      throw new SiteError(
-        "invalid",
-        `"${other}" and "${path}" are the same file on many computers. Keep one of them.`,
-      );
-    seen.set(key, path);
-  }
-  for (const [key, path] of seen)
-    for (let slash = key.indexOf("/"); slash !== -1; slash = key.indexOf("/", slash + 1)) {
-      const folder = seen.get(key.slice(0, slash));
-      if (folder !== undefined)
-        throw new SiteError(
-          "invalid",
-          `"${folder}" is a file, so it cannot also be the folder of "${path}". Rename one of them.`,
-        );
-    }
-  if (bytes > LIMITS.siteBytes)
-    throw new SiteError(
-      "limit",
-      `The site would be ${bytes} bytes; at most ${LIMITS.siteBytes} are allowed.`,
-    );
+const conflict = (baseVersion: number, currentVersion: number) =>
+  new SiteError(
+    "conflict",
+    `You started from version ${baseVersion}, but the newest is ${currentVersion}. Read version ${currentVersion}, make your change on top of it and commit again with that as the base.`,
+    { currentVersion },
+  );
+
+/** The site to commit to, if the actor may and nobody has committed since `baseVersion`. */
+export async function openForCommit(
+  context: Context,
+  actor: Actor,
+  siteId: string,
+  baseVersion: number,
+): Promise<SiteWithRole> {
+  requireScope(actor, "write");
+  const site = await open(context, actor, siteId, "editor");
+  if (site.draftVersion !== baseVersion) throw conflict(baseVersion, site.draftVersion);
+  return site;
 }
 
-const scheduleProblems = (manifest: Manifest): string[] =>
-  Object.entries(manifest.sources).flatMap(([name, source]) => {
-    const problem = scheduleProblem(source);
-    return problem ? [`${MANIFEST_PATH} at sources.${name}: ${problem}`] : [];
-  });
+/** The last step of a commit: the files are checked and their bytes are stored. */
+export async function saveVersion(
+  context: Context,
+  actor: Actor,
+  site: SiteWithRole,
+  input: {
+    baseVersion: number;
+    files: Map<string, FileEntry>;
+    manifest: Manifest;
+    message: string;
+  },
+): Promise<Version> {
+  const { baseVersion, files, manifest, message } = input;
+  const number = baseVersion + 1;
+  const at = context.ports.now().toISOString();
+  const by = attribute(actor, site.role);
+  await guarded(
+    context.ports.control,
+    [
+      guard(sql`EXISTS (SELECT 1 FROM sites
+        WHERE id = ${site.id} AND draft_version = ${baseVersion} AND trashed_at IS NULL)`),
+      sql`INSERT INTO versions (site_id, number, message, attribution, files, manifest, file_count, created_at)
+        VALUES (${site.id}, ${number}, ${message}, ${JSON.stringify(by)},
+          ${JSON.stringify(Object.fromEntries(files))}, ${JSON.stringify(manifest)}, ${files.size}, ${at})`,
+      sql`UPDATE sites SET draft_version = ${number}, updated_at = ${at} WHERE id = ${site.id}`,
+      logged(site.id, at, by, "version.committed", { version: number, files: files.size }),
+    ],
+    // Reopening it reports a site trashed in the meantime as not found.
+    async () => conflict(baseVersion, (await open(context, actor, site.id, "editor")).draftVersion),
+  );
+  return context.services.sites.version(site.id, number);
+}
 
 export function createVersions(
   context: Context,
@@ -147,8 +157,6 @@ export function createVersions(
     const changed = new Set<string>();
     for (const change of changes) {
       const { path } = change;
-      const problem = pathProblem(path);
-      if (problem) throw new SiteError("invalid", `The path "${path}" ${problem}.`);
       if (changed.has(path))
         throw new SiteError("invalid", `"${path}" is changed twice. Send one change per file.`);
       changed.add(path);
@@ -165,43 +173,12 @@ export function createVersions(
           ? change.content
           : applyEdits(path, await readFile(siteId, current as FileEntry), change.edits);
       const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
-      if (bytes.length > LIMITS.fileBytes)
-        throw new SiteError(
-          "limit",
-          `"${path}" is ${bytes.length} bytes; a file can have at most ${LIMITS.fileBytes}.`,
-        );
       const hash = await hashBytes(bytes);
       files.set(path, { hash, size: bytes.length });
       if (!stored.has(hash)) added.set(hash, bytes);
     }
     return { files, added };
   }
-
-  async function readManifest(
-    siteId: string,
-    files: Map<string, FileEntry>,
-    added: Map<string, Uint8Array>,
-  ): Promise<Manifest> {
-    const entry = files.get(MANIFEST_PATH);
-    if (!entry)
-      throw new SiteError(
-        "invalid",
-        `A site needs a ${MANIFEST_PATH} at its root. The smallest one is {"format": 1, "name": "My site"}.`,
-      );
-    const bytes = added.get(entry.hash) ?? (await readFile(siteId, entry));
-    const result = parseManifest(new TextDecoder().decode(bytes));
-    const problems = result.ok ? scheduleProblems(result.manifest) : result.problems;
-    if (!result.ok || problems.length)
-      throw new SiteError("invalid", problems.join("\n"), { problems });
-    return result.manifest;
-  }
-
-  const conflict = (baseVersion: number, currentVersion: number) =>
-    new SiteError(
-      "conflict",
-      `You started from version ${baseVersion}, but the newest is ${currentVersion}. Read version ${currentVersion}, make your change on top of it and commit again with that as the base.`,
-      { currentVersion },
-    );
 
   return {
     version,
@@ -223,13 +200,10 @@ export function createVersions(
     },
 
     async commit(actor, siteId, { baseVersion, changes, message, replaceAll = false }) {
-      requireScope(actor, "write");
-      const site = await open(context, actor, siteId, "editor");
-      if (site.draftVersion !== baseVersion) throw conflict(baseVersion, site.draftVersion);
+      const site = await openForCommit(context, actor, siteId, baseVersion);
       if (!changes.length && !replaceAll)
         throw new SiteError("invalid", "There is nothing to commit. Send at least one change.");
-      if (message.length > MESSAGE_LENGTH)
-        throw new SiteError("limit", `Keep the message under ${MESSAGE_LENGTH} characters.`);
+      checkMessage(message);
 
       const base = baseVersion ? (await version(site.id, baseVersion)).files : {};
       const { files, added } = await apply(
@@ -238,8 +212,10 @@ export function createVersions(
         changes,
         replaceAll,
       );
-      checkTree(files);
-      const manifest = await readManifest(site.id, files, added);
+      checkFiles(files);
+      const siteJson = files.get(MANIFEST_PATH) as FileEntry;
+      const bytes = added.get(siteJson.hash) ?? (await readFile(site.id, siteJson));
+      const manifest = readManifest(new TextDecoder().decode(bytes));
 
       const uploads = [...added];
       for (let i = 0; i < uploads.length; i += PARALLEL_UPLOADS)
@@ -249,25 +225,7 @@ export function createVersions(
             .map(([hash, bytes]) => blobs.put(blobKey(site.id, hash), bytes)),
         );
 
-      const number = baseVersion + 1;
-      const at = ports.now().toISOString();
-      const by = attribute(actor, site.role);
-      await guarded(
-        control,
-        [
-          guard(sql`EXISTS (SELECT 1 FROM sites
-            WHERE id = ${site.id} AND draft_version = ${baseVersion} AND trashed_at IS NULL)`),
-          sql`INSERT INTO versions (site_id, number, message, attribution, files, manifest, file_count, created_at)
-            VALUES (${site.id}, ${number}, ${message}, ${JSON.stringify(by)},
-              ${JSON.stringify(Object.fromEntries(files))}, ${JSON.stringify(manifest)}, ${files.size}, ${at})`,
-          sql`UPDATE sites SET draft_version = ${number}, updated_at = ${at} WHERE id = ${site.id}`,
-          logged(site.id, at, by, "version.committed", { version: number, files: files.size }),
-        ],
-        // Reopening it reports a site trashed in the meantime as not found.
-        async () =>
-          conflict(baseVersion, (await open(context, actor, site.id, "editor")).draftVersion),
-      );
-      return version(site.id, number);
+      return saveVersion(context, actor, site, { baseVersion, files, manifest, message });
     },
 
     async publish(actor, siteId, number) {

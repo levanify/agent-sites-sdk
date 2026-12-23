@@ -221,7 +221,14 @@ describe("reading archives", () => {
     await expect(upload(many)).rejects.toMatchObject({ code: "limit" });
     const large = "0".repeat(LIMITS.siteBytes / 5);
     const six = await tgz(...Array.from({ length: 6 }, (_, i) => entry(`f${i}`, large)));
-    await expect(upload(six)).rejects.toMatchObject({ code: "limit" });
+    await expect(upload(six)).rejects.toMatchObject({
+      code: "limit",
+      message: expect.stringMatching(/^The site's files would be/),
+    });
+    await expect(upload(new Uint8Array(LIMITS.archiveBytes + 1))).rejects.toMatchObject({
+      code: "limit",
+      message: expect.stringMatching(/bytes compressed/),
+    });
 
     // Far more than fits in the limit once unpacked, in junk that would be skipped.
     const chunk = Buffer.alloc(LIMITS.siteBytes / 2);
@@ -234,7 +241,10 @@ describe("reading archives", () => {
     header.set(new TextEncoder().encode(`${sum.toString(8).padStart(6, "0")}\0 `), 148);
     const bomb = gzipSync(Buffer.concat([header, chunk, chunk, chunk, chunk, chunk]));
     expect(bomb.length).toBeLessThan(2_000_000);
-    await expect(upload(new Uint8Array(bomb))).rejects.toMatchObject({ code: "limit" });
+    await expect(upload(new Uint8Array(bomb))).rejects.toMatchObject({
+      code: "limit",
+      message: expect.stringContaining("most of it node_modules or .git"),
+    });
   }, 60_000);
 });
 
@@ -325,6 +335,83 @@ describe("export and import", () => {
     expect(await files(copy.id)).toEqual(await files(site.id));
   });
 
+  test("documents of a collection that site.json has dropped move too", async () => {
+    const { context, sites, transfer } = await setup();
+    const { data } = context.services;
+    const site = await sites.create(ann, { name: "Trip" });
+    const commit = (baseVersion: number, extra: object) =>
+      sites.commit(ann, site.id, {
+        baseVersion,
+        message: "",
+        changes: [{ path: "site.json", content: manifest(extra) }],
+      });
+    const { manifest: declared } = await commit(0, { collections });
+    const owner = { actor: ann, role: "owner" as const };
+    await data.write({ siteId: site.id, manifest: declared, ...owner }, [
+      { op: "create", collection: "stops", id: "a", data: { title: "Old" } },
+    ]);
+    await commit(1, {});
+    const link = await transfer.createDownload(ann, site.id, { includeData: true });
+    const archive = await (await transfer.sendDownload(tokenOf(link))).arrayBuffer();
+
+    const copy = await transfer.importSite(ann, new Uint8Array(archive), {});
+    const { manifest: now } = await sites.version(copy.id, 1);
+    expect(now.collections).toEqual({});
+    const ctx = { siteId: copy.id, manifest: now, ...owner };
+    expect(await data.stats(ctx)).toEqual([
+      { collection: "stops", documents: 1, undeclared: true },
+    ]);
+    expect((await data.get(ctx, "stops", "a")).data).toEqual({ title: "Old" });
+  });
+
+  test("a collection larger than one part comes back whole, in whatever order the parts are", async () => {
+    const { context, sites, transfer } = await setup();
+    const { data } = context.services;
+    const site = await sites.create(ann, { name: "Trip" });
+    const { manifest: declared } = await sites.commit(ann, site.id, {
+      baseVersion: 0,
+      message: "",
+      changes: [{ path: "site.json", content: manifest({ collections }) }],
+    });
+    const owner = { manifest: declared, actor: ann, role: "owner" as const };
+    const large = Array.from({ length: 45 }, (_, i) =>
+      document(`d${i + 10}`, { text: `${i + 10}`.repeat(100_000) }),
+    );
+    await data.importAll({ siteId: site.id, ...owner }, "stops", large);
+    const link = await transfer.createDownload(ann, site.id, { includeData: true });
+    const entries = await unpack(await transfer.sendDownload(tokenOf(link)));
+    const parts = [...entries.keys()].filter((path) => path.startsWith("data/stops"));
+    expect(parts).toEqual(["data/stops.jsonl", "data/stops.2.jsonl", "data/stops.3.jsonl"]);
+
+    const shuffled = [...entries].reverse().map(([path, body]) => entry(`copy/${path}`, body));
+    const copy = await transfer.importSite(ann, await tgz(...shuffled), {});
+    const documents = [];
+    for await (const { id, data: fields } of data.exportAll({ siteId: copy.id, ...owner }, "stops"))
+      documents.push({ id, data: fields });
+    expect(documents).toEqual(large.map(({ id, data: fields }) => ({ id, data: fields })));
+  });
+
+  test("an export is never refused for its size; importing it says which part is too large", async () => {
+    const { context, sites, transfer } = await setup();
+    const site = await sites.create(ann, { name: "Trip" });
+    await sites.commit(ann, site.id, {
+      baseVersion: 0,
+      message: "",
+      changes: [{ path: "site.json", content: manifest({ collections: { stops: {} } }) }],
+    });
+    const text = "x".repeat(250_000);
+    context.services.data.exportAll = async function* () {
+      for (let i = 0; i < 220; i++) yield document(`d${i}`, { text });
+    };
+    const link = await transfer.createDownload(ann, site.id, { includeData: true });
+    const archive = await (await transfer.sendDownload(tokenOf(link))).arrayBuffer();
+    await expect(transfer.importSite(ann, new Uint8Array(archive), {})).rejects.toMatchObject({
+      code: "limit",
+      message: expect.stringMatching(/^The documents in data\/ are 5\d{7} bytes unpacked/),
+    });
+    expect(await sites.list(ann)).toHaveLength(1);
+  }, 60_000);
+
   test("a failed data import leaves the site in the trash and says so", async () => {
     const { context, sites, transfer } = await setup();
     context.services.data.importAll = async () => {
@@ -361,8 +448,14 @@ describe("export and import", () => {
       });
     await refuse(await tgz(entry("index.html")), /no site.json/);
     await refuse(await tgz(entry("site.json", "{")), /not valid JSON/);
-    await refuse(await tgz(info, site, entry("data/other.jsonl", "")), /does not declare/);
-    await refuse(await tgz(info, site, entry("data/stops.jsonl", '{"id":1}\n')), /line 1/);
+    const line = `${JSON.stringify(document("a", {}))}\n`;
+    await refuse(
+      await tgz(info, site, entry("data/stops.jsonl", `${line}{"id":1}\n`)),
+      /stops.jsonl line 2/,
+    );
+    await refuse(await tgz(info, site, entry("data/.jsonl", line)), /not a file of any/);
+    await refuse(await tgz(info, site, entry("data/x~y.jsonl", line)), /not a file of any/);
+    await refuse(await tgz(info, site, entry("data/stops.2.jsonl", line)), /is missing/);
     await refuse(await tgz(entry("archive.json", '{"format":2}'), site), /format 1/);
     await expect(
       transfer.importSite(agentOf(ann, { siteIds: ["site_x"] }), await tgz(info, site), {}),

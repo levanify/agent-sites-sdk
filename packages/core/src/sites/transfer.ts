@@ -4,22 +4,40 @@ import {
   type ArchivedDocument,
   type ArchiveInfo,
   FORMAT_VERSION,
+  LIMITS,
   MANIFEST_PATH,
   type Manifest,
-  parseManifest,
 } from "@agent-sites/format";
 import { z } from "zod";
 import { atLeast, requireScope } from "../actors.ts";
-import type { AgentActor, TransferService, UserActor } from "../contracts.ts";
+import type {
+  AgentActor,
+  DataContext,
+  FileEntry,
+  TransferService,
+  UserActor,
+} from "../contracts.ts";
 import { first, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
-import { hashToken, newToken } from "../ids.ts";
+import { hashBytes, hashToken, newToken } from "../ids.ts";
 import type { Context } from "../platform.ts";
 import { open } from "./access.ts";
-import { type ArchiveEntry, CONTENT_BYTES, readArchive, writeArchive } from "./archive.ts";
+import {
+  type Archive,
+  type ArchiveEntry,
+  openArchive,
+  type Place,
+  writeArchive,
+} from "./archive.ts";
+import { checkFiles, checkMessage, readManifest } from "./check.ts";
 import { moveToTrash } from "./trash.ts";
+import { blobKey, openForCommit, PARALLEL_UPLOADS, saveVersion } from "./versions.ts";
 
 const LINK_MINUTES = 15;
+/** A tar entry states its size first, so this much of a collection is held before it is sent. */
+const PART_BYTES = 4 * 1024 * 1024;
+/** Files on their way to storage at once. One file may be this large by itself. */
+const HELD_BYTES = LIMITS.fileBytes;
 
 type Person = AgentActor | UserActor;
 type UploadInput = Parameters<TransferService["createUpload"]>[2];
@@ -31,7 +49,7 @@ interface DownloadInput {
 const Info = z.object({
   format: z.literal(FORMAT_VERSION),
   name: z.string(),
-  slug: z.string(),
+  slug: z.string().max(100),
   version: z.number(),
 });
 
@@ -53,7 +71,7 @@ const parseJson = (text: string): unknown => {
 };
 
 /** One line at a time: parsed documents take several times the memory of their text. */
-function* readDocuments(collection: string, bytes: Uint8Array): Generator<ArchivedDocument> {
+function* readDocuments(path: string, bytes: Uint8Array): Generator<ArchivedDocument> {
   const decoder = new TextDecoder();
   for (let start = 0, line = 1; start < bytes.length; line++) {
     const newline = bytes.indexOf(10, start);
@@ -62,12 +80,24 @@ function* readDocuments(collection: string, bytes: Uint8Array): Generator<Archiv
     if (!document.success)
       throw new SiteError(
         "invalid",
-        `${ARCHIVE.data}${collection}.jsonl line ${line} is not an exported document. Export the site again.`,
+        `${path} line ${line} is not an exported document. Export the site again.`,
       );
     yield document.data;
     start = end + 1;
   }
 }
+
+/** All parts of a collection, one in memory at a time, in whatever order they are. */
+async function* documentsOf(archive: Archive, collection: string) {
+  for await (const { place, bytes } of archive.entries())
+    if (place.kind === "data" && place.collection === collection)
+      yield* readDocuments(partPath(place), await bytes());
+}
+
+const partPath = ({ collection, part }: { collection: string; part: number }) =>
+  `${ARCHIVE.data}${collection}${part === 1 ? "" : `.${part}`}.jsonl`;
+
+const isManifest = (place: Place) => place.kind === "file" && place.path === MANIFEST_PATH;
 
 export function createTransfer(context: Context): TransferService {
   const { ports, config, services } = context;
@@ -137,44 +167,75 @@ export function createTransfer(context: Context): TransferService {
     yield await services.sites.readFile(siteId, entry);
   }
 
-  async function dataEntries(
-    actor: Person,
+  /** Stores the site files of an archive, holding only a few at a time. */
+  async function storeFiles(
+    archive: Archive,
     siteId: string,
-    manifest: Manifest,
-  ): Promise<ArchiveEntry[]> {
-    const role = await services.sites.membership(siteId, actor.userId);
-    const entries: ArchiveEntry[] = [];
-    let total = 0;
-    for (const collection of Object.keys(manifest.collections).sort()) {
-      const body: Uint8Array[] = [];
+    stored: Set<string>,
+  ): Promise<Map<string, FileEntry>> {
+    const files = new Map<string, FileEntry>();
+    const sending = new Set<Promise<void>>();
+    let held = 0;
+    for await (const { place, bytes: read } of archive.entries()) {
+      if (place.kind !== "file") continue;
+      const bytes = await read();
+      const { length: size } = bytes;
+      const hash = await hashBytes(bytes);
+      files.set(place.path, { hash, size });
+      if (stored.has(hash)) continue;
+      stored.add(hash);
+      while (sending.size && (sending.size >= PARALLEL_UPLOADS || held + size > HELD_BYTES))
+        await Promise.race(sending);
+      held += size;
+      const sent = ports.blobs.put(blobKey(siteId, hash), bytes).then(() => {
+        held -= size;
+        sending.delete(sent);
+      });
+      sent.catch(() => {}); // Reported by the next race, or by the end.
+      sending.add(sent);
+    }
+    await Promise.all(sending);
+    return files;
+  }
+
+  async function* exportEntries(
+    info: Uint8Array,
+    siteId: string,
+    files: [string, FileEntry][],
+    data: { ctx: DataContext; collections: string[] } | null,
+  ): AsyncGenerator<ArchiveEntry> {
+    yield { path: ARCHIVE.info, size: info.length, body: [info] };
+    for (const [path, entry] of files)
+      yield { path: ARCHIVE.files + path, size: entry.size, body: fileBody(siteId, entry) };
+    if (!data) return;
+    for (const collection of data.collections) {
+      let part = 1;
+      let body: Uint8Array[] = [];
       let size = 0;
-      for await (const document of services.data.exportAll(
-        { siteId, manifest, actor, role },
-        collection,
-      )) {
+      const entry = () => ({
+        path: partPath({ collection, part }),
+        size,
+        body,
+      });
+      for await (const document of services.data.exportAll(data.ctx, collection)) {
         const line = new TextEncoder().encode(`${JSON.stringify(document)}\n`);
+        if (size + line.length > PART_BYTES) {
+          yield entry();
+          part++;
+          body = [];
+          size = 0;
+        }
         body.push(line);
         size += line.length;
-        // writeArchive refuses it; no need to hold the rest in memory first.
-        if (total + size > CONTENT_BYTES) break;
       }
-      total += size;
-      entries.push({ path: `${ARCHIVE.data}${collection}.jsonl`, size, body });
-      if (total > CONTENT_BYTES) break;
+      yield entry();
     }
-    return entries;
   }
 
   return {
     async createUpload(actor, siteId, input) {
-      requireScope(actor, "write");
-      const site = await open(context, actor, siteId, "editor");
-      if (site.draftVersion !== input.baseVersion)
-        throw new SiteError(
-          "conflict",
-          `The newest version is ${site.draftVersion}, not ${input.baseVersion}. Bring your folder up to date with it, then ask for a link again.`,
-          { currentVersion: site.draftVersion },
-        );
+      checkMessage(input.message);
+      const site = await openForCommit(context, actor, siteId, input.baseVersion);
       return createLink("upload", actor, site.id, input);
     },
 
@@ -198,12 +259,28 @@ export function createTransfer(context: Context): TransferService {
           WHERE token_hash = ${hash} AND used_at IS NULL AND expires_at > ${now}`,
       ]);
       if (!claim?.changes) throw badLink();
-      const { files } = await readArchive(body);
-      return services.sites.commit(actor, siteId, {
-        baseVersion: input.baseVersion,
-        message: input.message,
-        replaceAll: input.mode === "replace",
-        changes: [...files].map(([path, content]) => ({ path, content })),
+
+      const { baseVersion, message } = input;
+      const site = await openForCommit(context, actor, siteId, baseVersion);
+      const base = baseVersion ? await services.sites.version(site.id, baseVersion) : null;
+      const current = Object.entries(base?.files ?? {});
+      const kept = input.mode === "merge" ? current : [];
+
+      // The whole result is checked before anything is stored.
+      const archive = await openArchive(body);
+      if (!archive.files.size)
+        throw new SiteError("invalid", "The archive has no files that belong to a site.");
+      checkFiles(new Map([...kept, ...archive.files]));
+      let manifest = base?.manifest;
+      for await (const { place, bytes } of archive.entries())
+        if (isManifest(place)) manifest = readManifest(new TextDecoder().decode(await bytes()));
+      const stored = new Set(current.map(([, entry]) => entry.hash));
+      const files = await storeFiles(archive, site.id, stored);
+      return saveVersion(context, actor, site, {
+        baseVersion,
+        message,
+        manifest: manifest as Manifest, // checkFiles made sure that there is a site.json.
+        files: new Map([...kept, ...files]),
       });
     },
 
@@ -223,16 +300,18 @@ export function createTransfer(context: Context): TransferService {
         } satisfies ArchiveInfo),
       );
       const files = Object.entries(version.files).sort(([a], [b]) => (a < b ? -1 : 1));
+      const ctx: DataContext = {
+        siteId: site.id,
+        manifest: version.manifest,
+        actor,
+        role: await services.sites.membership(site.id, actor.userId),
+      };
+      // From what is stored, not from site.json: it may have stopped declaring some.
+      const collections = input.includeData
+        ? (await services.data.stats(ctx)).map((stats) => stats.collection).sort()
+        : null;
       const stream = writeArchive(
-        [
-          { path: ARCHIVE.info, size: info.length, body: [info] },
-          ...files.map(([path, entry]) => ({
-            path: ARCHIVE.files + path,
-            size: entry.size,
-            body: fileBody(site.id, entry),
-          })),
-          ...(input.includeData ? await dataEntries(actor, site.id, version.manifest) : []),
-        ],
+        exportEntries(info, site.id, files, collections && { ctx, collections }),
         new Date(version.createdAt),
       );
       return new Response(stream, {
@@ -245,53 +324,65 @@ export function createTransfer(context: Context): TransferService {
       });
     },
 
-    async importSite(actor, archive, input) {
+    async importSite(actor, body, input) {
       requireScope(actor, "write");
-      const { files, info, data } = await readArchive(archive);
+      const archive = await openArchive(body);
 
       // Everything that can be checked is checked before the site exists.
-      const manifestFile = files.get(MANIFEST_PATH);
-      if (!manifestFile)
+      if (!archive.files.has(MANIFEST_PATH))
         throw new SiteError(
           "invalid",
           `The archive has no ${MANIFEST_PATH}, so it is not a whole site. A viewer's download leaves it out; an editor's has it.`,
         );
-      const parsed = parseManifest(new TextDecoder().decode(manifestFile));
-      if (!parsed.ok)
-        throw new SiteError("invalid", parsed.problems.join("\n"), { problems: parsed.problems });
-      const { manifest } = parsed;
-      const about = info && Info.safeParse(parseJson(new TextDecoder().decode(info)));
+      checkFiles(archive.files);
+      if (archive.dataBytes > LIMITS.importDataBytes)
+        throw new SiteError(
+          "limit",
+          `The documents in data/ are ${archive.dataBytes} bytes unpacked; an import can have at most ${LIMITS.importDataBytes}. The site's files are within their limit.`,
+        );
+      // Each of these takes another pass over the archive. Every part but the last is a full one, so
+      // an export that is small enough cannot have more.
+      const inParts = [...archive.collections]
+        .filter(([, parts]) => parts > 1)
+        .map(([name]) => name);
+      if (inParts.length > LIMITS.importDataBytes / PART_BYTES)
+        throw new SiteError("invalid", "The files in data/ are not as an export makes them.");
+      const texts = { manifest: "", info: null as string | null };
+      let count = 0;
+      for await (const { place, bytes } of archive.entries()) {
+        if (isManifest(place)) texts.manifest = new TextDecoder().decode(await bytes());
+        if (place.kind === "info") texts.info = new TextDecoder().decode(await bytes());
+        if (place.kind === "data")
+          for (const _ of readDocuments(partPath(place), await bytes())) count++;
+      }
+      const manifest = readManifest(texts.manifest);
+      const about = texts.info === null ? null : Info.safeParse(parseJson(texts.info));
       if (about && !about.success)
         throw new SiteError(
           "invalid",
           `${ARCHIVE.info} is not from an export this server can read (format ${FORMAT_VERSION}).`,
         );
       const origin = about?.data;
-      let count = 0;
-      for (const [collection, bytes] of data) {
-        if (!Object.hasOwn(manifest.collections, collection))
-          throw new SiteError(
-            "invalid",
-            `The archive has data for "${collection}", which ${MANIFEST_PATH} does not declare.`,
-          );
-        for (const _ of readDocuments(collection, bytes)) count++;
-      }
 
       const site = await services.sites.create(actor, {
         name: input.name ?? origin?.name ?? manifest.name,
       });
       try {
-        await services.sites.commit(actor, site.id, {
+        const ctx: DataContext = { siteId: site.id, manifest, actor, role: "owner" };
+        const files = await storeFiles(archive, site.id, new Set());
+        for await (const { place, bytes } of archive.entries())
+          if (place.kind === "data" && !inParts.includes(place.collection)) {
+            const documents = readDocuments(partPath(place), await bytes());
+            await services.data.importAll(ctx, place.collection, documents);
+          }
+        for (const collection of inParts)
+          await services.data.importAll(ctx, collection, documentsOf(archive, collection));
+        await saveVersion(context, actor, site, {
           baseVersion: 0,
           message: origin ? `Imported from ${origin.slug}, version ${origin.version}` : "Imported",
-          changes: [...files].map(([path, content]) => ({ path, content })),
+          manifest,
+          files,
         });
-        for (const [collection, bytes] of data)
-          await services.data.importAll(
-            { siteId: site.id, manifest, actor, role: "owner" },
-            collection,
-            [...readDocuments(collection, bytes)],
-          );
       } catch (error) {
         await moveToTrash(context, actor, site.id);
         const known = error instanceof SiteError;

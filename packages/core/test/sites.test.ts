@@ -234,6 +234,10 @@ describe("commit", () => {
     expect(await attempt([file("_sites/me")])).toMatch(/reserved/);
     expect(await attempt([{ path: "no.txt", delete: true }])).toMatch(/not in the version/);
     expect(await attempt([file("big", new Uint8Array(LIMITS.fileBytes + 1))])).toMatch(/^limit:/);
+    const large = manifest({ description: "x".repeat(LIMITS.manifestBytes) });
+    expect(await attempt([file("site.json", large)])).toMatch(
+      new RegExp(`^limit: "site.json" is \\d+ bytes; it can have at most ${LIMITS.manifestBytes}`),
+    );
     const many = Array.from({ length: LIMITS.filesPerSite }, (_, i) => file(`f/${i}`));
     expect(await attempt(many)).toMatch(/^limit: The site would have 2002 files/);
     const bad = await attempt([

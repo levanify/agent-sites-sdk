@@ -243,6 +243,8 @@ export type Condition =
  * Fields are top-level fields of `data`, or `createdAt` / `updatedAt`. Conditions are ANDed.
  * Order: null, false, true, numbers, strings by code point. A missing field counts as null.
  * Ties are broken by id, so pages never repeat or skip a document that did not change.
+ * A page may be shorter than `limit`: it also ends once its documents pass about 4 MB. Only
+ * `nextCursor` tells whether there is more.
  */
 export interface Query {
   where?: Record<string, Condition>;
@@ -308,7 +310,7 @@ export interface DataService {
   importAll(
     ctx: DataContext,
     collection: string,
-    documents: Iterable<ArchivedDocument>,
+    documents: Iterable<ArchivedDocument> | AsyncIterable<ArchivedDocument>,
   ): Promise<void>;
 }
 
