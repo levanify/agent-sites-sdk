@@ -188,7 +188,7 @@ describe("one site", () => {
     expect(block).toContain("api.weather.example answered 503");
     expect(block).toContain("Publish version 9");
     // Publishing opens a collection to strangers, so it says so beside the button.
-    expect(block).toContain("comments (read: anyone who can open the site; create: anyone");
+    expect(block).toContain("comments: anyone who can open the site can read and add");
     expect(block).not.toContain("stops (");
   });
 

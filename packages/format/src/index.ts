@@ -174,21 +174,32 @@ export function parseManifest(text: string): ManifestResult {
   };
 }
 
-/** Plain sentences saying who can do what. Shown before a site is published or shared. */
+/**
+ * Plain sentences saying who can do what, one per collection. Shown before a site is published or
+ * shared: "stops: anyone who can open the site can read; only editors can add, change and delete."
+ */
 export function describeAccess(manifest: Manifest): string[] {
   const who: Record<AccessLevel, string> = {
-    anyone: "anyone who can open the site",
-    "signed-in": "anyone signed in who can open the site",
-    viewer: "people added to the site",
-    author: "the person who created the entry",
-    editor: "editors only",
+    anyone: "anyone who can open the site can",
+    "signed-in": "anyone signed in who can open the site can",
+    viewer: "people added to the site can",
+    author: "whoever added an entry can",
+    editor: "only editors can",
   };
+  const verbs = { read: "read", create: "add", update: "change", delete: "delete" } as const;
   return Object.entries(manifest.collections).map(([key, { access }]) => {
-    const parts = (["read", "create", "update", "delete"] as const).map((verb) => {
+    const allowed = new Map<AccessLevel, string[]>();
+    for (const verb of ["read", "create", "update", "delete"] as const) {
       const level = verb === "create" && access.create === "author" ? "anyone" : access[verb];
-      return `${verb}: ${who[level]}`;
+      allowed.set(level, [...(allowed.get(level) ?? []), verbs[verb]]);
+    }
+    const parts = AccessLevel.options.flatMap((level) => {
+      const list = allowed.get(level);
+      if (!list) return [];
+      const last = list.pop() as string;
+      return `${who[level]} ${list.length ? `${list.join(", ")} and ` : ""}${last}`;
     });
-    return `${key} (${parts.join("; ")})`;
+    return `${key}: ${parts.join("; ")}.`;
   });
 }
 

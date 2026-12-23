@@ -457,7 +457,9 @@ describe("permissions", () => {
     expect(text).toContain(
       "Only people added to the site can open it. Only a person can change that",
     );
-    expect(text).toContain("signups (read: editors only; create: anyone who can open the site");
+    expect(text).toContain(
+      "signups: anyone who can open the site can add; only editors can read, change and delete.",
+    );
     const refreshed = await ok("refresh_source", { site: "trip", source: "crm" });
     expect(refreshed.data.state).toBe("waiting");
     expect(refreshed.text).toContain(data.console_url);
