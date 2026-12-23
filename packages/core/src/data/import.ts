@@ -5,9 +5,8 @@ import { first, guard, guarded, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
 import type { Sql, Statement } from "../ports.ts";
-import { isDeclared, undeclared } from "./access.ts";
-import { bumpRevision, chunks, type DocumentRow, insertDocuments } from "./documents.ts";
-import { toJson } from "./fields.ts";
+import { bumpRevision, type DocumentRow, insertDocuments } from "./documents.ts";
+import { ID, toJson } from "./fields.ts";
 import { checkId, isWithinLimit, siteFull } from "./write.ts";
 
 /** No collection name contains it, so nothing under a staging name can be read or written. */
@@ -16,93 +15,117 @@ export const STAGING = "~";
 /**
  * Replaces a collection. The new documents are first stored in several batches under a staging name,
  * then one batch swaps them in. Until that batch commits, readers see the old collection whole; if
- * the import dies they keep seeing it, and the next import of the collection clears the remains.
+ * the server dies they keep seeing it, and the next import of the collection clears the remains.
  *
- * Documents are not checked against the schema: they may be older than it, and an export must fit
- * any host.
+ * So that a move loses nothing, documents are not checked against the schema, which may be younger
+ * than they are, and the collection need not be declared.
  */
 export async function importDocuments(
   db: Sql,
   ctx: DataContext,
   collection: string,
-  documents: ArchivedDocument[],
+  documents: Iterable<ArchivedDocument> | AsyncIterable<ArchivedDocument>,
 ): Promise<void> {
   requireScope(ctx.actor, "write");
   if (ctx.role !== "owner" && ctx.actor.kind !== "system")
     throw new SiteError("forbidden", "Only the site's owner can import data. Ask them to do it.");
-  if (!isDeclared(ctx, collection)) throw undeclared(collection);
-  const rows = readArchive(documents);
+  if (!ID.test(collection))
+    throw new SiteError("invalid", `"${collection}" cannot be the name of a collection.`);
 
   const { siteId } = ctx;
   const stagingPrefix = `${collection}${STAGING}`;
   const staging = newId(stagingPrefix);
-  const isStaging: Statement = {
-    // The length is written out: as a parameter it is a bigint, which Postgres' substr refuses.
-    sql: `site_id = ? AND substr(collection, 1, ${stagingPrefix.length}) = ?`,
-    params: [siteId, stagingPrefix],
-  };
   await db.batch(
-    ["document_fields", "documents"].map((table) => ({
-      ...isStaging,
-      sql: `DELETE FROM ${table} WHERE ${isStaging.sql}`,
-    })),
+    removeWhere({
+      // The length is written out: as a parameter it is a bigint, which Postgres' substr refuses.
+      sql: `site_id = ? AND substr(collection, 1, ${stagingPrefix.length}) = ?`,
+      params: [siteId, stagingPrefix],
+    }),
   );
+  try {
+    const count = await stage(db, siteId, collection, staging, documents);
+    await guarded(
+      db,
+      [
+        guard(
+          sql`(SELECT COUNT(*) FROM documents WHERE site_id = ${siteId} AND collection = ${staging}) = ${count}`,
+        ),
+        ...removeWhere(sql`site_id = ${siteId} AND collection = ${collection}`),
+        ...TABLES.map((table) => ({
+          sql: `UPDATE ${table} SET collection = ? WHERE site_id = ? AND collection = ?`,
+          params: [collection, siteId, staging],
+        })),
+        bumpRevision(siteId, collection),
+        guard(isWithinLimit(siteId)),
+      ],
+      () =>
+        new SiteError(
+          "conflict",
+          `Another import of "${collection}", or many new documents, got in the way. The collection is as it was. Import again.`,
+          { collection },
+        ),
+    );
+  } catch (error) {
+    // Only tidying: if this fails too, the next import does it.
+    await db
+      .batch(removeWhere(sql`site_id = ${siteId} AND collection = ${staging}`))
+      .catch(() => {});
+    throw error;
+  }
+}
+
+const TABLES = ["document_fields", "documents"];
+
+const removeWhere = (condition: Statement): Statement[] =>
+  TABLES.map((table) => ({ ...condition, sql: `DELETE FROM ${table} WHERE ${condition.sql}` }));
+
+/** Stores the documents a batch at a time, never holding more than one. Returns how many. */
+async function stage(
+  db: Sql,
+  siteId: string,
+  collection: string,
+  staging: string,
+  documents: Iterable<ArchivedDocument> | AsyncIterable<ArchivedDocument>,
+): Promise<number> {
   const others = await first<{ n: number }>(
     db,
     sql`SELECT COUNT(*) AS n FROM documents WHERE site_id = ${siteId} AND collection <> ${collection}`,
   );
-  if ((others?.n ?? 0) + rows.length > LIMITS.documentsPerSite) throw siteFull();
-
-  for (const some of chunks(rows, 50)) await db.batch(await insertDocuments(siteId, staging, some));
-
-  await guarded(
-    db,
-    [
-      guard(
-        sql`(SELECT COUNT(*) FROM documents WHERE site_id = ${siteId} AND collection = ${staging}) = ${rows.length}`,
-      ),
-      ...["document_fields", "documents"].flatMap((table) => [
-        {
-          sql: `DELETE FROM ${table} WHERE site_id = ? AND collection = ?`,
-          params: [siteId, collection],
-        },
-        {
-          sql: `UPDATE ${table} SET collection = ? WHERE site_id = ? AND collection = ?`,
-          params: [collection, siteId, staging],
-        },
-      ]),
-      bumpRevision(siteId, collection),
-      guard(isWithinLimit(siteId)),
-    ],
-    () =>
-      new SiteError(
-        "conflict",
-        `Another import of "${collection}", or many new documents, got in the way. The collection is as it was. Import again.`,
-        { collection },
-      ),
-  );
+  const room = LIMITS.documentsPerSite - (others?.n ?? 0);
+  const seen = new Set<string>();
+  let rows: DocumentRow[] = [];
+  for await (const document of documents) {
+    const where = `document ${seen.size + 1}`;
+    const row = readArchived(document, where);
+    if (seen.has(row.id))
+      throw new SiteError("invalid", `${where}: the id "${row.id}" occurs twice.`);
+    seen.add(row.id);
+    if (seen.size > room) throw siteFull();
+    rows.push(row);
+    if (rows.length === BATCH) {
+      await db.batch(await insertDocuments(siteId, staging, rows));
+      rows = [];
+    }
+  }
+  if (rows.length) await db.batch(await insertDocuments(siteId, staging, rows));
+  return seen.size;
 }
 
-function readArchive(documents: ArchivedDocument[]): DocumentRow[] {
+const BATCH = 50;
+
+function readArchived(document: ArchivedDocument, where: string): DocumentRow {
   const by = attribute({ kind: "system", reason: "import" }, null);
-  const seen = new Set<string>();
-  return documents.map((document, index) => {
-    const where = `document ${index + 1}`;
-    checkId(document.id, where);
-    if (seen.has(document.id))
-      throw new SiteError("invalid", `${where}: the id "${document.id}" occurs twice.`);
-    seen.add(document.id);
-    return {
-      id: document.id,
-      rev: 1,
-      data: toJson(document.data, where),
-      author_id: by.id,
-      attribution: JSON.stringify(by),
-      outside: document.outside === false ? 0 : 1,
-      created_at: readTime(document.createdAt, `${where}: "createdAt"`),
-      updated_at: readTime(document.updatedAt, `${where}: "updatedAt"`),
-    };
-  });
+  checkId(document.id, where);
+  return {
+    id: document.id,
+    rev: 1,
+    data: toJson(document.data, where),
+    author_id: by.id,
+    attribution: JSON.stringify(by),
+    outside: document.outside === false ? 0 : 1,
+    created_at: readTime(document.createdAt, `${where}: "createdAt"`),
+    updated_at: readTime(document.updatedAt, `${where}: "updatedAt"`),
+  };
 }
 
 /** Always the same 24 characters, because times are compared as text. */

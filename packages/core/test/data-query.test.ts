@@ -68,6 +68,34 @@ test("questions that cannot be answered are refused with a reason", async () => 
     });
 });
 
+test("a page ends early when its documents are large, and the next one goes on", async () => {
+  const { data, editor } = await dataFixture({ items: {} });
+  // Three bytes a character, to tell bytes from characters.
+  const text = "\u4e2d".repeat(80_000);
+  for (let from = 0; from < 40; from += 10)
+    await data.write(
+      editor,
+      Array.from({ length: 10 }, (_, n) => ({
+        op: "create",
+        collection: "items",
+        id: `d${from + n}`,
+        data: { n: from + n, text },
+      })),
+    );
+  const seen: unknown[] = [];
+  const sizes: number[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await data.query(editor, "items", { orderBy: "n", limit: 30, cursor });
+    expect(page.total).toBe(40);
+    seen.push(...page.documents.map((one) => one.data.n));
+    sizes.push(page.documents.length);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  expect(seen).toEqual(Array.from({ length: 40 }, (_, n) => n));
+  expect(sizes).toEqual([17, 17, 6]);
+});
+
 test("the largest allowed query stays within 100 parameters", async () => {
   const { data, editor, statements } = await dataFixture({ items: {} });
   const values = Array.from({ length: LIMITS.valuesPerInFilter }, (_, n) => `v${n}`);

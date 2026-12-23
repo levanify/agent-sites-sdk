@@ -16,19 +16,29 @@ import {
   sortKey,
 } from "./fields.ts";
 
+/** Fields kept in columns of `documents`. */
 const TIMES = new Map([
-  ["createdAt", "d.created_at"],
-  ["updatedAt", "d.updated_at"],
+  ["createdAt", "created_at"],
+  ["updatedAt", "updated_at"],
 ]);
+
+/** A page ends with the document that reaches this, so that no answer gets huge. */
+const PAGE_BYTES = 4_000_000;
 
 const invalid = (message: string) => new SiteError("invalid", message);
 
+export interface PageRow extends DocumentRow {
+  sort_key: string;
+  /** Matches from the cursor on, counted up to one more than `limit`. */
+  found: number;
+}
+
 export interface CompiledQuery {
-  /** Rows of the page, and one more when there is a next page. */
+  /** PageRows. May be one more than `limit`, or fewer when the documents are large. */
   page: Statement;
   total: Statement;
   limit: number;
-  cursorAfter(row: DocumentRow & { sort_key: string }): string;
+  cursorAfter(row: PageRow): string;
 }
 
 /** `authorId` limits the result to what that author created. */
@@ -52,55 +62,93 @@ export async function compileQuery(
     throw invalid(`"where" can name at most ${LIMITS.filtersPerQuery} fields.`);
   checkField(orderBy);
 
-  const fieldJoin = (kind: "JOIN" | "LEFT JOIN", alias: string, field: string): Statement => ({
-    sql: `${kind} document_fields ${alias} ON ${alias}.id = d.id AND ${alias}.site_id = ? AND ${alias}.collection = ? AND ${alias}.field = ?`,
-    params: [siteId, collection, field],
-  });
+  const filters = await Promise.all(
+    conditions.map(async ([field, condition]) => {
+      checkField(field);
+      return { field, comparisons: await readCondition(field, condition) };
+    }),
+  );
 
-  const joins: Statement[] = [];
-  const filters: Statement[] = [sql`d.site_id = ${siteId} AND d.collection = ${collection}`];
-  if (authorId !== null) filters.push(sql`AND d.author_id = ${authorId}`);
-  for (const [index, [field, condition]] of conditions.entries()) {
-    checkField(field);
-    const comparisons = await readCondition(field, condition);
+  // `d` is the documents, or the index rows of one "equals" filter, which are far fewer. It never
+  // joins the two: a planner without good statistics can turn a join into a quadratic scan.
+  const [equal] = filters.flatMap(({ field, comparisons }) =>
+    comparisons.flatMap(({ equalTo }) =>
+      equalTo && equalTo !== NULL_KEY && !TIMES.has(field) ? { field, key: equalTo } : [],
+    ),
+  );
+  const documentColumn = (name: string): Statement =>
+    equal
+      ? {
+          sql: `(SELECT o.${name} FROM documents o WHERE o.site_id = ? AND o.collection = ? AND o.id = d.id)`,
+          params: [siteId, collection],
+        }
+      : { sql: `d.${name}` };
+  const readField = (field: string): Statement => {
     const time = TIMES.get(field);
-    // A missing field is null. Only when null passes do documents without a row have to be kept;
-    // otherwise a plain join lets the database start from the index.
-    const nullPasses = comparisons.every((comparison) => comparison.passes(NULL_KEY));
-    const alias = `f${index}`;
-    if (!time) joins.push(fieldJoin(nullPasses ? "LEFT JOIN" : "JOIN", alias, field));
-    const value =
-      time ?? (nullPasses ? `COALESCE(${alias}.value, '${NULL_KEY}')` : `${alias}.value`);
-    for (const comparison of comparisons) filters.push(join("AND", comparison.on(value)));
-  }
-  const matching = join(...joins, "WHERE", ...filters);
+    if (time) return documentColumn(time);
+    return field === equal?.field ? { sql: "d.value" } : fieldValue(siteId, collection, field);
+  };
+  const candidates = (...columns: Statement[]) =>
+    join(
+      "SELECT d.id",
+      ...filters.flatMap(({ field }, index) => [",", readField(field), `AS f${index}`]),
+      ...columns,
+      `FROM ${equal ? "document_fields" : "documents"} d`,
+      sql`WHERE d.site_id = ${siteId} AND d.collection = ${collection}`,
+      equal ? { sql: "AND d.field = ? AND d.value = ?", params: [equal.field, equal.key] } : "",
+      authorId === null
+        ? ""
+        : join("AND", documentColumn("author_id"), { sql: "= ?", params: [authorId] }),
+    );
+  const matches = join(
+    "1 = 1",
+    ...filters.flatMap(({ comparisons }, index) =>
+      comparisons.flatMap((comparison) => ["AND", comparison.on(`d.f${index}`)]),
+    ),
+  );
 
-  let key = TIMES.get(orderBy);
-  let sortJoin: Statement = { sql: "" };
-  if (!key) {
-    key = `substr(COALESCE(s.value, '${NULL_KEY}'), 1, ${SORT_KEY_LENGTH})`;
-    sortJoin = fieldJoin("LEFT JOIN", "s", orderBy);
-  }
+  const key = TIMES.has(orderBy) ? "d.sort_value" : `substr(d.sort_value, 1, ${SORT_KEY_LENGTH})`;
   const after = cursor === undefined ? null : readCursor(cursor, orderBy, direction);
   const past = direction === "asc" ? ">" : "<";
   return {
-    // The ids first, so that sorting does not carry whole documents along.
+    // Ids first, then sizes, then contents, so that no step carries more documents than it must.
     page: join(
-      `SELECT p.sort_key, d.id, d.rev, d.data, d.author_id, d.attribution, d.outside, d.created_at, d.updated_at
-        FROM (SELECT d.id AS id, ${key} AS sort_key FROM documents d`,
-      sortJoin,
-      matching,
-      after ? join("AND", { sql: `(${key}, d.id) ${past} (?, ?)`, params: after }) : "",
-      `ORDER BY sort_key ${direction}, d.id ${direction} LIMIT ${limit + 1}) AS p
-        JOIN documents d ON d.id = p.id AND`,
+      `WITH page AS (SELECT d.id, ${key} AS sort_key FROM (`,
+      candidates(join(",", readField(orderBy), "AS sort_value")),
+      ") AS d WHERE",
+      matches,
+      after ? { sql: `AND (${key}, d.id) ${past} (?, ?)`, params: after } : "",
+      `ORDER BY sort_key ${direction}, d.id ${direction} LIMIT ${limit + 1}),
+      sized AS (SELECT page.id, page.sort_key, COUNT(*) OVER () AS found,
+          SUM(octet_length(d.data)) OVER (ORDER BY page.sort_key ${direction}, page.id ${direction}
+            ROWS UNBOUNDED PRECEDING) - octet_length(d.data) AS bytes_before
+        FROM page JOIN documents d ON d.id = page.id AND`,
+      sql`d.site_id = ${siteId} AND d.collection = ${collection})`,
+      `SELECT sized.sort_key, sized.found, d.id, d.rev, d.data, d.author_id, d.attribution, d.outside, d.created_at, d.updated_at
+        FROM sized JOIN documents d ON d.id = sized.id AND`,
       sql`d.site_id = ${siteId} AND d.collection = ${collection}`,
-      `ORDER BY p.sort_key ${direction}, p.id ${direction}`,
+      `WHERE sized.bytes_before < ${PAGE_BYTES}
+        ORDER BY sized.sort_key ${direction}, sized.id ${direction}`,
     ),
-    total: join("SELECT COUNT(*) AS n FROM documents d", matching),
+    total: join("SELECT COUNT(*) AS n FROM (", candidates(), ") AS d WHERE", matches),
     limit,
     cursorAfter: (row) => writeCursor([orderBy, direction, row.sort_key, row.id]),
   };
 }
+
+/**
+ * The value of a field in document `d`, for each document. With `field = ? AND id = d.id` a planner
+ * without good statistics may walk every row of the field for every document, which is quadratic.
+ * "The first row from here on" can only be read off document_fields_by_id. That row is the wanted
+ * one, or belongs to something else when the document has no such field.
+ */
+const fieldValue = (siteId: string, collection: string, field: string): Statement => ({
+  sql: `COALESCE((SELECT CASE WHEN f.id = d.id AND f.field = ? THEN f.value END
+      FROM document_fields f
+      WHERE f.site_id = ? AND f.collection = ? AND (f.id, f.field) >= (d.id, ?)
+      ORDER BY f.id, f.field LIMIT 1), '${NULL_KEY}')`,
+  params: [field, siteId, collection, field],
+});
 
 function checkField(field: unknown): void {
   if (typeof field !== "string" || field.length > FIELD_NAME_LENGTH || !isStorableText(field))
@@ -111,16 +159,17 @@ function checkField(field: unknown): void {
 
 interface Comparison {
   on(value: string): Statement;
-  passes(key: string): boolean;
+  /** Set when the filter is "equals this key". */
+  equalTo?: string;
 }
 
-const OPERATORS = new Map<string, { sql: string; holds: (a: string, b: string) => boolean }>([
-  ["eq", { sql: "=", holds: (a, b) => a === b }],
-  ["ne", { sql: "<>", holds: (a, b) => a !== b }],
-  ["gt", { sql: ">", holds: (a, b) => a > b }],
-  ["gte", { sql: ">=", holds: (a, b) => a >= b }],
-  ["lt", { sql: "<", holds: (a, b) => a < b }],
-  ["lte", { sql: "<=", holds: (a, b) => a <= b }],
+const OPERATORS = new Map([
+  ["eq", "="],
+  ["ne", "<>"],
+  ["gt", ">"],
+  ["gte", ">="],
+  ["lt", "<"],
+  ["lte", "<="],
 ]);
 
 function readCondition(field: string, condition: Condition): Promise<Comparison[]> {
@@ -145,17 +194,17 @@ function readCondition(field: string, condition: Condition): Promise<Comparison[
             `"in" on "${field}" takes a list of at most ${LIMITS.valuesPerInFilter} values.`,
           );
         const keys = await Promise.all(operand.map(keyOf));
-        return { on: (value) => isOneOf(value, keys), passes: (key) => keys.includes(key) };
+        return { on: (value) => isOneOf(value, keys) };
       }
       const operator = OPERATORS.get(name);
       if (!operator) throw badCondition(field);
       const key = await keyOf(operand);
       return {
         on: (value) => ({
-          sql: `${isExact || time ? value : `substr(${value}, 1, ${SORT_KEY_LENGTH})`} ${operator.sql} ?`,
+          sql: `${isExact || time ? value : `substr(${value}, 1, ${SORT_KEY_LENGTH})`} ${operator} ?`,
           params: [key],
         }),
-        passes: (other) => operator.holds(other, key),
+        equalTo: name === "eq" ? key : undefined,
       };
     }),
   );

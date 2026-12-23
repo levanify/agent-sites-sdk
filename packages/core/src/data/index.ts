@@ -8,7 +8,7 @@ import { canAccess, denied, isDeclared, isEditor, rulesOf, undeclared } from "./
 import { type DocumentRow, toDocument } from "./documents.ts";
 import { ID } from "./fields.ts";
 import { importDocuments, STAGING } from "./import.ts";
-import { compileQuery } from "./query.ts";
+import { compileQuery, type PageRow } from "./query.ts";
 import { writeDocuments } from "./write.ts";
 
 export { canAccess } from "./access.ts";
@@ -48,14 +48,14 @@ export function createData({ ports }: Context): DataService {
       );
       // One batch, so that the total and the page describe the same moment.
       const [page, total] = (await dbOf(ctx).batch([compiled.page, compiled.total])) as [
-        SqlResult<DocumentRow & { sort_key: string }>,
+        SqlResult<PageRow>,
         SqlResult<{ n: number }>,
       ];
       const rows = page.rows.slice(0, compiled.limit);
       const last = rows.at(-1);
       return {
         documents: rows.map((row) => toDocument(row, idOf(ctx))),
-        nextCursor: last && page.rows.length > rows.length ? compiled.cursorAfter(last) : null,
+        nextCursor: last && last.found > rows.length ? compiled.cursorAfter(last) : null,
         total: total.rows[0]?.n ?? 0,
       };
     },

@@ -431,6 +431,65 @@ test("an import that dies midway leaves the old collection as it was", async () 
   ]);
 });
 
+const TIME = "2027-01-01T00:00:00.000Z";
+const archivedAs = (id: string, data = {}): ArchivedDocument => ({
+  id,
+  data,
+  createdAt: TIME,
+  updatedAt: TIME,
+  origin: "member",
+});
+
+test("a move carries along collections that site.json no longer declares", async () => {
+  const { data, owner, editor } = await dataFixture({});
+  await data.importAll(owner, "old", [archivedAs("a", { n: 1 })]);
+  expect(await collect(data.exportAll(editor, "old"))).toEqual([
+    { ...archivedAs("a", { n: 1 }), origin: "import", outside: true },
+  ]);
+  expect(await data.stats(editor)).toEqual([{ collection: "old", documents: 1, undeclared: true }]);
+  await expect(data.write(owner, [create("old", "b")])).rejects.toThrow(/site\.json/);
+  await expect(data.importAll(editor, "old", [])).rejects.toMatchObject({ code: "forbidden" });
+  for (const name of ["", "a~b", "a b", "nul\0"])
+    await expect(data.importAll(owner, name, [])).rejects.toMatchObject({ code: "invalid" });
+});
+
+test("an import reads its documents as it stores them, not all at once", async () => {
+  let made = 0;
+  const madeAtInsert: number[] = [];
+  const { data, owner, editor } = await dataFixture({ items: {} }, (batch) => {
+    if (isWrite(batch)) madeAtInsert.push(made);
+  });
+  async function* documents() {
+    for (; made < 120; ) yield archivedAs(`d${made}`, { n: made++ });
+  }
+  await data.importAll(owner, "items", documents());
+  expect(madeAtInsert).toEqual([50, 100, 120]);
+  expect((await data.query(editor, "items", { where: { n: 119 } })).documents[0]?.id).toBe("d119");
+  expect((await data.query(editor, "items", {})).total).toBe(120);
+  await data.importAll(owner, "items", []);
+  expect((await data.query(editor, "items", {})).total).toBe(0);
+});
+
+test("a refused import changes nothing and leaves nothing behind", async () => {
+  const { data, owner, editor, sql } = await dataFixture({ items: {} });
+  await data.write(editor, [create("items", "old")]);
+  const good = Array.from({ length: 60 }, (_, n) => archivedAs(`d${n}`));
+  for (const bad of [
+    archivedAs("d0"),
+    archivedAs("a/b"),
+    archivedAs("x", { a: "nul \0" }),
+    { ...archivedAs("x"), createdAt: "yesterday" },
+    { ...archivedAs("x"), data: [] as unknown as Record<string, unknown> },
+  ])
+    await expect(data.importAll(owner, "items", [...good, bad])).rejects.toMatchObject({
+      code: "invalid",
+      message: expect.stringContaining("document 61"),
+    });
+  expect(await all(sql, { sql: "SELECT collection, id FROM documents" })).toEqual([
+    { collection: "items", id: "old" },
+  ]);
+});
+
 test("purging a site removes all its rows and nobody else's", async () => {
   const { data, editor, sql } = await dataFixture({ items: {} });
   await data.write(editor, [create("items", "a", { n: 1 })]);
