@@ -10,6 +10,7 @@ import { SiteError } from "../errors.ts";
 import type { Context } from "../platform.ts";
 import type { Statement } from "../ports.ts";
 import { consoleUrl } from "../sites/access.ts";
+import { containsSecret } from "./echo.ts";
 import { fetchJson } from "./fetch.ts";
 import { mapRows, mapSnapshot } from "./map.ts";
 import { nextRun } from "./schedule.ts";
@@ -103,8 +104,7 @@ export function createSources(context: Context): SourcesService {
         url: source.url,
         headers: resolved.headers,
       });
-      const text = secrets.length ? JSON.stringify(response) : "";
-      if (secrets.some((secret) => text.includes(JSON.stringify(secret).slice(1, -1))))
+      if (secrets.length && containsSecret(JSON.stringify(response), secrets))
         throw new SiteError(
           "upstream",
           "The response contains the secret that was sent, so it was not stored. Use a URL that does not repeat request headers.",
@@ -125,8 +125,7 @@ export function createSources(context: Context): SourcesService {
             : "The refresh failed because of a problem on this server. Try again later.",
       };
     }
-    const lower = outcome.message.toLowerCase();
-    if (secrets.some((secret) => lower.includes(secret.toLowerCase())))
+    if (containsSecret(outcome.message, secrets))
       outcome.message = "The details are left out because they contain a secret.";
     return outcome;
   }

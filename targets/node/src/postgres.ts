@@ -23,8 +23,10 @@ const types = {
 
 export function openPostgres(connectionString: string): Sql & { close(): Promise<void> } {
   const pool = new pg.Pool({ connectionString, types, max: 10, connectionTimeoutMillis: 10_000 });
-  // An idle connection that drops is replaced on the next query; unhandled, it would end the process.
+  // A connection that drops, busy or idle, is replaced on the next query; unhandled, its error event
+  // would end the process. A busy one also fails its query, which is where that is dealt with.
   pool.on("error", (error) => console.error(`Postgres connection lost: ${error.message}`));
+  pool.on("connect", (client) => client.on("error", () => {}));
   return {
     dialect: "postgres",
     async batch(statements) {

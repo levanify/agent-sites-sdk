@@ -7,7 +7,18 @@ const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "
 const started: string[] = [];
 
 function start(name: string, port: number, ...args: string[]): string {
-  docker("run", "--detach", "--rm", "--name", name, "--publish", `127.0.0.1::${port}`, ...args);
+  docker(
+    "run",
+    "--detach",
+    "--rm",
+    "--memory",
+    "1g",
+    "--name",
+    name,
+    "--publish",
+    `127.0.0.1::${port}`,
+    ...args,
+  );
   started.push(name);
   return docker("port", name, String(port)).split("\n")[0] as string;
 }

@@ -10,7 +10,13 @@ import type { Outbound } from "../src/ports.ts";
 import { createSources, scheduleProblem } from "../src/sources/index.ts";
 import { type TestPorts, testConfig, testPorts } from "./support.ts";
 
-const owner: Actor = { kind: "user", userId: "u1", name: "Long", email: "long@example.com" };
+const owner: Actor = {
+  kind: "user",
+  userId: "u1",
+  name: "Long",
+  email: "long@example.com",
+  guest: false,
+};
 const editor: Actor = { ...owner, userId: "u2" };
 const viewer: Actor = { ...owner, userId: "u3" };
 const agent = (scopes: ("read" | "write")[]): Actor => ({
@@ -570,6 +576,53 @@ test("a secret that comes back is neither stored nor shown", async () => {
   const redirected = await refresh();
   expect(redirected.state).toBe("failed");
   expect(redirected.message.toLowerCase()).not.toContain("abcdefgh1234");
+});
+
+// Its base64 has both + and / at every alignment, so that base64url differs.
+const AWKWARD = 'sk-live-"q\\+/ ???~~~100%41b';
+const inUrl = (text: string) => encodeURIComponent(text);
+const toUrlSafe = (base64: string) =>
+  base64.replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+const unicodeEscaped = (text: string) =>
+  text.replace(/[^a-z]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+const ECHOES: Record<string, (secret: string) => unknown> = {
+  "as it is": (secret) => secret,
+  "in upper case": (secret) => secret.toUpperCase(),
+  "in a URL": inUrl,
+  "in a URL with lower-case escapes": (secret) =>
+    inUrl(secret).replace(/%../g, (x) => x.toLowerCase()),
+  "in a form": (secret) => new URLSearchParams({ secret }).toString(),
+  "in base64": (secret) => btoa(secret),
+  "in base64, one byte in": (secret) => btoa(`:${secret}:x`),
+  "in base64, two bytes in": (secret) => btoa(`u:${secret}:x`),
+  "in base64url": (secret) => toUrlSafe(btoa(secret)),
+  "in base64url, one byte in": (secret) => toUrlSafe(btoa(`:${secret}:x`)),
+  "in base64url, two bytes in": (secret) => toUrlSafe(btoa(`u:${secret}:x`)),
+  "in base64 in a URL": (secret) => inUrl(btoa(secret)),
+  "in base64 with line breaks": (secret) => btoa(secret).replace(/.{10}/g, "$&\r\n"),
+  "in JSON in a string": (secret) => JSON.stringify({ secret }),
+  "in JSON in JSON in a string": (secret) => JSON.stringify(JSON.stringify({ secret })),
+  "in JSON with escaped slashes": (secret) => JSON.stringify({ secret }).replaceAll("/", "\\/"),
+  "in JSON with unicode escapes": (secret) => `{"secret":"${unicodeEscaped(secret)}"}`,
+  "as a key": (secret) => ({ [secret]: 1 }),
+};
+test.each(Object.keys(ECHOES))("a secret that comes back %s is not stored", async (form) => {
+  await site("s1", { feed: withSecret });
+  await setSecret({ value: AWKWARD });
+  respond = async () => json({ echo: ECHOES[form]?.(AWKWARD) });
+  expect(await refresh()).toMatchObject({
+    state: "failed",
+    message: expect.stringContaining("contains the secret"),
+  });
+  expect(await documents()).toEqual([]);
+});
+
+test("a response that only resembles the secret is stored", async () => {
+  await site("s1", { feed: withSecret });
+  await setSecret({ value: AWKWARD });
+  const part = AWKWARD.slice(0, -1);
+  respond = async () => json([part, btoa(part), inUrl(part), "%zz \\u00", "+/\\"]);
+  expect((await refresh()).state).toBe("ok");
 });
 
 test("secrets are encrypted for one site, name, host and master key", async () => {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { conformance } from "@agent-sites/core/testing";
 import pg from "pg";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { fileBlobs } from "../src/blobs/files.ts";
 import { openPostgres, toPostgres } from "../src/postgres.ts";
 import { migrateAll } from "../src/server.ts";
@@ -39,6 +39,26 @@ if (url)
       },
     };
   });
+
+test.runIf(url)("a connection lost in the middle of a query fails that query only", async () => {
+  const db = openPostgres(url as string);
+  const admin = new pg.Client(url);
+  await admin.connect();
+  const slow = expect(db.batch([{ sql: "SELECT pg_sleep(20)" }])).rejects.toThrow();
+  await vi.waitFor(async () => {
+    const killed = await admin.query(
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+       WHERE query LIKE 'SELECT pg_sleep%' AND state = 'active'`,
+    );
+    expect(killed.rowCount).toBe(1);
+  });
+  await slow;
+  // An 'error' event nobody listens to would end the process here, and the run with it.
+  const [result] = await db.batch([{ sql: "SELECT 1 AS up" }]);
+  expect(result?.rows).toEqual([{ up: 1 }]);
+  await admin.end();
+  await db.close();
+});
 
 test("question marks inside quotes are not parameters", () => {
   expect(
