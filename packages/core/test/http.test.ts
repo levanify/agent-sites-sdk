@@ -1,3 +1,4 @@
+import { LIMITS } from "@agent-sites/format";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SiteError } from "../src/errors.ts";
 import { Browser, httpsConfig, person, type TestApp, testApp } from "./http-support.ts";
@@ -70,9 +71,19 @@ describe("the app origin", () => {
     const upload = await browser.once(`${APP}/transfer/up_1`, { ...post("abc"), method: "PUT" });
     expect(await upload.json()).toEqual({ version: 3, files: 1 });
     // 404 and not 413: a guessed link is refused before the body is read.
-    const guessed = await browser.once(`${APP}/transfer/up_guess`, post(stream(60)));
+    const guessed = await browser.once(
+      `${APP}/transfer/up_guess`,
+      post(stream(LIMITS.archiveBytes / 1024 ** 2 + 1)),
+    );
     expect(guessed.status).toBe(404);
-    expect((await browser.once(`${APP}/transfer/up_1`, post(stream(60)))).status).toBe(413);
+    expect(
+      (
+        await browser.once(
+          `${APP}/transfer/up_1`,
+          post(stream(LIMITS.archiveBytes / 1024 ** 2 + 1)),
+        )
+      ).status,
+    ).toBe(413);
     test.services.transfer.sendDownload = async () => {
       throw new SiteError("not_found", "This link has expired. Ask for a new one.");
     };

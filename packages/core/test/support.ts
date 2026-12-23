@@ -1,5 +1,6 @@
 /** In-memory ports for tests. The real drivers live in targets/. */
 import { DatabaseSync } from "node:sqlite";
+import { migrateAuth } from "../src/auth/tables.ts";
 import { migrate } from "../src/db/schema.ts";
 import { GuardFailed } from "../src/db/sql.ts";
 import type { Blobs, Config, Outbound, Ports, Sql, SqlResult } from "../src/ports.ts";
@@ -55,20 +56,20 @@ export async function testPorts(
   const control = memorySql();
   const siteData = memorySql();
   await migrate(control, "control");
+  await migrateAuth(control);
   await migrate(siteData, "site_data");
-  return {
+  const ports: TestPorts = {
     control,
     siteData: () => siteData,
     blobs: memoryBlobs(),
     outbound,
     clock: new Date("2027-01-15T08:00:00.000Z"),
-    now() {
-      return this.clock;
-    },
+    now: () => ports.clock,
     defer(work) {
       void work;
     },
   };
+  return ports;
 }
 
 export const testConfig: Config = {

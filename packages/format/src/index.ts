@@ -230,7 +230,11 @@ export function pathProblem(path: string): string | null {
 export const ARCHIVE = {
   /** Site files live under this folder, site.json included. */
   files: "files/",
-  /** One JSON Lines file per collection: `data/<collection>.jsonl`, each line an ArchivedDocument. */
+  /**
+   * JSON Lines by collection: `data/<collection>.jsonl`, each line an ArchivedDocument. A large
+   * collection continues in `data/<collection>.2.jsonl`, `.3.jsonl` and so on. Collections that
+   * site.json no longer declares are included.
+   */
   data: "data/",
   /** ArchiveInfo as JSON. */
   info: "archive.json",

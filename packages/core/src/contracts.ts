@@ -300,8 +300,16 @@ export interface DataService {
   stats(ctx: DataContext): Promise<CollectionStats[]>;
   /** Editors only. Everything, in id order. */
   exportAll(ctx: DataContext, collection: string): AsyncIterable<ArchivedDocument>;
-  /** Owner only. Replaces the collection. Keeps ids and times; origin becomes `import`. */
-  importAll(ctx: DataContext, collection: string, documents: ArchivedDocument[]): Promise<void>;
+  /**
+   * Owner only. Replaces the collection, all or nothing. Keeps ids and times; origin becomes
+   * `import`. Reads `documents` a few at a time, so they need not all be in memory. Accepts
+   * collections site.json does not declare, so a move loses nothing.
+   */
+  importAll(
+    ctx: DataContext,
+    collection: string,
+    documents: Iterable<ArchivedDocument>,
+  ): Promise<void>;
 }
 
 /** Shared by the data service and anything that explains access. In src/data/access.ts. */
