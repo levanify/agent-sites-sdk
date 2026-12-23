@@ -5,6 +5,12 @@
   "type": "module",
   "private": true,
   "license": "Apache-2.0",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/main.js --sourcemap=linked --external:pg-native \"--banner:js=import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+    "start": "node --enable-source-maps dist/main.js",
+    "test:containers": "tsx test/containers.ts"
+  },
   "dependencies": {
     "@agent-sites/core": "workspace:*",
     "@agent-sites/format": "workspace:*",

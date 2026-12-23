@@ -15,7 +15,8 @@
       "!plugin",
       "!packages/cli/plugin",
       "!.claude-plugin",
-      "!.agents"
+      "!.agents",
+      "!**/*.md"
     ]
   },
   "formatter": {
