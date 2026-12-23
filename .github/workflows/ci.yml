@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, types and generated files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - name: Plugin files are up to date
+        run: |
+          node scripts/build-plugin.ts
+          changed=$(git status --porcelain -- plugin .claude-plugin .agents)
+          if [ -n "$changed" ]; then
+            echo "Run: node scripts/build-plugin.ts, and commit the result."
+            git diff -- plugin .claude-plugin .agents
+            echo "$changed"
+            exit 1
+          fi
+
+  test:
+    name: Test (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: packages
+            command: pnpm exec vitest run packages
+          - name: Cloudflare runtime
+            command: pnpm exec vitest run targets/cloudflare
+          # Starts its own Postgres, S3 server and Azurite, the same way as on a laptop.
+          - name: Node with SQLite, Postgres, S3 and Azure Blob
+            command: pnpm --filter @agent-sites/node test:containers
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: ${{ matrix.command }}
+
+  image:
+    name: Container image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --tag agent-sites .
+      - name: It starts and answers
+        run: |
+          docker run --detach --name server --publish 8787:8787 \
+            --env APP_ORIGIN=https://console.test --env SITES_HOST=sites.test --env PORT=8787 \
+            --env MASTER_KEY="$(openssl rand -base64 32)" --env OWNER_KEY="$(openssl rand -hex 24)" \
+            agent-sites
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors \
+            http://localhost:8787/healthz || { docker logs server; exit 1; }
+
+  infra:
+    name: AWS and Azure modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: infra/check.sh
