@@ -13,7 +13,7 @@ A source makes the host fetch a URL on a schedule and store the JSON result in a
 | `prune` | For rows: delete documents the last fetch did not return. Default `true`. |
 | `schedule` | Five-field cron: `"0 6 * * *"` is 6:00 every day. At least 5 minutes apart. Leave out to fetch only with `refresh_source`. |
 | `timezone` | For the schedule, such as `"Asia/Singapore"`. Default `"UTC"`. |
-| `headers` | Request headers. A value can contain `{{secret:NAME}}`. |
+| `headers` | Request headers, at most 20. A value can contain `{{secret:NAME}}`. |
 | `description` | What it is. |
 
 Limits: 5 MB per response, 2,000 rows, 15 seconds. A snapshot must fit in one document of 256 KB; choose URL parameters that return only what you need.

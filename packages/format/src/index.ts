@@ -7,6 +7,7 @@
  */
 import { z } from "zod";
 import { type DocumentSchema, schemaProblems } from "./schema.ts";
+import { TooMuchWork, Work } from "./work.ts";
 
 export { type DocumentSchema, schemaValidator } from "./schema.ts";
 export { TooMuchWork, Work } from "./work.ts";
@@ -38,6 +39,7 @@ export const LIMITS = {
   valuesPerInFilter: 20,
   pageSize: 200,
   sources: 20,
+  headersPerSource: 20,
   sourceResponseBytes: 5 * 1024 * 1024,
   sourceRows: 2_000,
   sourceTimeoutMs: 15_000,
@@ -83,19 +85,38 @@ export const Access = z
   .describe("Anything left out is open to editors only.");
 export type Access = z.infer<typeof Access>;
 
-export const Collection = z.strictObject({
+const Collection = z.strictObject({
   description: z.string().max(500).optional(),
   /** What every document must look like, in the part of JSON Schema that `schema.ts` lists. */
-  schema: z
-    .custom<DocumentSchema>()
-    .superRefine((schema, ctx) => {
-      for (const { path, message } of schemaProblems(schema))
-        ctx.addIssue({ code: "custom", path, message });
-    })
-    .optional(),
+  schema: z.custom<DocumentSchema>().optional(),
   access: Access.default({ read: "editor", create: "editor", update: "editor", delete: "editor" }),
 });
 export type Collection = z.infer<typeof Collection>;
+
+/** Steps of checking all schemas of one site.json, about 0.2 s. A write has more, see core. */
+const SCHEMA_WORK = 20_000_000;
+
+const Collections = z.record(name, Collection).superRefine((collections, ctx) => {
+  const report = (message: string, ...path: (string | number)[]) =>
+    ctx.addIssue({ code: "custom", path, message });
+  const all = Object.entries(collections);
+  if (all.length > LIMITS.collections) return report(`at most ${LIMITS.collections}`);
+  const work = new Work(SCHEMA_WORK);
+  for (const [key, { schema }] of all) {
+    if (schema === undefined) continue;
+    try {
+      for (const { path, message } of schemaProblems(schema, work))
+        report(message, key, "schema", ...path);
+    } catch (error) {
+      if (!(error instanceof TooMuchWork)) throw error;
+      return report(
+        "the schemas up to here are too much together. Use fewer or shorter patterns",
+        key,
+        "schema",
+      );
+    }
+  }
+});
 
 /** `{{secret:NAME}}` in a header value is filled in by the host and never reaches the site. */
 export const SECRET_REFERENCE = /\{\{secret:([A-Z][A-Z0-9_]{0,62})\}\}/g;
@@ -104,7 +125,12 @@ export const Source = z
   .strictObject({
     description: z.string().max(500).optional(),
     url: z.url({ protocol: /^https$/, error: "use an https:// URL" }).max(2_000),
-    headers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), z.string().max(2_000)).default({}),
+    headers: z
+      .record(z.string().regex(/^[A-Za-z0-9-]+$/), z.string().max(2_000))
+      .refine((headers) => Object.keys(headers).length <= LIMITS.headersPerSource, {
+        error: `a source sends at most ${LIMITS.headersPerSource} headers. Remove some`,
+      })
+      .default({}),
     /** Five-field cron. Leave out to refresh only on request. */
     schedule: z.string().max(100).optional(),
     timezone: z.string().max(64).default("UTC"),
@@ -140,24 +166,17 @@ export const Manifest = z
     description: z.string().max(1_000).default(""),
     /** Served for paths that match no file. Use "index.html" for a single-page app. */
     fallback: z.string().optional(),
-    collections: z.record(name, Collection).default({}),
+    collections: Collections.default({}),
     sources: z.record(name, Source).default({}),
     /** Other hosts the page may load scripts, styles, images, fonts or data from. Each one needs
      * the owner's approval in the console before browsers are told to allow it. */
     hosts: z.array(host).max(20).default([]),
   })
   .superRefine((m, ctx) => {
-    const collections = Object.keys(m.collections);
-    if (collections.length > LIMITS.collections)
-      ctx.addIssue({
-        code: "custom",
-        path: ["collections"],
-        message: `at most ${LIMITS.collections}`,
-      });
     if (Object.keys(m.sources).length > LIMITS.sources)
       ctx.addIssue({ code: "custom", path: ["sources"], message: `at most ${LIMITS.sources}` });
     for (const [key, source] of Object.entries(m.sources))
-      if (!collections.includes(source.into))
+      if (!Object.hasOwn(m.collections, source.into))
         ctx.addIssue({
           code: "custom",
           path: ["sources", key, "into"],
@@ -170,6 +189,8 @@ export type ManifestResult = { ok: true; manifest: Manifest } | { ok: false; pro
 
 /** Parse `site.json`. Problems read as instructions, because an agent will act on them. */
 export function parseManifest(text: string): ManifestResult {
+  if (text.length > LIMITS.manifestBytes)
+    return { ok: false, problems: [`site.json can have at most ${LIMITS.manifestBytes} bytes.`] };
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -178,14 +199,19 @@ export function parseManifest(text: string): ManifestResult {
   }
   const result = Manifest.safeParse(json);
   if (result.success) return { ok: true, manifest: result.data };
-  return {
-    ok: false,
-    problems: result.error.issues.map(
-      (issue) =>
-        `site.json ${issue.path.length ? `at ${issue.path.join(".")}` : ""}: ${issue.message}`,
-    ),
-  };
+  const { issues } = result.error;
+  const problems = issues
+    .slice(0, MAX_PROBLEMS)
+    .map(
+      ({ path, message }) =>
+        `site.json ${path.length ? `at ${path.join(".").slice(0, 500)}` : ""}: ${message.slice(0, 1_000)}`,
+    );
+  const more = issues.length - problems.length;
+  return { ok: false, problems: more ? [...problems, `And ${more} more problems.`] : problems };
 }
+
+/** Enough to work on, and short enough to send. */
+const MAX_PROBLEMS = 20;
 
 /**
  * Plain sentences saying who can do what, one per collection. Shown before a site is published or

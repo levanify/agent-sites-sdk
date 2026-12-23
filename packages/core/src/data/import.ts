@@ -121,6 +121,7 @@ function readArchived(document: ArchivedDocument, where: string): DocumentRow {
     id: document.id,
     rev: 1,
     data: toJson(document.data, where),
+    value: document.data,
     author_id: by.id,
     attribution: JSON.stringify(by),
     outside: document.outside === false ? 0 : 1,

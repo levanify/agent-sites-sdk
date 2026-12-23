@@ -1,6 +1,7 @@
 /**
- * A budget for checking documents, in small steps instead of time, so that every host gives up at
- * the same point. Whatever a schema and a document say, checking them ends when it is spent.
+ * A budget in steps instead of time, so that every host gives up at the same point. One step stands
+ * for about 10 ns on a laptop. Whoever does work for a stranger's schema, pattern or document
+ * charges what it costs before doing it, so whatever they say, the work ends.
  */
 export class Work {
   #left: number;

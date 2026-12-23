@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { FileChange, FileEntry, SiteWithRole, Version } from "../../contracts.ts";
 import { SiteError } from "../../errors.ts";
+import { find } from "../../search.ts";
 import {
   type Call,
   openSite,
@@ -93,7 +94,7 @@ function* matches(file: Excerpt, search: string): Generator<Excerpt> {
   let to = -1;
   const excerpt = () => ({ ...file, start: from + 1, lines: file.lines.slice(from, to) });
   for (const [index, line] of file.lines.entries()) {
-    if (!line.toLowerCase().includes(needle)) continue;
+    if (!find(line.toLowerCase(), needle, 1).length) continue;
     const start = Math.max(0, index - CONTEXT_LINES);
     if (from === -1 || start > to) {
       if (from !== -1) yield excerpt();
@@ -164,6 +165,7 @@ export const fileTools: RegisterTool[] = [
         .describe('Exact paths, for example ["index.html", "app.js"]. get_site lists them.'),
       search: z
         .string()
+        .max(500)
         .min(1)
         .optional()
         .describe(

@@ -35,8 +35,6 @@ export interface DocumentSchema {
 const MAX_DEPTH = 16;
 const MAX_CHARACTERS = 32_000;
 const MAX_PROBLEMS = 5;
-/** For reading all patterns of one schema, which every write does again. */
-const PATTERN_WORK = 100_000;
 
 const FORMATS = new Map<string, Pattern>(
   Object.entries({
@@ -45,7 +43,7 @@ const FORMATS = new Map<string, Pattern>(
     email: String.raw`^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$`,
     uri: String.raw`^[A-Za-z][A-Za-z0-9+.\-]*:[^\s]+$`,
     uuid: "^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$",
-  }).map(([name, source]) => [name, compilePattern(source, new Work(PATTERN_WORK))]),
+  }).map(([name, source]) => [name, compilePattern(source, new Work(100_000))]),
 );
 
 export interface SchemaProblem {
@@ -96,12 +94,8 @@ const KEYWORDS = new Map<string, Check>(
       try {
         compilePattern(value, work);
       } catch (error) {
-        const isWork = error instanceof TooMuchWork;
-        report(
-          isWork
-            ? "the patterns of this schema are too much together. Use fewer or shorter ones"
-            : `the pattern ${(error as Error).message}`,
-        );
+        if (error instanceof TooMuchWork) throw error;
+        report(`the pattern ${(error as Error).message}`);
       }
     },
     format(value, report) {
@@ -149,11 +143,13 @@ const INSTEAD = new Map([
   ["nullable", 'Use a list of types, such as ["string", "null"].'],
 ]);
 
-/** What keeps a schema from being used. Empty when it is fine. */
-export function schemaProblems(schema: unknown): SchemaProblem[] {
+const NODE_COST = 50;
+
+/** What keeps a schema from being used. Empty when it is fine. Throws TooMuchWork. */
+export function schemaProblems(schema: unknown, work: Work): SchemaProblem[] {
   const problems: SchemaProblem[] = [];
-  const work = new Work(PATTERN_WORK);
   const visit = (value: unknown, path: (string | number)[], depth: number) => {
+    work.spend(NODE_COST);
     if (problems.length >= MAX_PROBLEMS) return;
     if (depth > MAX_DEPTH) {
       problems.push({ path, message: `schemas nest at most ${MAX_DEPTH} deep` });
@@ -164,6 +160,8 @@ export function schemaProblems(schema: unknown): SchemaProblem[] {
       return;
     }
     for (const [keyword, content] of Object.entries(value)) {
+      if (problems.length >= MAX_PROBLEMS) return;
+      work.spend(NODE_COST);
       const check = KEYWORDS.get(keyword);
       if (check)
         check(
@@ -182,7 +180,7 @@ export function schemaProblems(schema: unknown): SchemaProblem[] {
   if (!fits(schema))
     return [{ path: [], message: `a schema has at most ${MAX_CHARACTERS} characters as JSON` }];
   visit(schema, [], 1);
-  return problems.slice(0, MAX_PROBLEMS);
+  return problems;
 }
 
 function fits(schema: unknown): boolean {
@@ -193,93 +191,221 @@ function fits(schema: unknown): boolean {
   }
 }
 
+/** One thing a schema asks of a value. Values of a kind it does not speak about hold. */
+interface Test {
+  holds(value: unknown, work: Work): boolean;
+  /** Finishes "`field` must ...". Called only for what is reported, because it may be long. */
+  wants(value: unknown): string;
+  /** Nothing else is worth saying about a value of the wrong type or a text without end. */
+  isFinal?: boolean;
+}
+
+/** A schema made ready, so that checking a value neither looks up keywords nor reads patterns. */
+interface Rule {
+  tests: Test[];
+  items: Rule | null;
+  properties: Map<string, Rule>;
+  /** For fields that `properties` does not name; false forbids them. */
+  others: Rule | boolean;
+}
+
+/** At most 200 characters, however long the values are. */
+function list(values: Iterable<unknown>): string {
+  let text = "";
+  for (const value of values) {
+    text += `${text && ", "}${JSON.stringify(typeof value === "string" ? value.slice(0, 200) : value)}`;
+    if (text.length > 200) return `${text.slice(0, 200)}...`;
+  }
+  return text;
+}
+
+const onNumbers = (holds: (value: number) => boolean, wants: string): Test => ({
+  holds: (value) => typeof value !== "number" || holds(value),
+  wants: () => wants,
+});
+const onLists = (holds: (length: number) => boolean, wants: string): Test => ({
+  holds: (value) => !Array.isArray(value) || holds(value.length),
+  wants: () => wants,
+});
+
+/** One of these values. Finding it in a set costs reading the text once, however many there are. */
+function oneOf(values: Scalar[], wants: string): Test {
+  const set = new Set<unknown>(values);
+  return {
+    holds(value, work) {
+      if (typeof value === "string") work.spend(value.length >> 2);
+      return set.has(value);
+    },
+    wants: () => `${wants} ${list(set)}`,
+  };
+}
+
+/** What each keyword asks, in the order it is reported. */
+const TESTS: {
+  [K in keyof DocumentSchema]: (operand: Required<DocumentSchema>[K], work: Work) => Test;
+} = {
+  type(operand) {
+    const types = new Set(Array.isArray(operand) ? operand : [operand]);
+    return {
+      isFinal: true,
+      holds(value) {
+        for (const type of types) if (hasType(value, type)) return true;
+        return false;
+      },
+      wants: () => `must be of type ${[...types].join(" or ")}`,
+    };
+  },
+  enum: (values) => oneOf(values, "must be one of"),
+  const: (value) => oneOf([value], "must be"),
+  anyOf(schemas, work) {
+    const options = schemas.map((schema) => prepare(schema, work));
+    return {
+      holds: (value, budget) => options.some((option) => check(option, value, budget, null, null)),
+      wants: () => 'fits none of the schemas in "anyOf"',
+    };
+  },
+  minLength: (least) => ({
+    holds: (value, work) => typeof value !== "string" || hasCharacters(value, least, work),
+    wants: () => `must have at least ${least} characters`,
+  }),
+  maxLength: (most) => ({
+    isFinal: true,
+    holds: (value, work) => typeof value !== "string" || !hasCharacters(value, most + 1, work),
+    wants: () => `must have at most ${most} characters`,
+  }),
+  pattern(source, work) {
+    const matches = compilePattern(source, work);
+    return {
+      holds: (value, budget) => typeof value !== "string" || matches(value, budget),
+      wants: () => `must match the pattern ${source.slice(0, 200)}`,
+    };
+  },
+  format: (name) => ({
+    holds: (value, work) => typeof value !== "string" || FORMATS.get(name)?.(value, work) === true,
+    wants: () => `must have the format ${name}`,
+  }),
+  minimum: (least) => onNumbers((value) => value >= least, `must be at least ${least}`),
+  maximum: (most) => onNumbers((value) => value <= most, `must be at most ${most}`),
+  exclusiveMinimum: (limit) => onNumbers((value) => value > limit, `must be more than ${limit}`),
+  exclusiveMaximum: (limit) => onNumbers((value) => value < limit, `must be less than ${limit}`),
+  multipleOf: (unit) =>
+    onNumbers((value) => {
+      // 0.3 / 0.1 is not a whole number to a computer, but near enough.
+      const times = value / unit;
+      return Math.abs(times - Math.round(times)) <= 1e-9 * Math.max(1, Math.abs(times));
+    }, `must be a multiple of ${unit}`),
+  minItems: (least) => onLists((length) => length >= least, `must have at least ${least} items`),
+  maxItems: (most) => onLists((length) => length <= most, `must have at most ${most} items`),
+  required(names) {
+    const missing = (value: Record<string, unknown>) =>
+      names.filter((name) => !Object.hasOwn(value, name));
+    return {
+      holds(value, work) {
+        if (!isObject(value)) return true;
+        work.spend(names.length * FIELD_COST);
+        return names.every((name) => Object.hasOwn(value, name));
+      },
+      wants: (value) => `must have ${list(missing(value as Record<string, unknown>))}`,
+    };
+  },
+};
+
+const FIELD_COST = 10;
+const VALUE_COST = 5;
+const TEST_COST = 3;
+
+function prepare(schema: DocumentSchema, work: Work): Rule {
+  work.spend(NODE_COST);
+  const tests: Test[] = [];
+  for (const [keyword, test] of Object.entries(TESTS))
+    if (Object.hasOwn(schema, keyword))
+      tests.push(test(schema[keyword as keyof DocumentSchema] as never, work));
+  const { items, properties = {}, additionalProperties = true } = schema;
+  return {
+    tests,
+    items: items ? prepare(items, work) : null,
+    properties: new Map(
+      Object.entries(properties).map(([name, property]) => [name, prepare(property, work)]),
+    ),
+    others:
+      typeof additionalProperties === "object"
+        ? prepare(additionalProperties, work)
+        : additionalProperties,
+  };
+}
+
+/** Where a value is in the document. Written out only when something is reported there. */
+type Place = { parent: Place; key: string | number } | null;
+
+function nameOf(place: Place): string {
+  if (!place) return "";
+  const parent = nameOf(place.parent);
+  if (typeof place.key === "number") return `${parent}[${place.key}]`;
+  return `${parent}${parent && "."}${place.key.slice(0, 100)}`;
+}
+
+/**
+ * Whether the value fits. With `problems` it goes on after the first one, until there are enough;
+ * without, nobody wants to know what is wrong.
+ */
+function check(
+  rule: Rule,
+  value: unknown,
+  work: Work,
+  place: Place,
+  problems: string[] | null,
+): boolean {
+  work.spend(VALUE_COST + rule.tests.length * TEST_COST);
+  let fits = true;
+  /** Returns whether to stop here. */
+  const fail = (where: Place, wants: string) => {
+    fits = false;
+    problems?.push(`${nameOf(where).slice(0, 300) || "The document"} ${wants}.`);
+    return isDone();
+  };
+  const isDone = () => !fits && (!problems || problems.length >= MAX_PROBLEMS);
+
+  for (const test of rule.tests) {
+    if (test.holds(value, work)) continue;
+    if (fail(place, problems ? test.wants(value) : "") || test.isFinal) return false;
+  }
+  if (Array.isArray(value)) {
+    if (rule.items)
+      for (let index = 0; index < value.length; index++) {
+        const here = problems && { parent: place, key: index };
+        if (!check(rule.items, value[index], work, here, problems)) fits = false;
+        if (isDone()) return false;
+      }
+  } else if (isObject(value)) {
+    // Most schemas name a few fields and allow others, however many there are.
+    const keys = rule.others === true ? rule.properties.keys() : Object.keys(value);
+    for (const key of keys) {
+      work.spend(FIELD_COST);
+      if (!Object.hasOwn(value, key)) continue;
+      const property = rule.properties.get(key) ?? rule.others;
+      if (property === true) continue;
+      if (property === false) fail(place, `must not have the field ${list([key])}`);
+      else {
+        const here = problems && { parent: place, key };
+        if (!check(property, value[key], work, here, problems)) fits = false;
+      }
+      if (isDone()) return false;
+    }
+  }
+  return fits;
+}
+
 /**
  * Checks documents against a schema that `schemaProblems` found fine. Returns sentences that name
  * fields and what the schema wants, never the value found. Throws TooMuchWork.
  */
 export function schemaValidator(schema: DocumentSchema): (data: unknown, work: Work) => string[] {
-  const patterns = new Map<string, Pattern>();
-  const matches = (source: string, text: string, work: Work) => {
-    const pattern = patterns.get(source) ?? compilePattern(source, work);
-    patterns.set(source, pattern);
-    return pattern(text, work);
-  };
-
-  function check(rule: DocumentSchema, value: unknown, path: string, work: Work, out: string[]) {
-    if (out.length >= MAX_PROBLEMS) return;
-    const report = (message: string) =>
-      out.push(`${path ? path.slice(0, 200) : "The document"} ${message}.`);
-    work.spend(1 + (rule.enum?.length ?? 0) + (rule.required?.length ?? 0));
-
-    if (rule.type !== undefined) {
-      const types = Array.isArray(rule.type) ? rule.type : [rule.type];
-      if (!types.some((type) => hasType(value, type)))
-        return report(`must be of type ${types.join(" or ")}`);
-    }
-    if (rule.enum && !rule.enum.some((one) => one === value))
-      report(
-        `must be one of ${rule.enum
-          .map((one) => JSON.stringify(one))
-          .join(", ")
-          .slice(0, 200)}`,
-      );
-    if (rule.const !== undefined && rule.const !== value)
-      report(`must be ${JSON.stringify(rule.const).slice(0, 200)}`);
-    if (rule.anyOf) {
-      const fitsOne = rule.anyOf.some((option) => {
-        const problems: string[] = [];
-        check(option, value, path, work, problems);
-        return problems.length === 0;
-      });
-      if (!fitsOne) report('fits none of the schemas in "anyOf"');
-    }
-
-    if (typeof value === "string") checkString(rule, value, work, report);
-    else if (typeof value === "number") checkNumber(rule, value, report);
-    else if (Array.isArray(value)) {
-      if (rule.minItems !== undefined && value.length < rule.minItems)
-        report(`must have at least ${rule.minItems} items`);
-      if (rule.maxItems !== undefined && value.length > rule.maxItems)
-        report(`must have at most ${rule.maxItems} items`);
-      if (rule.items)
-        for (const [index, item] of value.entries())
-          check(rule.items, item, `${path}[${index}]`, work, out);
-    } else if (isObject(value)) {
-      for (const name of rule.required ?? [])
-        if (!Object.hasOwn(value, name)) report(`must have the field ${JSON.stringify(name)}`);
-      const { properties = {}, additionalProperties = true } = rule;
-      for (const [name, item] of Object.entries(value)) {
-        work.spend(1);
-        const property = Object.hasOwn(properties, name) ? properties[name] : additionalProperties;
-        if (property === false)
-          report(`must not have the field ${JSON.stringify(name.slice(0, 100))}`);
-        else if (typeof property === "object")
-          check(property, item, path ? `${path}.${name}` : name, work, out);
-      }
-    }
-  }
-
-  function checkString(
-    rule: DocumentSchema,
-    value: string,
-    work: Work,
-    report: (message: string) => void,
-  ) {
-    const { minLength, maxLength, pattern, format } = rule;
-    if (minLength !== undefined && !hasCharacters(value, minLength, work))
-      report(`must have at least ${minLength} characters`);
-    if (maxLength !== undefined && hasCharacters(value, maxLength + 1, work))
-      return report(`must have at most ${maxLength} characters`);
-    if (pattern !== undefined && !matches(pattern, value, work))
-      report(`must match the pattern ${pattern.slice(0, 200)}`);
-    if (format !== undefined && !FORMATS.get(format)?.(value, work))
-      report(`must have the format ${format}`);
-  }
-
+  let rule: Rule | undefined;
   return (data, work) => {
-    const out: string[] = [];
-    check(schema, data, "", work, out);
-    return out.slice(0, MAX_PROBLEMS);
+    rule ??= prepare(schema, work);
+    const problems: string[] = [];
+    check(rule, data, work, null, problems);
+    return problems;
   };
 }
 
@@ -305,21 +431,5 @@ function hasType(value: unknown, type: TypeName): boolean {
       return Number.isInteger(value);
     default:
       return typeof value === type;
-  }
-}
-
-function checkNumber(rule: DocumentSchema, value: number, report: (message: string) => void) {
-  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf } = rule;
-  if (minimum !== undefined && value < minimum) report(`must be at least ${minimum}`);
-  if (maximum !== undefined && value > maximum) report(`must be at most ${maximum}`);
-  if (exclusiveMinimum !== undefined && value <= exclusiveMinimum)
-    report(`must be more than ${exclusiveMinimum}`);
-  if (exclusiveMaximum !== undefined && value >= exclusiveMaximum)
-    report(`must be less than ${exclusiveMaximum}`);
-  if (multipleOf !== undefined) {
-    // 0.3 / 0.1 is not a whole number to a computer, but near enough.
-    const times = value / multipleOf;
-    if (Math.abs(times - Math.round(times)) > 1e-9 * Math.max(1, Math.abs(times)))
-      report(`must be a multiple of ${multipleOf}`);
   }
 }

@@ -43,7 +43,8 @@ describe("an edit takes time in proportion to the file, whatever the text", () =
       message: expect.stringMatching(/whole content/),
     });
     expect(await edit(lines(1_000), edits(1_000))).toBe(lines(1_000).replaceAll("line", "new"));
-  }, 5_000);
+    // The work allowed before the refusal takes seconds; without a limit it would be minutes.
+  }, 60_000);
 });
 
 test("finds one match wherever it is, and overlapping ones count as two", async () => {

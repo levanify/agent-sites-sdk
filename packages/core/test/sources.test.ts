@@ -643,6 +643,17 @@ test("a response that only resembles the secret is stored", async () => {
   expect((await refresh()).state).toBe("ok");
 });
 
+test("looking for secrets takes time in proportion to the response, whatever the text", async () => {
+  const names = ["A", "B", "C", "D"];
+  const secret = (i: number) => `${"a".repeat(2_000)}b${"a".repeat(1_903 - i)}`;
+  const headers = Object.fromEntries(names.map((name) => [name, `{{secret:${name}}}`]));
+  await site("s1", { feed: { ...snapshot, headers } });
+  for (const [i, name] of names.entries()) await setSecret({ name, value: secret(i) });
+  // Only the last secret is in it, at the very end.
+  respond = async () => json(`${"a".repeat(5_000_000)}b${"a".repeat(1_900)}`);
+  expect((await refresh()).message).toContain("contains the secret");
+}, 10_000);
+
 test("secrets are encrypted for one site, name, host and master key", async () => {
   await site("s1", { feed: withSecret, copy: { ...snapshot, headers: { A: "{{secret:COPY}}" } } });
   await setSecret();

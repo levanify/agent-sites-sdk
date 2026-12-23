@@ -66,26 +66,32 @@ function numberKey(value: number): string {
 export async function indexedFields(
   data: Record<string, unknown>,
 ): Promise<{ field: string; key: string }[]> {
-  const fields = Object.entries(data)
-    .filter(
-      (entry): entry is [string, Scalar] =>
-        entry[1] !== null && isScalar(entry[1]) && entry[0].length <= FIELD_NAME_LENGTH,
-    )
-    .slice(0, LIMITS.indexedFields);
+  const fields: [string, Scalar][] = [];
+  for (const field of Object.keys(data)) {
+    const value = data[field];
+    if (value === null || !isScalar(value) || field.length > FIELD_NAME_LENGTH) continue;
+    fields.push([field, value]);
+    if (fields.length === LIMITS.indexedFields) break;
+  }
   return Promise.all(fields.map(async ([field, value]) => ({ field, key: await exactKey(value) })));
 }
 
 /** Deep enough for real data, shallow enough that no recursive reader of it runs out of stack. */
 const MAX_DEPTH = 64;
 
-/**
- * Checks that `data` is a plain JSON object that fits and can be stored. Returns it as text.
- * `isHidden`: it holds fields the writer may not read, so its size is not told.
- */
-export function toJson(data: unknown, where: string, isHidden = false): string {
+/** Checks that `data` is a plain JSON object that fits and can be stored. Returns it as text. */
+export function toJson(data: unknown, where: string): string {
   if (!isPlainObject(data))
     throw new SiteError("invalid", `${where}: "data" must be a JSON object.`);
   checkValue(data, where, 0);
+  return toText(data, where);
+}
+
+/**
+ * The text of data whose parts were checked before. `isHidden`: it holds fields the writer may not
+ * read, so its size is not told.
+ */
+export function toText(data: Record<string, unknown>, where: string, isHidden = false): string {
   const json = JSON.stringify(data);
   const bytes = new TextEncoder().encode(json).length;
   if (bytes > LIMITS.documentBytes && isHidden)

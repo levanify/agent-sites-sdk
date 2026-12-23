@@ -13,17 +13,23 @@ import {
   eachIds,
   insertDocuments,
   join,
+  parsedData,
   removeDocuments,
   toDocument,
 } from "./documents.ts";
-import { ID, toJson } from "./fields.ts";
+import { ID, toJson, toText } from "./fields.ts";
 import { limitStrangers } from "./limits.ts";
 
 /** At least one of the writers racing for a document succeeds in each round, so this many can race. */
 const ATTEMPTS = 20;
 
-/** Steps of checking against schemas in one call, about 0.1 s, so that no schema can stop a server. */
-const SCHEMA_WORK = 10_000_000;
+/**
+ * Steps of handling documents in one call, about 0.5 s, so that no writes can stop a server. Without
+ * it a hundred tiny updates of one large document are a hundred times reading and writing it all.
+ */
+const WRITE_WORK = 50_000_000;
+/** Per character of JSON that is parsed, merged, written out and sent back. */
+const JSON_COST = 5;
 
 /**
  * The rev of a new document has to be above the collection's revision, which is only known once the
@@ -56,15 +62,25 @@ export async function writeDocuments(
   if (writes.length === 0) return [];
   const db = ports.siteData(ctx.siteId);
   await limitStrangers(ports, ctx, writes.length);
-  const validate = schemaChecker(ctx);
+  const prepare = documentWriter(ctx);
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const touched = await readTouched(db, ctx.siteId, writes);
-    const results = writes.map((write, index) =>
-      applyWrite(ctx, touched.get(keyOf(write)) as Touched, write, ports.now(), (data, isHidden) =>
-        validate(write.collection, data, `writes[${index}]`, isHidden),
-      ),
-    );
+    let results: ReturnType<typeof applyWrite>[];
+    try {
+      results = writes.map((write, index) =>
+        applyWrite(ctx, touched.get(keyOf(write)) as Touched, write, ports.now(), (...data) =>
+          prepare(write, `writes[${index}]`, ...data),
+        ),
+      );
+    } catch (error) {
+      if (!(error instanceof TooMuchWork)) throw error;
+      if (attempt > 0) break;
+      throw new SiteError(
+        "limit",
+        "These writes take too much work together, so nothing was stored. Send fewer at a time, make the documents smaller, or make the schema of the collection simpler.",
+      );
+    }
     const groups = byCollection([...touched.values()]);
     let saved: SqlResult[];
     try {
@@ -100,10 +116,11 @@ const countWrites = (documents: Touched[]) =>
 
 const keyOf = (write: { collection: string; id: string }) => `${write.collection} ${write.id}`;
 
-type IdentifiedWrite = Write & { id: string };
+/** `json` is the data as text, empty for a delete. */
+type CheckedWrite = Write & { id: string; json: string };
 
 /** Everything that can be said without looking at the site or its database. */
-function checkWrites(writes: Write[]): IdentifiedWrite[] {
+function checkWrites(writes: Write[]): CheckedWrite[] {
   if (writes.length > LIMITS.writesPerBatch)
     throw new SiteError(
       "limit",
@@ -120,8 +137,10 @@ function checkWrites(writes: Write[]): IdentifiedWrite[] {
     if (!ID.test(write.collection)) throw undeclared(write.collection);
     const id = write.op === "create" ? (write.id ?? newId("doc")) : write.id;
     checkId(id, where);
-    if (write.op !== "delete") toJson(write.data, where);
-    return { ...write, id };
+    if (write.op === "delete") return { ...write, id, json: "" };
+    const json = toJson(write.data, where);
+    // Read back once, so that what is returned is what was stored: JSON has no -0.
+    return { ...write, id, json, data: JSON.parse(json) };
   });
 }
 
@@ -136,7 +155,7 @@ export function checkId(id: unknown, where: string): void {
 async function readTouched(
   db: Sql,
   siteId: string,
-  writes: IdentifiedWrite[],
+  writes: CheckedWrite[],
 ): Promise<Map<string, Touched>> {
   const touched = new Map<string, Touched>(
     writes.map(({ collection, id }) => [
@@ -168,9 +187,9 @@ async function readTouched(
 function applyWrite(
   ctx: DataContext,
   document: Touched,
-  write: IdentifiedWrite,
+  write: CheckedWrite,
   now: Date,
-  validate: (data: Record<string, unknown>, isHidden: boolean) => string,
+  prepare: (current: DocumentRow | null, isHidden: boolean) => Pick<DocumentRow, "data" | "value">,
 ): { document: Document; isNew: boolean } | null {
   const { collection, id } = write;
   document.writes++;
@@ -227,10 +246,7 @@ function applyWrite(
     id,
     rev: current ? current.rev + 1 : document.writes,
     isNew: current?.isNew ?? true,
-    data:
-      write.op === "update" && current
-        ? validate({ ...JSON.parse(current.data), ...write.data }, !canRead)
-        : validate(write.data, false),
+    ...prepare(write.op === "update" ? current : null, !canRead),
     author_id: current && !takesOver ? current.author_id : by.id,
     attribution: JSON.stringify(by),
     outside: isTrusted && !keepsOutside ? 0 : 1,
@@ -326,38 +342,33 @@ function byCollection(touched: Touched[]): [string, Touched[]][] {
   return [...groups].sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
-/** Checks data against the size limits and the collection's schema. Returns it as JSON text. */
-function schemaChecker(ctx: DataContext) {
-  const work = new Work(SCHEMA_WORK);
+/** Works out what a write leaves, and checks it against the size limit and the collection's schema. */
+function documentWriter(ctx: DataContext) {
+  const work = new Work(WRITE_WORK);
   const validators = new Map<string, ReturnType<typeof schemaValidator>>();
   return (
-    collection: string,
-    data: Record<string, unknown>,
+    write: CheckedWrite,
     where: string,
+    current: DocumentRow | null,
     isHidden: boolean,
-  ): string => {
-    const json = toJson(data, where, isHidden);
+  ): { data: string; value: Record<string, unknown> } => {
+    const { collection, json } = write;
+    const sent = write.op === "delete" ? {} : write.data;
+    work.spend(JSON_COST * (json.length + (current?.data.length ?? 0)));
+    const value = current ? { ...parsedData(current), ...sent } : sent;
+    const data = current ? toText(value, where, isHidden) : json;
+
     const schema = ctx.manifest.collections[collection]?.schema;
-    if (!schema) return json;
+    if (!schema) return { data, value };
     const validate = validators.get(collection) ?? schemaValidator(schema);
     validators.set(collection, validate);
-    let problems: string[];
-    try {
-      problems = validate(data, work);
-    } catch (error) {
-      if (!(error instanceof TooMuchWork)) throw error;
-      throw new SiteError(
-        "limit",
-        `${where}: checking this against the schema of "${collection}" takes too long. Send fewer or smaller documents, or make the patterns in the schema simpler.`,
-        { collection },
-      );
-    }
+    const problems = validate(value, work);
     if (problems.length)
       throw new SiteError(
         "invalid",
-        `${where}: the document does not fit the schema of "${collection}". ${isHidden ? "" : problems.join(" ")}`.trim(),
+        `${where}: the document does not fit the schema of "${collection}". ${current && isHidden ? "" : problems.join(" ")}`.trim(),
         { collection },
       );
-    return json;
+    return { data, value };
   };
 }

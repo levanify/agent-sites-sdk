@@ -275,7 +275,7 @@ test("documents must fit the schema, including what an update leaves", async () 
 });
 
 test("checking documents against patterns made to be slow ends, whatever is written", async () => {
-  const slow = "(a|a|a|a|a|a|a|a|a?|a*)*b";
+  const slow = `(${"a|".repeat(300)}a*)*b`;
   const { data, as } = await dataFixture({
     c: { access: { create: "anyone" }, schema: { properties: { a: { pattern: "^(a+)+$" } } } },
     d: { access: { create: "anyone" }, schema: { properties: { a: { pattern: slow } } } },
@@ -288,7 +288,30 @@ test("checking documents against patterns made to be slow ends, whatever is writ
   await expect(
     data.write(as(visitor("v")), [create("d", "x", long), create("d", "y", long)]),
   ).rejects.toMatchObject({ code: "limit", message: expect.stringContaining("schema") });
-  expect(performance.now() - started).toBeLessThan(3_000);
+  expect(performance.now() - started).toBeLessThan(10_000);
+});
+
+test("many tiny updates of one large document are not many times the work", async () => {
+  const { data, editor } = await dataFixture({ items: {} });
+  const large = Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`k${i}`, 0]));
+  await data.write(editor, [create("items", "a", large)]);
+  const updates = (count: number) =>
+    Array.from(
+      { length: count },
+      (_, n) => ({ op: "update", collection: "items", id: "a", data: { n } }) as Write,
+    );
+  await expect(data.write(editor, updates(100))).rejects.toMatchObject({
+    code: "limit",
+    message: expect.stringContaining("Send fewer"),
+  });
+  const results = await data.write(editor, updates(10));
+  expect(results.at(-1)).toEqual(await data.get(editor, "items", "a"));
+  // A full batch of ordinary size is far from it.
+  const text = "x".repeat(40_000);
+  await data.write(
+    editor,
+    Array.from({ length: 100 }, (_, n) => create("items", `d${n}`, { text })),
+  );
 });
 
 test("a rev is not used twice for one id, however the document was replaced", async () => {

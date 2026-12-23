@@ -73,7 +73,7 @@ test.each<[string, unknown, string]>([
   ["repeats of repeats", { pattern: "((a{99}){99}){99}" }, "too large"],
   [
     "many large patterns",
-    { anyOf: Array.from({ length: 90 }, () => ({ pattern: "(\\d|a){300}" })) },
+    { anyOf: Array.from({ length: 900 }, () => ({ pattern: "(a|b){300}" })) },
     "too much together",
   ],
   [
@@ -84,6 +84,85 @@ test.each<[string, unknown, string]>([
   ["great length", { enum: ["x".repeat(40_000)] }, "at most 32000 characters"],
 ])("a schema with %s is refused with its place", (_, schema, message) => {
   expect(inSchema(schema)).toContain(message);
+});
+
+test("reading a site.json ends soon, whatever its schemas ask for", () => {
+  // Alone each of these is fine. Preparing one such class takes the built-in engine 100 ms.
+  const schema = (from: number) => ({
+    anyOf: Array.from({ length: 28 }, (_, i) => ({
+      pattern: `[${"\\p{C}".repeat(180)}${String.fromCodePoint(from + i)}]`,
+    })),
+  });
+  const collections = (each: (index: number) => unknown) =>
+    Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`c${i}`, { schema: each(i) }]));
+  const started = performance.now();
+  expect(
+    parseManifest(site({ collections: collections((i) => schema(0x4e00 + i * 100)) })).ok,
+  ).toBe(true);
+  expect(performance.now() - started).toBeLessThan(10_000);
+
+  // One budget for all collections: one passes alone, six do not.
+  const large = { anyOf: Array.from({ length: 200 }, () => ({ pattern: "(a|b){300}" })) };
+  expect(inSchema(large)).toBe("");
+  const all = parseManifest(site({ collections: collections(() => large) }));
+  expect(all.ok ? "" : all.problems.join("\n")).toMatch(
+    /collections\.c\d\.schema: .*too much together/,
+  );
+});
+
+test("checking documents is charged for what it costs, and builds no message nobody reads", () => {
+  const items = Array(130_000).fill(0);
+  const schemas: DocumentSchema[] = [
+    { enum: ["\u0001".repeat(5_000)] },
+    { const: "\u0001".repeat(5_000) },
+    { type: Array(4_000).fill("null") },
+  ];
+  const started = performance.now();
+  for (const schema of schemas)
+    expect(
+      schemaValidator({ items: { anyOf: [schema, {}] } })(items, new Work(10_000_000)),
+    ).toEqual([]);
+  expect(performance.now() - started).toBeLessThan(10_000);
+
+  const steps = (schema: DocumentSchema, data: unknown) => {
+    let spent = 0;
+    const work = Object.assign(new Work(0), {
+      spend(count: number) {
+        spent += count;
+      },
+    });
+    schemaValidator(schema)(data, work);
+    return spent;
+  };
+  const text = "é".repeat(10_000);
+  expect(steps({ enum: ["a"] }, text)).toBeGreaterThan(2_000);
+  expect(steps({ maxLength: 9_000 }, text)).toBeGreaterThan(5_000);
+  expect(steps({ pattern: "[\\p{L}\\p{N}\\p{P}]b" }, text)).toBeGreaterThan(200_000);
+  expect(steps({ required: Array(1_000).fill("a") }, { a: 1 })).toBeGreaterThan(5_000);
+  expect(
+    steps({ additionalProperties: false }, Object.fromEntries([...text].map((_, i) => [i, 0]))),
+  ).toBeLessThan(1_000);
+});
+
+test("a long list of mistakes is cut short, and so is a site.json that is too large", () => {
+  const wrong = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`C${i}`, {}]));
+  const result = parseManifest(site({ collections: wrong }));
+  expect(result.ok ? [] : result.problems).toHaveLength(21);
+  expect(result.ok ? "" : result.problems.at(-1)).toBe("And 480 more problems.");
+  expect(parseManifest(site({ $schema: "x".repeat(300_000) }))).toMatchObject({
+    problems: ["site.json can have at most 204800 bytes."],
+  });
+});
+
+test("a source sends at most 20 headers", () => {
+  const withHeaders = (count: number) => {
+    const headers = Object.fromEntries(Array.from({ length: count }, (_, i) => [`x-${i}`, "a"]));
+    const source = { url: "https://api.example.com/x", into: "notes", headers };
+    const result = parseManifest(site({ collections: { notes: {} }, sources: { rate: source } }));
+    return result.ok ? "" : result.problems.join();
+  };
+  expect(withHeaders(20)).toBe("");
+  expect(withHeaders(21)).toContain("sources.rate.headers: a source sends at most 20 headers");
 });
 
 test("each keyword of a schema holds", () => {
@@ -139,6 +218,10 @@ test("patterns mean what they mean in JavaScript", () => {
     String.raw`\u{1F600}|\.|\s`,
     String.raw`^\p{Lu}`,
     "a||b",
+    String.raw`[\p{Lu}\d-]`,
+    String.raw`^[^\S\n]?.$`,
+    String.raw`[+--\x31]|[^\W\p{Ll}]|[\u{1F600}-\u{1F602}]`,
+    String.raw`\D\W\S|[]|b[^]a`,
     "^\u{1F600}?$",
   ];
   const alphabet = ["", "a", "b", "c", "d", "1", "É", "\u{1F600}", ".", "\n"];

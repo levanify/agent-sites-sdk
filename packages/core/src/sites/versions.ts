@@ -14,6 +14,7 @@ import { all, first, guard, guarded, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { hashBytes } from "../ids.ts";
 import type { Context } from "../platform.ts";
+import { find } from "../search.ts";
 import { consoleUrl, open } from "./access.ts";
 import { logged } from "./activity.ts";
 import { checkFiles, checkMessage, readManifest } from "./check.ts";
@@ -42,29 +43,6 @@ type Edits = Extract<FileChange, { edits: unknown }>["edits"];
 const SEARCHED_CHARACTERS = 200_000_000;
 const OLD_TEXT_LENGTH = 1_000_000;
 
-/**
- * Where `wanted` starts in `text`, up to the second place. Knuth-Morris-Pratt, which reads the text
- * once: `indexOf` can take minutes on repetitive text of a few hundred KB.
- */
-function findTwo(text: string, wanted: string): number[] {
-  if (wanted.length > text.length) return [];
-  // For each start of `wanted`, how much of it could already be the start of another match.
-  const overlap = new Int32Array(wanted.length);
-  const extend = (matched: number, code: number) => {
-    while (matched && wanted.charCodeAt(matched) !== code) matched = overlap[matched - 1] as number;
-    return wanted.charCodeAt(matched) === code ? matched + 1 : 0;
-  };
-  for (let i = 1; i < wanted.length; i++)
-    overlap[i] = extend(overlap[i - 1] as number, wanted.charCodeAt(i));
-
-  const found: number[] = [];
-  for (let i = 0, matched = 0; i < text.length && found.length < 2; i++) {
-    matched = extend(matched, text.charCodeAt(i));
-    if (matched === wanted.length) found.push(i + 1 - matched);
-  }
-  return found;
-}
-
 /** `budget` is shared by all files of a commit. */
 function applyEdits(path: string, bytes: Uint8Array, edits: Edits, budget: { left: number }) {
   let text: string;
@@ -82,7 +60,7 @@ function applyEdits(path: string, bytes: Uint8Array, edits: Edits, budget: { lef
         "limit",
         `${where}: these edits are too much work for files this large. Send the whole content of the file instead, or fewer and shorter edits at a time.`,
       );
-    const [at, second] = findTwo(text, oldText);
+    const [at, second] = find(text, oldText, 2);
     if (at === undefined)
       throw new SiteError(
         "invalid",

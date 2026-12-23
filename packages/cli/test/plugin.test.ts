@@ -1,6 +1,6 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import packageJson from "../package.json" with { type: "json" };
@@ -80,6 +80,21 @@ test("a plugin for another server carries its address and its own marketplace na
       "already has other files",
     );
     await expect(plugin("http://sites.example.com", folder)).rejects.toThrow("https://");
+
+    // What someone added is theirs.
+    const added = {
+      "plugin/skills/mine/SKILL.md": "my work",
+      ".claude-plugin/marketplace.json": '{"plugins":[{"name":"agent-sites"},{"name":"mine"}]}',
+    };
+    for (const [path, text] of Object.entries(added)) {
+      const before = await readFile(join(folder, path)).catch(() => null);
+      await mkdir(dirname(join(folder, path)), { recursive: true });
+      await writeFile(join(folder, path), text);
+      await expect(plugin("https://sites.example.com", folder)).rejects.toThrow(path);
+      expect(await readFile(join(folder, path), "utf8")).toBe(text);
+      if (before) await writeFile(join(folder, path), before);
+      else await rm(join(folder, path));
+    }
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

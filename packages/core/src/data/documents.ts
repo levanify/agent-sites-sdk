@@ -8,6 +8,8 @@ export interface DocumentRow {
   id: string;
   rev: number;
   data: string;
+  /** `data` parsed, when it is at hand: parsing large documents again takes longer than anything else. */
+  value?: Record<string, unknown>;
   author_id: string;
   attribution: string;
   /** 0 or 1, see Document. */
@@ -16,11 +18,14 @@ export interface DocumentRow {
   updated_at: string;
 }
 
+export const parsedData = (row: DocumentRow): Record<string, unknown> =>
+  row.value ?? JSON.parse(row.data);
+
 /** `reader` is the attribution id of whoever is asking. */
 export const toDocument = (row: DocumentRow, reader: string): Document => ({
   id: row.id,
   rev: row.rev,
-  data: JSON.parse(row.data),
+  data: parsedData(row),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   by: JSON.parse(row.attribution) as Attribution,
@@ -69,7 +74,7 @@ export async function insertDocuments(
 ): Promise<Statement[]> {
   const fields = await Promise.all(
     rows.map(async (row) =>
-      (await indexedFields(JSON.parse(row.data))).map(({ field, key }) => [
+      (await indexedFields(parsedData(row))).map(({ field, key }) => [
         siteId,
         collection,
         field,

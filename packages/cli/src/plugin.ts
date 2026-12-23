@@ -2,13 +2,14 @@
  * The agent plugin: one description, written out once for every client's manifest format.
  * Used by scripts/build-plugin.ts for this repository and by `agent-sites plugin` for other servers.
  */
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GUIDE } from "../../core/src/mcp/guide.ts";
 import packageJson from "../package.json" with { type: "json" };
 import { serverOrigin } from "./config.ts";
-import { checkPaths, writeFiles } from "./folder.ts";
+import { CliError } from "./errors.ts";
+import { replaceFiles } from "./folder.ts";
 
 /** Skills and logo. Beside both src/ and dist/, so the path holds in either. */
 const SOURCE = fileURLToPath(new URL("../plugin/", import.meta.url));
@@ -136,9 +137,35 @@ These files are generated. Run \`agent-sites plugin <server> <folder>\` to make 
 another server or a newer version.
 `;
 
-/** Replaces `plugin/` as a whole, so a file that is no longer generated does not linger. */
+/** Over an earlier plugin of ours too, but not over anything that someone added to it. */
 export async function writePlugin(folder: string, files: Map<string, string | Uint8Array>) {
-  await checkPaths(folder, files.keys());
-  await rm(join(folder, "plugin"), { recursive: true, force: true });
-  await writeFiles(folder, files);
+  const present = await readdir(join(folder, "plugin"), {
+    recursive: true,
+    withFileTypes: true,
+  }).catch(() => []);
+  const added = present
+    .filter((entry) => !entry.isDirectory() && entry.name !== ".DS_Store")
+    .map((entry) => relative(folder, join(entry.parentPath, entry.name)).replaceAll("\\", "/"))
+    .filter((path) => !files.has(path));
+  for (const path of files.keys())
+    if (path.endsWith("/marketplace.json") && !(await listsOnlyUs(join(folder, path))))
+      added.push(path);
+  if (added.length)
+    throw new CliError(
+      "conflict",
+      `These files in ${folder} are not ones this command would write, or have been added to:\n${added.map((path) => `  ${path}`).join("\n")}\nNothing was written. Move or delete them, or name another folder.`,
+      { inTheWay: added },
+    );
+  await replaceFiles(folder, files, { ours: files.keys() });
+}
+
+async function listsOnlyUs(path: string): Promise<boolean> {
+  const text = await readFile(path, "utf8").catch(() => null);
+  if (text === null) return true;
+  try {
+    const { plugins } = JSON.parse(text);
+    return plugins.length === 1 && plugins[0].name === NAME;
+  } catch {
+    return false;
+  }
 }

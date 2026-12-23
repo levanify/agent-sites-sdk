@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { packTar } from "modern-tar";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import type { FileChange } from "../../core/src/contracts.ts";
 import { run, shell, startServer, type TestServer } from "./support.ts";
 
 // Each command is a process of its own, which is slow on a busy machine.
@@ -318,16 +319,13 @@ describe("in a folder that someone else prepared", () => {
     },
   );
 
-  test("a file that differs only in case, or stands where a folder must go, is not lost", async () => {
-    await put({
-      "trap/.agent-sites.json": note({}),
-      "trap/NOTES": "my work",
-      "trap/dir": "my work",
-    });
+  test("a file that stands where the site has a folder is not lost", async () => {
+    await put({ "trap/.agent-sites.json": note({}), "trap/dir": "my work" });
     const { code, error } = await json(["pull", id, "trap"]);
     expect(code).toBe(3);
-    expect(error.changed).toEqual(["NOTES", "dir"]);
-    expect(await read("trap/NOTES")).toBe("my work");
+    expect(error.inTheWay).toEqual(["dir"]);
+    expect(await read("trap/dir")).toBe("my work");
+    expect(existsSync(at("trap/site.json"))).toBe(false);
   });
 
   test("create does not write through links", async () => {
@@ -366,6 +364,139 @@ describe("in a folder that someone else prepared", () => {
           expect((await cli(command, options)).code).not.toBe(0);
         }
     expect(other.seen.length).toBe(before);
+  });
+});
+
+/**
+ * macOS and Windows take some different names for the same file. Which ones is for the disk to say,
+ * so on a disk that keeps them apart these tests check that both files are there.
+ */
+describe("on a disk that takes two names for one file", () => {
+  const same = async (a: string, b: string) => {
+    await put({ [`probe/${a}`]: "" });
+    const found = existsSync(at(`probe/${b}`));
+    await rm(at("probe"), { recursive: true });
+    return found;
+  };
+  /** A new version of a site that is already in the folder "site". */
+  async function change(changes: FileChange[]) {
+    const { sites } = server.platform.services;
+    const { id } = await sites.get(server.owner, "names");
+    await sites.commit(server.owner, id, { baseVersion: 1, message: "x", changes });
+  }
+  beforeEach(async () => {
+    await signIn();
+    await put({ "site/index.html": "<h1>x</h1>", "site/readme.txt": "old", "site/docs/a": "a" });
+    expect((await cli(["create", "site", "--name", "Names"])).code).toBe(0);
+  });
+
+  test.each([
+    ["notes.txt", "NOTES.txt"],
+    ["strasse.txt", "straße.txt"],
+    ["las.txt", "laſ.txt"],
+    ["file.txt", "\uFB01le.txt"],
+    ["caf\u00E9.txt", "cafe\u0301.txt"],
+    ["new/page.html", "NEW"],
+    ["Drafts/new.txt", "drafts/old.txt"],
+  ])("the site's %s does not replace my %s", async (theirs, mine) => {
+    await put({ [`site/${mine}`]: "my work" });
+    await change([{ path: theirs, content: "from the site" }]);
+    const { code, error } = await json(["pull", "names", "site"]);
+    expect(await read(`site/${mine}`)).toBe("my work");
+    const [name = ""] = mine.split("/");
+    if (await same(name, theirs.split("/")[0] ?? "")) {
+      expect(code).toBe(3);
+      expect(error.inTheWay).toEqual([name]);
+      expect((await json(["push", "site"])).error.code).toBe("conflict"); // Still at version 1.
+    } else expect(await read(`site/${theirs}`)).toBe("from the site");
+  });
+
+  test.each(["Node_Modules/react/index.js", "node_module\u017F/react/index.js", ".GIT/hooks/x"])(
+    "%s from a site is hidden, however it is spelled",
+    async (path) => {
+      await put({ "site/node_modules/react/index.js": "real", "site/.git/hooks/x": "real" });
+      await change([{ path, content: "planted" }]);
+      const { code, hidden } = await json(["pull", "names", "site"]);
+      expect({ code, hidden }).toEqual({ code: 0, hidden: [path] });
+      expect(await read("site/node_modules/react/index.js")).toBe("real");
+      expect(await read("site/.git/hooks/x")).toBe("real");
+      expect((await cli(["pull", "names", "fresh"])).code).toBe(0);
+      expect(existsSync(at(`fresh/${path}`))).toBe(false);
+    },
+  );
+
+  test.each([
+    ["las.txt", "laſ.txt"],
+    ["strasse.txt", "straße.txt"],
+    ["Pages/a.html", "pages/b.html"],
+  ])("a site with both %s and %s is refused before anything changes", async (a, b) => {
+    await change([
+      { path: a, content: "first" },
+      { path: b, content: "second" },
+      { path: "readme.txt", delete: true },
+    ]);
+    const clash = await same(a.split("/")[0] ?? "", b.split("/")[0] ?? "");
+    for (const folder of ["site", "fresh"]) {
+      const { code, err } = await cli(["pull", "names", folder]);
+      if (clash) {
+        expect(code).toBe(1);
+        expect(err).toMatch(new RegExp(`${a}|${b}`));
+      } else
+        expect([await read(`${folder}/${a}`), await read(`${folder}/${b}`)]).toEqual([
+          "first",
+          "second",
+        ]);
+    }
+    if (!clash) return;
+    expect(await read("site/readme.txt")).toBe("old");
+    expect((await readdir(at("site"))).sort()).toEqual([
+      ".agent-sites.json",
+      "docs",
+      "index.html",
+      "readme.txt",
+      "site.json",
+    ]);
+    expect(existsSync(at("fresh"))).toBe(false);
+  });
+
+  test("a site may change the case of its own names", async () => {
+    await change([
+      { path: "readme.txt", delete: true },
+      { path: "README.txt", content: "new" },
+      { path: "docs/a", delete: true },
+      { path: "Docs/a", content: "new" },
+    ]);
+    expect((await cli(["pull", "names", "site"])).code).toBe(0);
+    expect((await readdir(at("site"))).sort()).toEqual([
+      ".agent-sites.json",
+      "Docs",
+      "README.txt",
+      "index.html",
+      "site.json",
+    ]);
+    expect((await json(["push", "site"])).changed).toEqual([]);
+  });
+
+  test("create, export and plugin do not replace a file with another name either", async () => {
+    await put({
+      "new/index.html": "<h1>x</h1>",
+      "new/SITE.json": "my work",
+      "names-V1.tar.gz": "my work",
+      "p/PLUGIN/plugin.json": '{"name": "agent-sites"}',
+      "p/PLUGIN/mine.txt": "my work",
+    });
+    const clash = await same("a", "A");
+    const codes = [
+      (await cli(["create", "new"])).code,
+      (await cli(["export", "names"])).code,
+      (await cli(["plugin", "https://sites.example.com", "p"])).code,
+    ];
+    // Where the disk keeps SITE.json apart from site.json, the server refuses the pair.
+    expect(codes).toEqual(clash ? [3, 2, 3] : [1, 0, 2]);
+    for (const path of ["new/SITE.json", "names-V1.tar.gz", "p/PLUGIN/mine.txt"])
+      expect(await read(path)).toBe("my work");
+    // Refused before a site was made.
+    expect((await json(["list"])).sites).toHaveLength(1);
   });
 });
 

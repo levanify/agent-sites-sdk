@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 import { packTar } from "modern-tar";
 import { expect, test } from "vitest";
 import { unpack } from "../src/archive.ts";
-import { diskProblem, removeFiles, writeFiles } from "../src/folder.ts";
+import { diskProblem, replaceFiles } from "../src/folder.ts";
 
 test("paths that mean something else to Windows are refused there", () => {
   const everywhere = ["..", "a/../b", "/a", "a\\b", "C:/a", "c:a", "a//b", ""];
@@ -33,15 +33,15 @@ test("a file can take the place of a folder that a new version no longer has", a
   try {
     await mkdir(join(folder, "kept"));
     await writeFile(join(folder, "kept/mine.txt"), "mine");
-    await writeFiles(
-      folder,
-      new Map([
-        ["a/b/c.txt", "old"],
-        ["kept/theirs.txt", "old"],
-      ]),
-    );
-    await removeFiles(folder, ["a/b/c.txt", "kept/theirs.txt"]);
-    await writeFiles(folder, new Map([["a", "new"]]));
+    const old = new Map([
+      ["a/b/c.txt", "old"],
+      ["kept/theirs.txt", "old"],
+    ]);
+    await replaceFiles(folder, old, { ours: [] });
+    await replaceFiles(folder, new Map([["a", "new"]]), {
+      ours: old.keys(),
+      gone: [...old.keys()],
+    });
     expect((await readdir(folder)).sort()).toEqual(["a", "kept"]);
     expect(await readdir(join(folder, "kept"))).toEqual(["mine.txt"]);
   } finally {

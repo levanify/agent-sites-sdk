@@ -39,8 +39,9 @@ Google.
 
 ## Security
 
-Two reviewers who had not written the code attacked it before the first release. What they found is
-fixed, each with a test. It has had no outside audit.
+Two AI reviewers that had not written the code attacked it, and then attacked the fixes. What they
+found is fixed, except the limits listed below. The last round of fixes is tested but was not attacked
+again. No person outside the project has reviewed it.
 
 ## Known limits
 
@@ -52,4 +53,8 @@ fixed, each with a test. It has had no outside audit.
 - **An export is not a snapshot.** Documents written while it runs may or may not be in it.
 - **Outsiders with a public site's address** can tell when its data changes, even data they cannot read.
 - **Cloudflare has no backup of a whole server** yet. Export the sites you cannot lose.
+- **One site can lock a visitor out of its sibling sites** with large cookies, unless the sites domain is on
+  the Public Suffix List. See [Domains](self-hosting.md#domains).
+- **Files from a failed import stay in storage.** They cannot be opened, but take up space.
+- **A large job from a member can slow a small server** for up to a few seconds. Budgets keep it there.
 - **No malware scanning** of files that agents or people upload.

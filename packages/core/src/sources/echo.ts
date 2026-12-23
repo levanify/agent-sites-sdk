@@ -1,3 +1,5 @@
+import { find } from "../search.ts";
+
 /**
  * Whether `text`, a message or a response as JSON, contains one of the secrets, as it is or in an
  * encoding that servers commonly use when they repeat a request: any letter case, URL-encoded,
@@ -15,11 +17,13 @@ export function containsSecret(text: string, secrets: string[]): boolean {
     .replaceAll("_", "/");
   return secrets.some(
     (secret) =>
-      asWritten.includes(plain(secret)) ||
-      fromUrl.includes(spaced(plain(secret))) ||
-      base64Forms(secret).some((form) => base64.includes(form)),
+      contains(asWritten, plain(secret)) ||
+      contains(fromUrl, spaced(plain(secret))) ||
+      base64Forms(secret).some((form) => contains(base64, form)),
   );
 }
+
+const contains = (text: string, wanted: string) => find(text, wanted, 1).length > 0;
 
 const fromHex = (_: string, hex: string) => String.fromCharCode(Number.parseInt(hex, 16));
 

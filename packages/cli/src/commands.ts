@@ -1,5 +1,5 @@
 /** What each command does. They return what to show; cli.ts does the showing. */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { basename, extname, join, resolve } from "node:path";
 import { MANIFEST_PATH, parseManifest } from "@agent-sites/format";
 import {
@@ -19,18 +19,15 @@ import { CliError, UsageError } from "./errors.ts";
 import {
   changedSince,
   checkName,
-  checkPaths,
-  inTheWay,
+  checkRoom,
   isHidden,
   kindOf,
-  LINK,
+  linkFile,
   needLink,
   readFolder,
   readLink,
-  removeFiles,
+  replaceFiles,
   sha256,
-  writeFiles,
-  writeLink,
 } from "./folder.ts";
 import { pluginFiles, writePlugin } from "./plugin.ts";
 import { type Imported, type Published, Server, type SiteInfo } from "./server.ts";
@@ -117,6 +114,8 @@ async function pullInto(
   const data = new Map(
     [...archive.data].map(([collection, bytes]) => [`${DATA}/${collection}.jsonl`, bytes]),
   );
+  const note = linkFile({ server: server.origin, site: info.id, slug: info.slug, version }, files);
+  let ours: string[] = [];
   let gone: string[] = [];
 
   if (kind === "folder") {
@@ -126,11 +125,7 @@ async function pullInto(
         `${folder} already has other files in it. Pull into a new or empty folder.`,
       );
     const mine = await readFolder(folder);
-    // A file that is only here is in the way when the site has its own at that path.
-    const blocks = inTheWay(files.keys());
-    const edited = changedSince(link, mine.files).filter(
-      (path) => link.files.has(path) || blocks(path),
-    );
+    const edited = changedSince(link, mine.files).filter((path) => link.files.has(path));
     if (edited.length)
       throw new CliError(
         "conflict",
@@ -138,17 +133,12 @@ async function pullInto(
         { changed: edited },
       );
     gone = [...link.files.keys()].filter((path) => !files.has(path));
+    ours = [...link.files.keys(), ...data.keys(), note[0]];
   }
-  await checkPaths(folder, [...gone, ...files.keys(), ...data.keys(), LINK]);
-  await mkdir(folder, { recursive: true });
-  await removeFiles(folder, gone);
-  await writeFiles(folder, files);
-  await writeFiles(folder, data);
-  await writeLink(
-    folder,
-    { server: server.origin, site: info.id, slug: info.slug, version },
-    files,
-  );
+  await replaceFiles(folder, new Map<string, Uint8Array | string>([...files, ...data, note]), {
+    ours,
+    gone,
+  });
   return {
     text: lines(
       `Version ${version} of ${info.slug} is in ${folder} (${count(files.size, "file")}).`,
@@ -200,7 +190,8 @@ export async function push(
         ? explainConflict(folder, link, changed, error)
         : error;
     }
-    await writeLink(folder, { ...link, version }, files);
+    const note = linkFile({ ...link, version }, files);
+    await replaceFiles(folder, new Map([note]), { ours: [note[0]] });
   }
   const published = options.publish
     ? await server.tool<Published>("publish_site", { site: link.site, version })
@@ -280,13 +271,19 @@ export async function create(
   if (bundle.data.size)
     throw new UsageError(`${folder} holds an export with data. Use: agent-sites import ${folder}`);
   const files = withManifest(bundle.files, options.name ?? title ?? name);
+  const owned = { ours: [...bundle.files.keys()] };
+  await checkRoom(folder, [MANIFEST_PATH], owned);
   const { site, text, json } = await sendNew(server, plain(files), findings, options.name);
   // The manifest may be new; the folder and the site must start out the same.
-  await writeFiles(folder, new Map([[MANIFEST_PATH, files.get(MANIFEST_PATH) as Uint8Array]]));
-  await writeLink(
-    folder,
+  const manifest = files.get(MANIFEST_PATH) as Uint8Array;
+  const note = linkFile(
     { server: server.origin, site: site.id, slug: site.slug, version: site.draftVersion },
     files,
+  );
+  await replaceFiles(
+    folder,
+    new Map<string, Uint8Array | string>([[MANIFEST_PATH, manifest], note]),
+    owned,
   );
   return { text: `${text}\nEdit the files, then: agent-sites push ${folder}`, json };
 }
