@@ -1,5 +1,7 @@
-import { LIMITS, type Source } from "@agent-sites/format";
+import { LIMITS, type Manifest, type Source } from "@agent-sites/format";
 import { Cron } from "croner";
+import { sql } from "../db/sql.ts";
+import type { Statement } from "../ports.ts";
 
 type Schedule = Pick<Source, "schedule" | "timezone">;
 
@@ -31,4 +33,37 @@ export function scheduleProblem({ schedule, timezone }: Schedule): string | null
       return `schedule "${schedule}" has two runs ${minutes} minute(s) apart. Leave at least ${LIMITS.sourceMinIntervalMinutes} minutes between runs, for example "*/${LIMITS.sourceMinIntervalMinutes} * * * *".`;
   }
   return null;
+}
+
+/**
+ * Makes the site's rows match the sources of the version that goes live. For the same batch that
+ * makes it live: published apart, a crash or a second publish could leave one version's page with
+ * another's sources.
+ */
+export function publishSources(siteId: string, { sources }: Manifest, now: Date): Statement[] {
+  const at = now.toISOString();
+  const names = Object.keys(sources);
+  return [
+    {
+      sql: `DELETE FROM sources WHERE site_id = ?${names.length ? ` AND name NOT IN (${names.map(() => "?").join(", ")})` : ""}`,
+      params: [siteId, ...names],
+    },
+    ...Object.entries(sources).map(([name, source]) => {
+      const next = nextRun(source, now)?.toISOString() ?? null;
+      if (!next)
+        return sql`INSERT INTO sources (site_id, name, state, message)
+          VALUES (${siteId}, ${name}, 'never_run', '')
+          ON CONFLICT (site_id, name) DO UPDATE SET next_run_at = NULL`;
+      // Newly scheduled: now. Overdue: stays due. Otherwise the next time on the schedule, which
+      // is the time already there unless the schedule changed or failures had delayed it.
+      return sql`INSERT INTO sources (site_id, name, next_run_at, state, message)
+        VALUES (${siteId}, ${name}, ${at}, 'never_run', '')
+        ON CONFLICT (site_id, name) DO UPDATE SET next_run_at = CASE
+          WHEN sources.next_run_at IS NULL THEN excluded.next_run_at
+          WHEN sources.next_run_at <= ${at}
+            AND (sources.lease_until IS NULL OR sources.lease_until <= ${at})
+            THEN sources.next_run_at
+          ELSE ${next} END`;
+    }),
+  ];
 }

@@ -383,8 +383,6 @@ export interface SecretSummary {
 }
 
 export interface SourcesService {
-  /** Called after publish: schedule what the live manifest declares, drop what it no longer does. */
-  sync(siteId: string, manifest: Manifest): Promise<void>;
   /** Run one now, from the live manifest or, if never published, the draft. Editors and up. */
   refresh(actor: Actor, siteId: string, source: string): Promise<SourceStatus>;
   /** Editors and up. */

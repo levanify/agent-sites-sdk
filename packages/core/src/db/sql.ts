@@ -44,3 +44,10 @@ export async function guarded(
     throw error;
   }
 }
+
+/** For lists too long for the parameters of one statement, or for one batch. */
+export function chunks<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let at = 0; at < items.length; at += size) out.push(items.slice(at, at + size));
+  return out;
+}

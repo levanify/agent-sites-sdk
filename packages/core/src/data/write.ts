@@ -1,14 +1,13 @@
 import { LIMITS, schemaValidator, TooMuchWork, Work } from "@agent-sites/format";
 import { attribute, requireScope } from "../actors.ts";
 import type { DataContext, Document, Write } from "../contracts.ts";
-import { first, GuardFailed, guard, sql } from "../db/sql.ts";
+import { chunks, first, GuardFailed, guard, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
 import type { Ports, Sql, SqlResult, Statement } from "../ports.ts";
 import { canAccess, denied, isDeclared, isEditor, rulesOf, undeclared } from "./access.ts";
 import {
   bumpRevision,
-  chunks,
   type DocumentRow,
   eachIds,
   insertDocuments,

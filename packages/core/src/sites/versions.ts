@@ -16,6 +16,7 @@ import { SiteError } from "../errors.ts";
 import { hashBytes } from "../ids.ts";
 import type { Context } from "../platform.ts";
 import { find } from "../search.ts";
+import { publishSources } from "../sources/schedule.ts";
 import { consoleUrl, newestReadable, open } from "./access.ts";
 import { logged } from "./activity.ts";
 import { checkFiles, checkMessage, readManifest } from "./check.ts";
@@ -266,15 +267,16 @@ export function createVersions(
       requireScope(actor, "publish");
       const site = await open(context, actor, siteId, "editor");
       const { manifest } = await version(site.id, number);
-      const at = ports.now().toISOString();
+      const now = ports.now();
+      const at = now.toISOString();
       await control.batch([
         sql`UPDATE sites SET live_version = ${number}, updated_at = ${at} WHERE id = ${site.id}`,
         logged(site.id, at, attribute(actor, site.role), "version.published", {
           version: number,
           previous: site.liveVersion,
         }),
+        ...publishSources(site.id, manifest, now),
       ]);
-      await services.sources.sync(site.id, manifest);
 
       const approved = await services.sites.unchecked.approvedHosts(site.id);
       // Not listSecrets, which only people may call.

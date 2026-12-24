@@ -1,6 +1,6 @@
 import { LIMITS, type Source } from "@agent-sites/format";
 import type { DataContext, Write } from "../contracts.ts";
-import { all, sql } from "../db/sql.ts";
+import { all, chunks, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import type { Context } from "../platform.ts";
 
@@ -81,9 +81,3 @@ const canonicalJson = (value: unknown) =>
       ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)))
       : item,
   );
-
-function chunks<T>(items: T[], size: number): T[][] {
-  const result: T[][] = [];
-  for (let i = 0; i < items.length; i += size) result.push(items.slice(i, i + size));
-  return result;
-}

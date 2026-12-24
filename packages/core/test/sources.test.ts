@@ -16,7 +16,8 @@ import { all, sql } from "../src/db/sql.ts";
 import { SiteError } from "../src/errors.ts";
 import type { Context } from "../src/platform.ts";
 import type { Outbound } from "../src/ports.ts";
-import { createSources, scheduleProblem } from "../src/sources/index.ts";
+import { createSources } from "../src/sources/index.ts";
+import { publishSources, scheduleProblem } from "../src/sources/schedule.ts";
 import { fake, type TestPorts, testConfig, testPorts } from "./support.ts";
 
 const owner: Actor = {
@@ -57,6 +58,9 @@ function manifest(sources: Record<string, object>): Manifest {
   return Manifest.parse({ format: 1, name: "Trip", collections: { items: {} }, sources });
 }
 
+const publish = (siteId: string, published: Manifest) =>
+  ports.control.batch(publishSources(siteId, published, ports.now()));
+
 /** A published site with the given sources. */
 async function site(id: string, sources: Record<string, object>, trashed = false) {
   manifests[id] = manifest(sources);
@@ -65,7 +69,7 @@ async function site(id: string, sources: Record<string, object>, trashed = false
     sql`INSERT INTO sites (id, slug, name, owner_id, visibility, draft_version, live_version, created_at, updated_at, trashed_at)
       VALUES (${id}, ${id}, ${id}, 'u1', 'private', 1, 1, ${at}, ${at}, ${trashed ? at : null})`,
   ]);
-  await context.services.sources.sync(id, manifests[id]);
+  await publish(id, manifests[id]);
 }
 
 const documents = async (siteId = "s1") => {
@@ -281,13 +285,13 @@ test("publishing keeps the next run, follows a new schedule and drops removed so
   const { sources } = context.services;
   await sources.runDue();
   later(10 * MINUTE);
-  await sources.sync("s1", manifest({ feed: hourly }));
+  await publish("s1", manifest({ feed: hourly }));
   expect((await status()).nextRunAt).toBe("2027-01-15T09:00:00.000Z");
   expect(await all(ports.control, sql`SELECT name FROM sources`)).toEqual([{ name: "feed" }]);
 
-  await sources.sync("s1", manifest({ feed: { ...snapshot, schedule: "30 * * * *" } }));
+  await publish("s1", manifest({ feed: { ...snapshot, schedule: "30 * * * *" } }));
   expect((await status()).nextRunAt).toBe("2027-01-15T08:30:00.000Z");
-  await sources.sync("s1", manifest({ feed: snapshot }));
+  await publish("s1", manifest({ feed: snapshot }));
   expect((await status()).nextRunAt).toBeNull();
 });
 
@@ -367,7 +371,7 @@ test("a schedule published while a source runs is the one that counts", async ()
   await site("s1", { feed: { ...snapshot, schedule: "0 0 1 1 *" } });
   respond = async () => {
     const changed = manifest({ feed: { ...snapshot, schedule: "0 * * * *" } });
-    await context.services.sources.sync("s1", changed);
+    await publish("s1", changed);
     return json(1);
   };
   await context.services.sources.runDue();

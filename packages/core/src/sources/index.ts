@@ -17,8 +17,6 @@ import { nextRun } from "./schedule.ts";
 import { createSecrets } from "./secrets.ts";
 import { store } from "./store.ts";
 
-export { scheduleProblem } from "./schedule.ts";
-
 const LEASE_MS = 5 * 60_000;
 const MANUAL_INTERVAL_MS = 10_000;
 const DAY_MS = 24 * 60 * 60_000;
@@ -186,35 +184,6 @@ export function createSources(context: Context): SourcesService {
 
   return {
     ...secretMethods,
-
-    async sync(siteId, manifest) {
-      const now = ports.now();
-      const at = now.toISOString();
-      const names = Object.keys(manifest.sources);
-      await control.batch([
-        {
-          sql: `DELETE FROM sources WHERE site_id = ?${names.length ? ` AND name NOT IN (${names.map(() => "?").join(", ")})` : ""}`,
-          params: [siteId, ...names],
-        },
-        ...Object.entries(manifest.sources).map(([name, source]) => {
-          const next = nextRun(source, now)?.toISOString() ?? null;
-          if (!next)
-            return sql`INSERT INTO sources (site_id, name, state, message)
-              VALUES (${siteId}, ${name}, 'never_run', '')
-              ON CONFLICT (site_id, name) DO UPDATE SET next_run_at = NULL`;
-          // Newly scheduled: now. Overdue: stays due. Otherwise the next time on the schedule, which
-          // is the time already there unless the schedule changed or failures had delayed it.
-          return sql`INSERT INTO sources (site_id, name, next_run_at, state, message)
-            VALUES (${siteId}, ${name}, ${at}, 'never_run', '')
-            ON CONFLICT (site_id, name) DO UPDATE SET next_run_at = CASE
-              WHEN sources.next_run_at IS NULL THEN excluded.next_run_at
-              WHEN sources.next_run_at <= ${at}
-                AND (sources.lease_until IS NULL OR sources.lease_until <= ${at})
-                THEN sources.next_run_at
-              ELSE ${next} END`;
-        }),
-      ]);
-    },
 
     async refresh(actor, siteId, name) {
       requireScope(actor, "write");

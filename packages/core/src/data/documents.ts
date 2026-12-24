@@ -1,6 +1,6 @@
 /** Reading and writing the tables. No permissions here. */
 import type { Attribution, Document } from "../contracts.ts";
-import { sql } from "../db/sql.ts";
+import { chunks, sql } from "../db/sql.ts";
 import type { SqlValue, Statement } from "../ports.ts";
 import { indexedFields } from "./fields.ts";
 
@@ -32,12 +32,6 @@ export const toDocument = (row: DocumentRow, reader: string): Document => ({
   outside: row.outside === 1,
   mine: row.author_id === reader,
 });
-
-export function chunks<T>(items: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let at = 0; at < items.length; at += size) out.push(items.slice(at, at + size));
-  return out;
-}
 
 /** Joins SQL text and statements into one statement, parameters in order. */
 export const join = (...parts: (string | Statement)[]): Statement => ({

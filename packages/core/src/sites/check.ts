@@ -7,7 +7,7 @@ import {
   pathProblem,
 } from "@agent-sites/format";
 import { SiteError } from "../errors.ts";
-import { scheduleProblem } from "../sources/index.ts";
+import { scheduleProblem } from "../sources/schedule.ts";
 
 const MESSAGE_LENGTH = 1_000;
 
