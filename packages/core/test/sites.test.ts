@@ -1,5 +1,5 @@
 import { LIMITS, Manifest } from "@agent-sites/format";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { SiteWithRole } from "../src/contracts.ts";
 import { all, sql } from "../src/db/sql.ts";
 import { purgeTrash } from "../src/sites/index.ts";
@@ -291,7 +291,9 @@ describe("commit", () => {
 test("publish reports access, hosts and secrets still to settle; an old version rolls back", async () => {
   const { sites, ports, newSite } = await setup();
   const sources = async () =>
-    (await all<{ name: string }>(ports.control, sql`SELECT name FROM sources`)).map(({ name }) => name);
+    (await all<{ name: string }>(ports.control, sql`SELECT name FROM sources`)).map(
+      ({ name }) => name,
+    );
   const { id } = await newSite();
   const header = { Authorization: "Bearer {{secret:TOKEN}} {{secret:OTHER}}" };
   await sites.commit(ann, id, {
@@ -480,6 +482,65 @@ describe("trash", () => {
     later(29 * 24 * 60);
     expect(await sites.restore(ann, id)).toMatchObject({ id, draftVersion: 1, role: "owner" });
     expect((await sites.get(bob, id)).role).toBe("editor");
+  });
+
+  test("sites that cannot be purged do not hold up the others", async () => {
+    const { context, ports, sites, later, newSite } = await setup();
+    const stuck: string[] = [];
+    for (let i = 0; i < 12; i++) stuck.push((await newSite(`Stuck ${i}`)).id);
+    const fine = await newSite("Fine");
+    for (const id of [...stuck, fine.id]) {
+      await sites.trash(ann, id);
+      later(1);
+    }
+    later(30 * 24 * 60);
+    const remove = ports.blobs.delete;
+    ports.blobs.delete = async (keys) => {
+      if (stuck.some((id) => keys[0]?.startsWith(id))) throw new Error("storage is down");
+      return remove(keys);
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let purged = 0;
+    for (let tick = 0; tick < 40; tick++) purged += await purgeTrash(context);
+    log.mockRestore();
+    expect(purged).toBe(1);
+  });
+
+  test("a purge leaves nothing of the site in any table", async () => {
+    const { context, ports, sites, later, newSite } = await setup();
+    const { id } = await newSite();
+    const { control } = ports;
+    const kept: string[] = [];
+    // A row in every table that has a `site_id`, so that a table added later is covered as well.
+    for (const db of new Set([control, ports.siteData(id)]))
+      for (const { name } of await all<{ name: string }>(
+        db,
+        sql`SELECT name FROM sqlite_master WHERE type = 'table'`,
+      )) {
+        const [columns] = await db.batch([{ sql: `PRAGMA table_info(${name})` }]);
+        const names = columns?.rows.map((column) => String(column.name)) ?? [];
+        // Sign-ins to a site end by themselves.
+        if (!names.includes("site_id") || name.startsWith("auth_")) continue;
+        const where = `FROM ${name} WHERE site_id = '${id}'`;
+        const values = names.map((column) => (column === "site_id" ? `'${id}'` : "'1'"));
+        await db.batch([
+          {
+            sql: `INSERT INTO ${name} (${names.join(", ")})
+              SELECT ${values.join(", ")} WHERE NOT EXISTS (SELECT 1 ${where})`,
+          },
+        ]);
+        kept.push(where);
+      }
+    expect(kept.length).toBeGreaterThan(8);
+    await sites.trash(ann, id);
+    later(30 * 24 * 60);
+    expect(await purgeTrash(context)).toBe(1);
+    for (const where of kept)
+      for (const db of [control, ports.siteData(id)]) {
+        const table = where.split(" ")[1] as string;
+        const known = await all(db, sql`SELECT 1 FROM sqlite_master WHERE name = ${table}`);
+        if (known.length) expect(await all(db, { sql: `SELECT 1 ${where}` }), table).toEqual([]);
+      }
   });
 
   test("after 30 days the site, its files and its documents are deleted, and only those", async () => {
