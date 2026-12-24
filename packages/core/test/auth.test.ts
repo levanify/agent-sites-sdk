@@ -2,7 +2,6 @@ import { getAuthTables } from "better-auth/db";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createAuth } from "../src/auth/index.ts";
 import { authSecret, createServer } from "../src/auth/server.ts";
-import { AUTH_TABLES, migrateAuth } from "../src/auth/tables.ts";
 import type { AuthService, Services, UserActor } from "../src/contracts.ts";
 import { all } from "../src/db/sql.ts";
 import { createPlatform } from "../src/platform.ts";
@@ -33,7 +32,6 @@ async function setup(options: Partial<Config> = {}, outbound?: Outbound) {
   ports = await testPorts(outbound);
   deferred = [];
   ports.defer = (work) => void deferred.push(work);
-  await migrateAuth(ports.control);
   services = createPlatform(ports, config).services;
   auth = services.auth;
 }
@@ -1380,8 +1378,13 @@ test("every field better-auth stores has a column", async () => {
   const snake = (name: string) => name.replace(/[A-Z]+/g, (letters) => `_${letters.toLowerCase()}`);
   for (const [model, { fields }] of Object.entries(getAuthTables(server.options))) {
     const name = `auth_${snake(model)}`;
-    const create = AUTH_TABLES.flat().find((step) => step.startsWith(`CREATE TABLE ${name} `));
-    for (const field of Object.keys(fields))
-      expect(create, `${name}.${snake(field)}`).toMatch(new RegExp(`\\b${snake(field)} `));
+    // Of a database after every step, so that a field is added with a new step and not to an old one.
+    const columns = await all<{ name: string }>(ports.control, {
+      sql: `SELECT name FROM pragma_table_info('${name}')`,
+    });
+    expect(
+      columns.map((column) => column.name),
+      name,
+    ).toEqual(expect.arrayContaining(Object.keys(fields).map(snake)));
   }
 });

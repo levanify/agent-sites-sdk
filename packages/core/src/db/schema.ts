@@ -2,8 +2,10 @@
  * All tables. Plain SQL that SQLite and Postgres both accept, apart from `{bytes}`: a collation
  * that compares text by its bytes, which SQLite does already and Postgres must be told to.
  *
- * Migrations are append-only: never edit one that has shipped, add the next.
+ * Migrations are append-only: never edit a step that has shipped, add the next. Servers that are
+ * running have applied the step as it was, and would never see the change. A test holds their hashes.
  */
+import { AUTH_TABLES } from "../auth/tables.ts";
 import type { Sql, Statement } from "../ports.ts";
 import { first } from "./sql.ts";
 
@@ -43,6 +45,13 @@ const CONTROL: string[][] = [
       action TEXT NOT NULL, detail TEXT NOT NULL)`,
     `CREATE INDEX activity_by_site ON activity (site_id, at)`,
   ],
+  // Every tick looks for old trash, and the lists of a person's sites and of reports are read often.
+  [
+    `CREATE INDEX sites_by_owner ON sites (owner_id)`,
+    `CREATE INDEX sites_by_trashed ON sites (trashed_at)`,
+    `CREATE INDEX invites_by_site ON invites (site_id)`,
+    `CREATE INDEX activity_by_action ON activity (action, site_id, at)`,
+  ],
 ];
 
 const SITE_DATA: string[][] = [
@@ -70,6 +79,9 @@ const SITE_DATA: string[][] = [
   ],
 ];
 
+export const MIGRATIONS = { control: CONTROL, site_data: SITE_DATA, auth: AUTH_TABLES } as const;
+export type Schema = keyof typeof MIGRATIONS;
+
 /**
  * Bring a database up to date. Safe to call on every start and from several servers at once: each
  * migration and its version row commit together, and the loser of a race sees the row and moves on.
@@ -77,10 +89,10 @@ const SITE_DATA: string[][] = [
  */
 export async function migrate(
   db: Sql,
-  schema: "control" | "site_data" | "auth",
-  steps?: string[][],
+  schema: Schema,
+  /** Only tests give fewer, to have a database as an older server left it. */
+  migrations: string[][] = MIGRATIONS[schema],
 ): Promise<void> {
-  const migrations = steps ?? (schema === "control" ? CONTROL : SITE_DATA);
   await db.batch([
     {
       sql: `CREATE TABLE IF NOT EXISTS migrations (name TEXT NOT NULL, step INTEGER NOT NULL, PRIMARY KEY (name, step))`,

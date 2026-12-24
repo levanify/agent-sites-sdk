@@ -5,7 +5,7 @@ import type { Context } from "../src/platform.ts";
 import { createSites } from "../src/sites/index.ts";
 import { createTransfer } from "../src/sites/transfer.ts";
 import { createSources } from "../src/sources/index.ts";
-import { testConfig, testPorts } from "./support.ts";
+import { type TestPorts, testConfig, testPorts } from "./support.ts";
 
 export const person = (name: string): UserActor => ({
   kind: "user",
@@ -36,8 +36,8 @@ export const start = [
   { path: "index.html", content: "<h1>Hello</h1>" },
 ];
 
-export async function setup() {
-  const ports = await testPorts();
+export async function setup(given?: TestPorts) {
+  const ports = given ?? (await testPorts());
   const users: User[] = [ann, bob, eve].map((user) => ({
     id: user.userId,
     name: user.name,

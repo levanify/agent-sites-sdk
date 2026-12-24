@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
-import { migrateAuth } from "../../core/src/auth/tables.ts";
 import type { Scope, UserActor } from "../../core/src/contracts.ts";
 import { createPlatform, type Platform } from "../../core/src/platform.ts";
 import { testConfig, testPorts } from "../../core/test/support.ts";
@@ -41,7 +40,6 @@ export async function startServer(): Promise<TestServer> {
   const origin = `http://${host}`;
   const ports = await testPorts();
   ports.clock = new Date();
-  await migrateAuth(ports.control);
   platform = createPlatform(ports, { ...testConfig, appOrigin: origin, sitesHost: host });
 
   const signedIn = await platform.fetch(

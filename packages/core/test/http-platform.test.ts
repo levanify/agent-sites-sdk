@@ -1,6 +1,5 @@
 /** The same paths as http.test.ts, with every real service behind them. */
 import { beforeEach, expect, it } from "vitest";
-import { migrateAuth } from "../src/auth/tables.ts";
 import type { UserActor } from "../src/contracts.ts";
 import { createPlatform, type Platform } from "../src/platform.ts";
 import { Browser, httpsConfig } from "./http-support.ts";
@@ -31,7 +30,6 @@ beforeEach(async () => {
   ports = await testPorts();
   // The sign-in library reads the real clock.
   ports.clock = new Date();
-  await migrateAuth(ports.control);
   platform = createPlatform(ports, httpsConfig);
   owner = newBrowser();
   const form = { key: httpsConfig.ownerKey, name: "Olga", email: "olga@example.com", return: "/" };

@@ -1,6 +1,3 @@
-import { migrate } from "../db/schema.ts";
-import type { Sql } from "../ports.ts";
-
 /**
  * Accounts and tokens. The first group is better-auth's schema under our naming: `adapter.ts` turns
  * model `oauthClient`, field `clientId` into `auth_oauth_client.client_id`. A test checks that every
@@ -88,5 +85,3 @@ export const AUTH_TABLES: string[][] = [
     `CREATE TABLE auth_attempt (bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at TEXT NOT NULL)`,
   ],
 ];
-
-export const migrateAuth = (db: Sql) => migrate(db, "auth", AUTH_TABLES);
