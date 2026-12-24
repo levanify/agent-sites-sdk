@@ -98,6 +98,15 @@ test("bodies stream both ways: the reply starts before the request has ended", a
   expect(new TextDecoder().decode((await reader.read()).value)).toBe("last");
 });
 
+test("an upload may take as long as its link lasts, and a proxy hangs up before we do", async () => {
+  const server = createHttpServer(echoUrl, { scheme: "http:", trustProxy: false });
+  expect(server.requestTimeout).toBeGreaterThanOrEqual(15 * 60_000);
+  const { headers } = await fetch(`http://127.0.0.1:${await serve(echoUrl)}`);
+  const [, seconds] = /^timeout=(\d+)$/.exec(headers.get("keep-alive") ?? "") ?? [];
+  // 240 s is how long infra/aws and Azure Container Apps keep an idle connection.
+  expect(Number(seconds)).toBeGreaterThan(240);
+});
+
 test("a refusal reaches someone who is still uploading", async () => {
   const port = await serve(async (request) => {
     const reader = (request.body as ReadableStream).getReader();
