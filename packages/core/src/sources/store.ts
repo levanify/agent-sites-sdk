@@ -64,7 +64,7 @@ export async function store(
     siteId,
     manifest,
     actor: { kind: "system", reason: "source", source: name },
-    role: "editor",
+    membership: "editor",
   };
   for (const writes of chunks([...upserts, ...deletes], LIMITS.writesPerBatch)) {
     if (ports.now() >= input.leaseUntil)

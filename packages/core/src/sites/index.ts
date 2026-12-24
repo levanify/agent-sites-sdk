@@ -5,6 +5,7 @@ import { SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
 import type { Context } from "../platform.ts";
 import {
+  asMember,
   consoleUrl,
   findRow,
   fromRow,
@@ -58,11 +59,27 @@ export function createSites(context: Context): SitesService {
     return id;
   }
 
+  const { version, readFile, ...versions } = createVersions(context);
+  const { approvedHosts, ...members } = createMembers(context);
+  const { record, ...activity } = createActivity(context);
+
   return {
-    ...createVersions(context),
-    ...createMembers(context),
+    ...versions,
+    ...members,
+    ...activity,
     ...createTrash(context),
-    ...createActivity(context),
+
+    unchecked: {
+      async find(idOrSlug) {
+        const row = await findRow(control, idOrSlug);
+        return row && fromRow(row);
+      },
+      membership: (siteId, userId) => membership(control, siteId, userId),
+      version,
+      readFile,
+      approvedHosts,
+      record,
+    },
 
     async list(actor) {
       requireScope(actor, "read");
@@ -79,20 +96,13 @@ export function createSites(context: Context): SitesService {
       );
       return rows
         .filter((row) => mayTouch(actor, row.id))
-        .map((row) => withRole(config, row, row.role));
+        .map((row) => withRole(config, row, asMember(row.role)));
     },
 
     async get(actor, idOrSlug, minimum) {
       requireScope(actor, "read");
       return open(context, actor, idOrSlug, minimum);
     },
-
-    async find(idOrSlug) {
-      const row = await findRow(control, idOrSlug);
-      return row && fromRow(row);
-    },
-
-    membership: (siteId, userId) => membership(control, siteId, userId),
 
     async create(actor, input) {
       requireScope(actor, "write");

@@ -235,7 +235,7 @@ function applyWrite(
     document.after = null;
     return null;
   }
-  const by = attribute(ctx.actor, ctx.role);
+  const by = attribute(ctx.actor, ctx.membership);
   const at = now.toISOString();
   const isTrusted = by.origin === "member" || by.origin === "agent";
   const keepsOutside = write.op === "update" && current?.outside === 1;

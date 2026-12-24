@@ -82,9 +82,9 @@ function parse<T>(schema: z.ZodType<T>, text: string, what: string): T {
 }
 
 export async function handleData(visit: Visit, manifest: Manifest): Promise<Response> {
-  const { request, url, site, role, user } = visit;
+  const { request, url, site, membership, user } = visit;
   const service = visit.context.services.data;
-  const context = (actor: Actor): DataContext => ({ siteId: site.id, manifest, actor, role });
+  const context = (actor: Actor): DataContext => ({ siteId: site.id, manifest, actor, membership });
 
   if (url.pathname === "/_sites/data") {
     if (request.method !== "POST") return methodNotAllowed("POST");
@@ -166,7 +166,7 @@ const forPage = (visit: Visit, document: Document) => ({
   data: document.data,
   createdAt: document.createdAt,
   updatedAt: document.updatedAt,
-  by: { origin: document.by.origin, label: visit.role ? document.by.label : null },
+  by: { origin: document.by.origin, label: visit.membership ? document.by.label : null },
   mine: document.mine,
 });
 

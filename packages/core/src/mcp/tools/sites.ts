@@ -3,7 +3,7 @@ import { z } from "zod";
 import { atLeast } from "../../actors.ts";
 import type { FileChange, SiteWithRole } from "../../contracts.ts";
 import { SiteError } from "../../errors.ts";
-import { consoleUrl } from "../../sites/access.ts";
+import { consoleUrl, newestReadable } from "../../sites/access.ts";
 import { moveToTrash } from "../../sites/trash.ts";
 import { GUIDE, type GuideTopic } from "../guide.ts";
 import { minimalManifest, STARTERS } from "../starters.ts";
@@ -11,10 +11,7 @@ import {
   type Call,
   dataContext,
   describeSite,
-  newestVersion,
-  type OpenedSite,
   openSite,
-  openVersion,
   READ,
   type RegisterTool,
   siteInput,
@@ -63,17 +60,17 @@ function checkManifest(changes: FileChange[]) {
     throw new SiteError("invalid", result.problems.join("\n"), { problems: result.problems });
 }
 
-async function siteDetails(call: Call, site: OpenedSite) {
+async function siteDetails(call: Call, site: SiteWithRole) {
   const { context, agent } = call;
   const { sites, data, sources } = context.services;
-  const version = newestVersion(site) ? await openVersion(call, site) : null;
+  const version = newestReadable(site) ? await sites.readVersion(site) : null;
   const manifest = version?.manifest;
   // Only editors may ask for these.
   const editor = atLeast(site.role, "editor");
   const history = editor ? await sites.history(agent, site.id) : [];
   const status = editor ? await sources.status(agent, site.id) : [];
   const stats = version ? await data.stats(await dataContext(call, site, version)) : [];
-  const approved = await sites.approvedHosts(site.id);
+  const approved = await sites.unchecked.approvedHosts(site.id);
   const files = Object.entries(version ? version.files : {}).sort(([a], [b]) => (a < b ? -1 : 1));
   return {
     description: manifest?.description ?? "",
@@ -318,10 +315,11 @@ export const siteTools: RegisterTool[] = [
     }),
     async run({ site: ref, version }, call) {
       const site = await openSite(call, ref, "editor");
-      const result = await call.context.services.sites.publish(
+      const { sites } = call.context.services;
+      const result = await sites.publish(
         call.agent,
         site.id,
-        version ?? (await openVersion(call, site)).number,
+        version ?? (await sites.readVersion(site)).number,
       );
       const { visibility, url } = result.site;
       const text = [

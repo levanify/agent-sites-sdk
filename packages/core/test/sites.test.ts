@@ -42,8 +42,8 @@ describe("who can open a site", () => {
     expect((await sites.get(visitor, site.id)).role).toBe("viewer");
     await expect(sites.get(eve, site.id, "editor")).rejects.toMatchObject({ code: "not_found" });
     expect(await sites.list(eve)).toEqual([]);
-    expect(await sites.membership(site.id, eve.userId)).toBeNull();
-    expect(await sites.membership(site.id, ann.userId)).toBe("owner");
+    expect(await sites.unchecked.membership(site.id, eve.userId)).toBeNull();
+    expect(await sites.unchecked.membership(site.id, ann.userId)).toBe("owner");
     await sites.setVisibility(ann, site.id, "private");
     await expect(sites.get(eve, site.id)).rejects.toMatchObject({ code: "not_found" });
   });
@@ -134,8 +134,8 @@ describe("names and addresses", () => {
     });
     const renamed = await sites.rename(ann, site.id, { name: "New", slug: "newer" });
     expect(renamed).toMatchObject({ name: "New", slug: "newer" });
-    expect(await sites.find("mine")).toBeNull();
-    expect((await sites.find("newer"))?.id).toBe(site.id);
+    expect(await sites.unchecked.find("mine")).toBeNull();
+    expect((await sites.unchecked.find("newer"))?.id).toBe(site.id);
   });
 });
 
@@ -180,7 +180,7 @@ describe("commit", () => {
       message: "greet",
     });
     const entry = version.files["index.html"];
-    expect(entry && text(await sites.readFile(id, entry))).toBe("<h1>$& all</h1>");
+    expect(entry && text(await sites.unchecked.readFile(id, entry))).toBe("<h1>$& all</h1>");
     expect(stored).toEqual([`${id}/${entry?.hash}`]);
     expect((await sites.get(ann, id)).lastChange).toEqual({
       by: { origin: "agent", id: "user:u_ann", label: "ann via Codex" },
@@ -193,7 +193,10 @@ describe("commit", () => {
       message: "",
     });
     expect(Object.keys(smaller.files)).toEqual(["site.json"]);
-    expect(Object.keys((await sites.version(id, 1)).files)).toEqual(["site.json", "index.html"]);
+    expect(Object.keys((await sites.unchecked.version(id, 1)).files)).toEqual([
+      "site.json",
+      "index.html",
+    ]);
   });
 
   test("an edit that is not exact says how often the text was found and what to do", async () => {
@@ -275,7 +278,7 @@ describe("commit", () => {
   test("a path that is also a JavaScript word is only a file when it was committed", async () => {
     const { sites, newSite } = await setup();
     const { id } = await newSite();
-    expect((await sites.version(id, 1)).files.constructor).toBeUndefined();
+    expect((await sites.unchecked.version(id, 1)).files.constructor).toBeUndefined();
     const { files } = await sites.commit(ann, id, {
       baseVersion: 1,
       changes: [{ path: "__proto__", content: "x" }],
@@ -357,15 +360,15 @@ describe("members and invites", () => {
     for (const role of ["viewer", "editor", null] as const)
       await expect(sites.setMember(ann, id, bob.userId, role)).rejects.toMatchObject(refused);
     await sites.invite(ann, id, { email: bob.email, role: "editor" });
-    expect(await sites.membership(id, bob.userId)).toBeNull();
+    expect(await sites.unchecked.membership(id, bob.userId)).toBeNull();
 
     await share(id, bob, "viewer");
     await sites.setMember(ann, id, bob.userId, "editor");
-    expect(await sites.membership(id, bob.userId)).toBe("editor");
+    expect(await sites.unchecked.membership(id, bob.userId)).toBe("editor");
     // Removed while the owner still has the old list open.
     await sites.setMember(ann, id, bob.userId, null);
     await expect(sites.setMember(ann, id, bob.userId, "editor")).rejects.toMatchObject(refused);
-    expect(await sites.membership(id, bob.userId)).toBeNull();
+    expect(await sites.unchecked.membership(id, bob.userId)).toBeNull();
   });
 
   test("an invite works once, for seven days, for the invited address only", async () => {
@@ -431,7 +434,7 @@ describe("trash", () => {
     await expect(sites.trash(bob, id)).rejects.toMatchObject({ code: "not_found" });
     await sites.trash(ann, id);
     await expect(sites.get(ann, id)).rejects.toMatchObject({ code: "not_found" });
-    expect(await sites.find(slug)).toBeNull();
+    expect(await sites.unchecked.find(slug)).toBeNull();
     expect(await sites.list(ann)).toEqual([]);
     expect(ids(await sites.listTrash(ann))).toEqual([id]);
     expect(await sites.listTrash(bob)).toEqual([]);
@@ -453,11 +456,11 @@ describe("trash", () => {
       siteId,
       manifest: Manifest.parse({ format: 1, name: "x", collections: { notes: {} } }),
       actor: ann,
-      role: "owner" as const,
+      membership: "owner" as const,
     });
     for (const { id } of [gone, kept])
       await data.write(notes(id), [{ op: "create", collection: "notes", data: {} }]);
-    const entry = (await sites.version(gone.id, 1)).files["index.html"];
+    const entry = (await sites.unchecked.version(gone.id, 1)).files["index.html"];
     if (!entry) throw new Error("no index.html");
     await sites.trash(ann, gone.id);
     expect(await purgeTrash(context)).toBe(0);
@@ -472,8 +475,10 @@ describe("trash", () => {
     ports.blobs.delete = remove;
     expect(await purgeTrash(context)).toBe(1);
 
-    await expect(sites.readFile(gone.id, entry)).rejects.toMatchObject({ code: "upstream" });
-    expect(await sites.readFile(kept.id, entry)).toBeTruthy();
+    await expect(sites.unchecked.readFile(gone.id, entry)).rejects.toMatchObject({
+      code: "upstream",
+    });
+    expect(await sites.unchecked.readFile(kept.id, entry)).toBeTruthy();
     expect((await data.query(notes(gone.id), "notes", {})).total).toBe(0);
     expect((await data.query(notes(kept.id), "notes", {})).total).toBe(1);
     for (const table of ["members", "versions", "activity"])
@@ -519,9 +524,11 @@ test("reports reach the server's admins, and not the people who run the site", a
   const site = await newSite();
   await sites.setVisibility(ann, site.id, "public");
   const before = await sites.activity(ann, site.id);
-  await sites.record(site.id, { kind: "visitor", visitorId: "v" }, "reported", { reason: "spam" });
+  await sites.unchecked.record(site.id, { kind: "visitor", visitorId: "v" }, "reported", {
+    reason: "spam",
+  });
   later(1);
-  await sites.record(site.id, eve, "reported");
+  await sites.unchecked.record(site.id, eve, "reported");
   expect(await sites.activity(ann, site.id)).toEqual(before);
 
   const reports = await sites.reports(ann);
@@ -542,10 +549,10 @@ test("a flood of reports about one site leaves the others in the admin's list", 
   const quiet = await newSite("Quiet");
   const loud = await newSite("Loud");
   const visitor = { kind: "visitor", visitorId: "v" } as const;
-  await sites.record(quiet.id, visitor, "reported", { reason: "phishing" });
+  await sites.unchecked.record(quiet.id, visitor, "reported", { reason: "phishing" });
   for (let n = 1; n <= 210; n++) {
     later(1);
-    await sites.record(loud.id, visitor, "reported", { reason: `spam ${n}` });
+    await sites.unchecked.record(loud.id, visitor, "reported", { reason: `spam ${n}` });
   }
   const reports = await sites.reports(ann);
   expect(reports.map(({ detail }) => detail.reason)).toEqual([

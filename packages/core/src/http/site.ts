@@ -40,7 +40,7 @@ interface Arrival {
   draft: boolean;
   user: UserActor | null;
   /** Membership. Null for visitors and for signed-in people who were never added. */
-  role: Role | null;
+  membership: Role | null;
 }
 
 /** An arrival that may see the site. */
@@ -101,12 +101,13 @@ async function route(
         })
       : methodNotAllowed("GET", "HEAD");
 
-  const site = await services.sites.find(slug);
+  const site = await services.sites.unchecked.find(slug);
   const token = readCookie(request, cookieName(config, SESSION));
   const user = site && token ? await services.auth.siteUser(site.id, token) : null;
-  const role = site && user && (await services.sites.membership(site.id, user.userId));
+  const membership =
+    site && user && (await services.sites.unchecked.membership(site.id, user.userId));
   const origin = siteOrigin(config, slug, draft);
-  const arrival: Arrival = { context, request, url, origin, slug, site, draft, user, role };
+  const arrival: Arrival = { context, request, url, origin, slug, site, draft, user, membership };
 
   // These work without access: they are how someone gets it, or gives it up.
   switch (url.pathname) {
@@ -121,7 +122,7 @@ async function route(
   }
 
   const isMember = user !== null && !user.guest;
-  if (!site || !canOpen(site, draft, isMember, role)) return refuse(arrival);
+  if (!site || !canOpen(site, draft, isMember, membership)) return refuse(arrival);
   const visit: Visit = { ...arrival, site };
 
   if (url.pathname === "/_sites/report" && !draft && site.visibility !== "private")
@@ -136,15 +137,15 @@ async function route(
         ? "This site has no files yet."
         : "The people making this site have not published it. Come back later.",
       ...(!draft &&
-        atLeast(role, "editor") && {
+        atLeast(membership, "editor") && {
           link: { href: siteOrigin(config, slug, true), label: "Open the draft" },
         }),
     });
-  const version = await services.sites.version(site.id, number);
+  const version = await services.sites.unchecked.version(site.id, number);
 
   if (url.pathname === "/_sites/me")
     return reading
-      ? json({ signedIn: user !== null, name: user?.name ?? null, role })
+      ? json({ signedIn: user !== null, name: user?.name ?? null, role: membership })
       : methodNotAllowed("GET", "HEAD");
   if (/^\/_sites\/data(\/|$)/.test(url.pathname)) return handleData(visit, version.manifest);
   if (/^\/_sites(\/|$)/.test(url.pathname)) return notFoundPage();
@@ -165,9 +166,11 @@ async function serveFile(visit: Visit, version: Version): Promise<Response> {
         "cache-control": "no-store",
       },
     });
-  const approved = version.manifest.hosts.length ? await sites.approvedHosts(site.id) : [];
+  const approved = version.manifest.hosts.length
+    ? await sites.unchecked.approvedHosts(site.id)
+    : [];
   const open = !draft && site.visibility === "public";
-  return fileResponse(request, file, () => sites.readFile(site.id, file.entry), {
+  return fileResponse(request, file, () => sites.unchecked.readFile(site.id, file.entry), {
     "content-security-policy": contentSecurityPolicy(
       version.manifest.hosts.filter((host) => approved.includes(host)),
     ),
@@ -286,7 +289,7 @@ async function report(visit: Visit): Promise<Response> {
   requireSameOrigin(request, origin);
   const reason = new URLSearchParams(await request.text()).get("reason")?.trim().slice(0, 500);
   if (reason && (await mayReport(visit)))
-    await context.services.sites.record(
+    await context.services.sites.unchecked.record(
       site.id,
       user ?? { kind: "visitor", visitorId: newId("reporter") },
       "reported",

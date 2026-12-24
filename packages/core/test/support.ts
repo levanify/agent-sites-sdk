@@ -5,6 +5,15 @@ import { migrate } from "../src/db/schema.ts";
 import { GuardFailed } from "../src/db/sql.ts";
 import type { Blobs, Config, Outbound, Ports, Sql, SqlResult } from "../src/ports.ts";
 
+/** Part of a service, checked against the real type, that says so when a test needs another part. */
+export const fake = <T extends object>(parts: Partial<T>): T =>
+  new Proxy(parts as T, {
+    get(target, name) {
+      if (name in target || typeof name === "symbol") return target[name as keyof T];
+      throw new Error(`This test's stand-in has no "${name}".`);
+    },
+  });
+
 export function memorySql(): Sql {
   const db = new DatabaseSync(":memory:");
   return {

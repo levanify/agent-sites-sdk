@@ -5,7 +5,15 @@ import { all, guard, guarded, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import type { Context } from "../platform.ts";
 import type { Ports } from "../ports.ts";
-import { mayTouch, open, personOf, type SiteRow, selectSites, withRole } from "./access.ts";
+import {
+  asMember,
+  mayTouch,
+  open,
+  personOf,
+  type SiteRow,
+  selectSites,
+  withRole,
+} from "./access.ts";
 import { logged } from "./activity.ts";
 import { blobKey } from "./versions.ts";
 
@@ -68,7 +76,7 @@ export function createTrash(
       );
       return rows
         .filter((row) => mayTouch(actor, row.id))
-        .map((row) => withRole(config, row, "owner"));
+        .map((row) => withRole(config, row, asMember("owner")));
     },
   };
 }

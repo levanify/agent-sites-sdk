@@ -2,11 +2,17 @@
 import { Manifest } from "@agent-sites/format";
 import { attribute } from "../src/actors.ts";
 import type {
+  AuthService,
   DataContext,
+  DataService,
   Document,
   Role,
   Services,
   Site,
+  SitesService,
+  SourcesService,
+  TransferService,
+  UncheckedSites,
   UserActor,
   Version,
   Write,
@@ -15,7 +21,7 @@ import { limitStrangers } from "../src/data/limits.ts";
 import { SiteError } from "../src/errors.ts";
 import { createApp } from "../src/http/index.ts";
 import type { Config } from "../src/ports.ts";
-import { testConfig, testPorts } from "./support.ts";
+import { fake, testConfig, testPorts } from "./support.ts";
 
 export const person = (userId: string): UserActor => ({
   kind: "user",
@@ -47,9 +53,13 @@ export async function testApp(config: Config = httpsConfig) {
   let tokens = 0;
   let made = 0;
 
-  const actorId = (ctx: DataContext) => attribute(ctx.actor, ctx.role).id;
-  const services = {
-    auth: {
+  const found = <T>(value: T | undefined): T => {
+    if (value === undefined) throw new Error("The test did not add it.");
+    return value;
+  };
+  const actorId = (ctx: DataContext) => attribute(ctx.actor, ctx.membership).id;
+  const services: Services = {
+    auth: fake<AuthService>({
       handle: async () => null,
       currentUser: async (request: Request) => {
         const id = /console=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
@@ -76,18 +86,20 @@ export async function testApp(config: Config = httpsConfig) {
         return boundTo === siteId && userId ? person(userId) : null;
       },
       endSiteSession: async (_: string, token: string) => void sessions.delete(token),
-    },
-    sites: {
-      find: async (key: string) =>
-        [...sites.values()].find((site) => site.id === key || site.slug === key) ?? null,
-      membership: async (siteId: string, userId: string) =>
-        members.get(`${siteId} ${userId}`) ?? null,
-      version: async (siteId: string, number: number) => versions.get(`${siteId} ${number}`),
-      readFile: async (_: string, entry: { hash: string }) => contents.get(entry.hash),
-      approvedHosts: async () => [...approved],
-      record: async (...entry: unknown[]) => void recorded.push(entry),
-    },
-    data: {
+    }),
+    sites: fake<SitesService>({
+      unchecked: fake<UncheckedSites>({
+        find: async (key: string) =>
+          [...sites.values()].find((site) => site.id === key || site.slug === key) ?? null,
+        membership: async (siteId: string, userId: string) =>
+          members.get(`${siteId} ${userId}`) ?? null,
+        version: async (siteId, number) => found(versions.get(`${siteId} ${number}`)),
+        readFile: async (_, entry) => found(contents.get(entry.hash)),
+        approvedHosts: async () => [...approved],
+        record: async (...entry: unknown[]) => void recorded.push(entry),
+      }),
+    }),
+    data: fake<DataService>({
       get: async (ctx: DataContext, collection: string, id: string) => {
         const found = documents.get(`${collection}/${id}`);
         if (!found) throw new SiteError("not_found", "There is no such document.");
@@ -126,8 +138,8 @@ export async function testApp(config: Config = httpsConfig) {
             data: { ...(write.op === "update" && before?.data), ...write.data },
             createdAt: before?.createdAt ?? at,
             updatedAt: at,
-            by: attribute(ctx.actor, ctx.role),
-            outside: ctx.role === null,
+            by: attribute(ctx.actor, ctx.membership),
+            outside: ctx.membership === null,
             authorId: before?.authorId ?? actorId(ctx),
             mine: true,
           };
@@ -136,19 +148,25 @@ export async function testApp(config: Config = httpsConfig) {
         });
       },
       revision: async () => revision,
-    },
-    transfer: {
+    }),
+    sources: fake<SourcesService>({}),
+    transfer: fake<TransferService>({
       receiveUpload: async (token: string, readBody: () => Promise<Uint8Array>) => {
         if (token !== "up_1") throw new SiteError("not_found", "This link has expired.");
-        return { number: 3, files: { [`${(await readBody()).length} bytes`]: {} } };
+        const size = (await readBody()).length;
+        const by = { origin: "member", id: "user:ann", label: "Ann" } as const;
+        const manifest = Manifest.parse({ format: 1, name: "Trip" });
+        const files = { "index.html": { hash: "h", size } };
+        return { number: 3, message: "", by, createdAt: "", files, manifest };
       },
-      importSite: async (_: unknown, body: Uint8Array, input: object) => ({
-        id: "site_new",
-        size: body.length,
-        ...input,
+      importSite: async (_, body, input) => ({
+        ...{ id: "site_new", slug: "new", name: input.name ?? `${body.length} bytes` },
+        ...{ ownerId: "ann", role: "owner", membership: "owner", visibility: "private" },
+        ...{ draftVersion: 1, liveVersion: null, createdAt: "", updatedAt: "", lastChange: null },
+        ...{ url: "", draftUrl: "" },
       }),
-    },
-  } as unknown as Services;
+    }),
+  };
 
   const app = createApp({ ports, config, services });
   const { protocol } = new URL(config.appOrigin);

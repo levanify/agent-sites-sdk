@@ -1,14 +1,23 @@
 import { LIMITS, Manifest } from "@agent-sites/format";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { atLeast } from "../src/actors.ts";
-import type { Actor, Role, Services, SiteWithRole, Write } from "../src/contracts.ts";
+import type {
+  Actor,
+  Role,
+  Services,
+  SitesService,
+  SiteWithRole,
+  UncheckedSites,
+  Version,
+  Write,
+} from "../src/contracts.ts";
 import { createData } from "../src/data/index.ts";
 import { all, sql } from "../src/db/sql.ts";
 import { SiteError } from "../src/errors.ts";
 import type { Context } from "../src/platform.ts";
 import type { Outbound } from "../src/ports.ts";
 import { createSources, scheduleProblem } from "../src/sources/index.ts";
-import { type TestPorts, testConfig, testPorts } from "./support.ts";
+import { fake, type TestPorts, testConfig, testPorts } from "./support.ts";
 
 const owner: Actor = {
   kind: "user",
@@ -91,18 +100,20 @@ beforeEach(async () => {
   };
   const { services } = context;
   services.sources = createSources(context);
-  services.sites = {
-    async get(actor: Actor, siteId: string, minimum: Role = "viewer") {
+  services.sites = fake<SitesService>({
+    async get(actor, siteId, minimum = "viewer") {
       const role = actor.kind === "system" ? "owner" : "userId" in actor && ROLES[actor.userId];
       if (!manifests[siteId] || !role || !atLeast(role, minimum))
         throw new SiteError("not_found", "no such site");
       return { id: siteId, role, liveVersion: 1, draftVersion: 1 } as SiteWithRole;
     },
-    version: async (siteId: string) => ({ manifest: manifests[siteId] }),
-    record: async (_site: string, _actor: Actor, action: string, detail: unknown) => {
-      activity.push({ action, detail });
-    },
-  } as unknown as Services["sites"];
+    unchecked: fake<UncheckedSites>({
+      version: async (siteId) => ({ manifest: manifests[siteId] }) as Version,
+      record: async (_site, _actor, action, detail) => {
+        activity.push({ action, detail });
+      },
+    }),
+  });
   services.data = createData(context);
   const { write } = services.data;
   services.data.write = (ctx, batch) => {
@@ -175,7 +186,7 @@ test("prune deletes only what this source created", async () => {
   await site("s1", { feed: rows, other: { ...rows, prune: false } });
   const write = (id: string, actor: Actor) =>
     context.services.data.write(
-      { siteId: "s1", manifest: manifests.s1 as Manifest, actor, role: "owner" },
+      { siteId: "s1", manifest: manifests.s1 as Manifest, actor, membership: "owner" },
       [{ op: "upsert", collection: "items", id, data: { id } }],
     );
   await write("by-person", owner);
@@ -195,7 +206,7 @@ test("a row someone else stored first becomes the source's own, even when it is 
   await site("s1", { feed: rows });
   const claimed = { op: "upsert", collection: "items", id: "a", data: { id: "a" } } as const;
   await context.services.data.write(
-    { siteId: "s1", manifest: manifests.s1 as Manifest, actor: owner, role: "owner" },
+    { siteId: "s1", manifest: manifests.s1 as Manifest, actor: owner, membership: "owner" },
     [claimed],
   );
   respond = async () => json({ data: { list: [{ id: "a" }] } });
@@ -309,8 +320,8 @@ test("one failing source stops no other, and trashed sites are left alone", asyn
   await site("s0", { broken: every });
   await site("s1", { bad: { ...every, url: "https://down.example.com/" }, feed: every });
   await site("s2", { feed: every }, true);
-  const version = context.services.sites.version;
-  context.services.sites.version = async (id, number) => {
+  const version = context.services.sites.unchecked.version;
+  context.services.sites.unchecked.version = async (id, number) => {
     if (id === "s0") throw new Error("disk");
     return version(id, number);
   };

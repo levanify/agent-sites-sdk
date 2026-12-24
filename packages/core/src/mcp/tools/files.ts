@@ -5,7 +5,6 @@ import { find } from "../../search.ts";
 import {
   type Call,
   openSite,
-  openVersion,
   READ,
   type RegisterTool,
   siteInput,
@@ -114,7 +113,7 @@ async function* excerpts(
   for (const [path, entry] of files) {
     const text = BINARY.test(path)
       ? null
-      : decode(await context.services.sites.readFile(site.id, entry));
+      : decode(await context.services.sites.unchecked.readFile(site.id, entry));
     if (text === null) {
       if (search === undefined) yield { path, size: entry.size };
       continue;
@@ -201,7 +200,7 @@ export const fileTools: RegisterTool[] = [
     }),
     async run({ site: ref, version: number, paths, search, offset, limit }, call) {
       const site = await openSite(call, ref);
-      const version = await openVersion(call, site, number);
+      const version = await call.context.services.sites.readVersion(site, number);
       const files = [];
       const binary = [];
       let next: number | null = null;

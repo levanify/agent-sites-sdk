@@ -314,8 +314,10 @@ describe("downloads", () => {
       "files/index.html",
     ]);
     expect((await get(ann, { includeData: false })).get("files/draft.txt")).toBe("secret plan");
-    for (const input of [{ version: 2, includeData: false }, { includeData: true }])
-      await expect(get(bob, input)).rejects.toMatchObject({ code: "not_found" });
+    await expect(get(bob, { version: 2, includeData: false })).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(get(bob, { includeData: true })).rejects.toMatchObject({ code: "not_found" });
   });
 });
 
@@ -337,9 +339,9 @@ describe("export and import", () => {
         { path: `${"dir/".repeat(40)}${"long".repeat(30)}.txt`, content: "deep" },
       ].slice(1),
     });
-    const { manifest: declared } = await sites.version(site.id, 1);
+    const { manifest: declared } = await sites.unchecked.version(site.id, 1);
     await context.services.data.importAll(
-      { siteId: site.id, manifest: declared, actor: ann, role: "owner" },
+      { siteId: site.id, manifest: declared, actor: ann, membership: "owner" },
       "stops",
       [
         document("a", { title: "Line\nbreak \u2028 日本", n: 1.5, nested: { ok: [null, true] } }),
@@ -375,7 +377,7 @@ describe("export and import", () => {
     expect(again.get("data/stops.jsonl")?.split("\n")).toHaveLength(124);
     expect(again.get("data/stops.jsonl")).toMatch(/"id":"b".*"outside":false/);
     expect(again.get("data/stops.jsonl")).toContain('"origin":"import"');
-    const files = async (id: string) => ({ ...(await sites.version(id, 1)).files });
+    const files = async (id: string) => ({ ...(await sites.unchecked.version(id, 1)).files });
     expect(await files(copy.id)).toEqual(await files(site.id));
   });
 
@@ -390,7 +392,7 @@ describe("export and import", () => {
         changes: [{ path: "site.json", content: manifest(extra) }],
       });
     const { manifest: declared } = await commit(0, { collections });
-    const owner = { actor: ann, role: "owner" as const };
+    const owner = { actor: ann, membership: "owner" as const };
     await data.write({ siteId: site.id, manifest: declared, ...owner }, [
       { op: "create", collection: "stops", id: "a", data: { title: "Old" } },
     ]);
@@ -399,7 +401,7 @@ describe("export and import", () => {
     const archive = await (await transfer.sendDownload(tokenOf(link))).arrayBuffer();
 
     const copy = await transfer.importSite(ann, new Uint8Array(archive), {});
-    const { manifest: now } = await sites.version(copy.id, 1);
+    const { manifest: now } = await sites.unchecked.version(copy.id, 1);
     expect(now.collections).toEqual({});
     const ctx = { siteId: copy.id, manifest: now, ...owner };
     expect(await data.stats(ctx)).toEqual([
@@ -417,7 +419,7 @@ describe("export and import", () => {
       message: "",
       changes: [{ path: "site.json", content: manifest({ collections }) }],
     });
-    const owner = { manifest: declared, actor: ann, role: "owner" as const };
+    const owner = { manifest: declared, actor: ann, membership: "owner" as const };
     const large = Array.from({ length: 45 }, (_, i) =>
       document(`d${i + 10}`, { text: `${i + 10}`.repeat(100_000) }),
     );

@@ -130,19 +130,11 @@ export function siteKey(config: Config, input: string): string {
   );
 }
 
-export interface OpenedSite extends SiteWithRole {
-  /** Null for a stranger: `role` calls everyone a viewer who can open a public or shared site. */
-  membership: Role | null;
-}
-
-export async function openSite(call: Call, key: string, minimum?: Role): Promise<OpenedSite> {
+export async function openSite(call: Call, key: string, minimum?: Role): Promise<SiteWithRole> {
   const { context, agent } = call;
-  const { sites } = context.services;
-  const site = await sites.get(agent, siteKey(context.config, key), minimum);
-  const membership = await sites.membership(site.id, agent.userId);
-  call.warning = membership ? null : STRANGER;
-  // Strangers do not learn who works on the site.
-  return { ...site, membership, lastChange: membership && site.lastChange };
+  const site = await context.services.sites.get(agent, siteKey(context.config, key), minimum);
+  call.warning = site.membership ? null : STRANGER;
+  return site;
 }
 
 /** Nobody this person works with vouches for what the site says. */
@@ -155,43 +147,17 @@ export function untrusted(warning: string, text: string): string {
   return `${warning}\n<${boundary}>\n${text}\n</${boundary}>`;
 }
 
-/** The newest version this person may see: a draft is for editors, as it is in the browser. */
-export const newestVersion = (site: SiteWithRole): number | null =>
-  atLeast(site.role, "editor") ? site.draftVersion || null : site.liveVersion;
-
-export async function openVersion(
-  { context }: Call,
-  site: SiteWithRole,
-  number?: number,
-): Promise<Version> {
-  const newest = newestVersion(site);
-  if (!newest)
-    throw new SiteError(
-      "not_found",
-      atLeast(site.role, "editor")
-        ? "This site has no files yet. Add site.json and index.html with edit_files and base_version 0."
-        : "This site has not been published yet, and only its editors can see a draft.",
-    );
-  if (number !== undefined && number !== newest && !atLeast(site.role, "editor"))
-    throw new SiteError("forbidden", `Only editors can read versions other than ${newest}.`);
-  const version = await context.services.sites.version(site.id, number ?? newest);
-  if (atLeast(site.role, "editor")) return version;
-  // Not served to visitors either: it names the site's sources and their addresses.
-  const { [MANIFEST_PATH]: _, ...files } = version.files;
-  return { ...version, files };
-}
-
 /**
  * Rules come from the newest version the person may see, so an editor's agent can fill a collection
  * before publishing.
  */
 export async function dataContext(
-  call: Call,
-  site: OpenedSite,
+  { context, agent }: Call,
+  site: SiteWithRole,
   version?: Version,
 ): Promise<DataContext> {
-  const { manifest } = version ?? (await openVersion(call, site));
-  return { siteId: site.id, manifest, actor: call.agent, role: site.membership };
+  const { manifest } = version ?? (await context.services.sites.readVersion(site));
+  return { siteId: site.id, manifest, actor: agent, membership: site.membership };
 }
 
 export const siteOutput = {

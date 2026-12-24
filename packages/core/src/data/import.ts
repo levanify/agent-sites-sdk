@@ -27,7 +27,7 @@ export async function importDocuments(
   documents: Iterable<ArchivedDocument> | AsyncIterable<ArchivedDocument>,
 ): Promise<void> {
   requireScope(ctx.actor, "write");
-  if (ctx.role !== "owner" && ctx.actor.kind !== "system")
+  if (ctx.membership !== "owner" && ctx.actor.kind !== "system")
     throw new SiteError("forbidden", "Only the site's owner can import data. Ask them to do it.");
   if (!ID.test(collection))
     throw new SiteError("invalid", `"${collection}" cannot be the name of a collection.`);

@@ -129,7 +129,7 @@ export function createData({ ports }: Context): DataService {
   };
 }
 
-const idOf = (ctx: DataContext) => attribute(ctx.actor, ctx.role).id;
+const idOf = (ctx: DataContext) => attribute(ctx.actor, ctx.membership).id;
 
 /** Throws unless the reader may see at least their own documents in the collection. */
 function checkReadable(ctx: DataContext, collection: string): void {

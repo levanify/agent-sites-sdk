@@ -3,11 +3,11 @@ import { atLeast, attribute } from "../actors.ts";
 import type { CanAccess, DataContext } from "../contracts.ts";
 import { SiteError } from "../errors.ts";
 
-type Who = Pick<DataContext, "actor" | "role">;
+type Who = Pick<DataContext, "actor" | "membership">;
 
 /** Also true for the host itself, which runs what an editor declared. */
-export const isEditor = ({ actor, role }: Who) =>
-  actor.kind === "system" || atLeast(role, "editor");
+export const isEditor = ({ actor, membership }: Who) =>
+  actor.kind === "system" || atLeast(membership, "editor");
 
 /** `authorId` is null when there is no document yet, which is why `author` then means `anyone`. */
 export const canAccess: CanAccess = (level, who, authorId) => {
@@ -18,9 +18,9 @@ export const canAccess: CanAccess = (level, who, authorId) => {
     case "signed-in":
       return who.actor.kind === "user" || who.actor.kind === "agent";
     case "viewer":
-      return who.role !== null;
+      return who.membership !== null;
     case "author":
-      return authorId === null || authorId === attribute(who.actor, who.role).id;
+      return authorId === null || authorId === attribute(who.actor, who.membership).id;
     case "editor":
       return false;
   }

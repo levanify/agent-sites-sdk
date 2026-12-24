@@ -62,11 +62,11 @@ export async function dataFixture(
   ports.siteData = () => sql;
   const data = createData({ ports, config: testConfig, services: {} } as unknown as Context);
   const siteId = "site_1";
-  const as = (actor: Actor, role: Role | null = null): DataContext => ({
+  const as = (actor: Actor, membership: Role | null = null): DataContext => ({
     siteId,
     manifest: manifest(collections),
     actor,
-    role,
+    membership,
   });
   const owner = as(user("olive"), "owner");
   const editor = as(user("ed"), "editor");

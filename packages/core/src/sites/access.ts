@@ -48,15 +48,20 @@ export const fromRow = (row: SiteRow): Site => ({
   updatedAt: row.updated_at,
 });
 
-export function withRole(config: Config, row: SiteRow, role: Role): SiteWithRole {
+export function withRole(
+  config: Config,
+  row: SiteRow,
+  { role, membership }: Pick<SiteWithRole, "role" | "membership">,
+): SiteWithRole {
   const { protocol } = new URL(config.appOrigin);
   return {
     ...fromRow(row),
     role,
+    membership,
     url: `${protocol}//${row.slug}.${config.sitesHost}`,
     draftUrl: `${protocol}//${row.slug}--draft.${config.sitesHost}`,
     lastChange:
-      row.changed_by && row.changed_at
+      membership && row.changed_by && row.changed_at
         ? { by: JSON.parse(row.changed_by), at: row.changed_at }
         : null,
   };
@@ -83,15 +88,22 @@ export async function membership(
   return row?.role ?? null;
 }
 
-async function roleOn(control: Sql, site: SiteRow, actor: Actor): Promise<Role | null> {
-  if (actor.kind === "system") return "owner";
+/** For someone who was added to the site. */
+export const asMember = (role: Role) => ({ role, membership: role });
+
+async function accessOf(
+  control: Sql,
+  site: SiteRow,
+  actor: Actor,
+): Promise<Pick<SiteWithRole, "role" | "membership"> | null> {
+  if (actor.kind === "system") return { role: "owner", membership: null };
   if (!mayTouch(actor, site.id)) return null;
   const userId = personOf(actor);
   const member = userId && (await membership(control, site.id, userId));
-  if (member) return member;
+  if (member) return asMember(member);
   const belongs = "guest" in actor && !actor.guest;
   const open = site.visibility === "public" || (site.visibility === "organization" && belongs);
-  return open ? "viewer" : null;
+  return open ? { role: "viewer", membership: null } : null;
 }
 
 /** The site, if the actor has at least `minimum` on it. Does not check an agent's scopes. */
@@ -102,11 +114,15 @@ export async function open(
   minimum: Role = "viewer",
 ): Promise<SiteWithRole> {
   const row = await findRow(ports.control, idOrSlug);
-  const role = row && (await roleOn(ports.control, row, actor));
-  if (!row || !role || !atLeast(role, minimum))
+  const access = row && (await accessOf(ports.control, row, actor));
+  if (!row || !access || !atLeast(access.role, minimum))
     throw new SiteError(
       "not_found",
       `There is no site "${idOrSlug}" that you can open${minimum === "viewer" ? "" : ` as ${minimum}`}. Check the id in your list of sites, or ask the site's owner for access.`,
     );
-  return withRole(config, row, role);
+  return withRole(config, row, access);
 }
+
+/** Number of the newest version they may read. Null when there is none yet. */
+export const newestReadable = (site: SiteWithRole): number | null =>
+  atLeast(site.role, "editor") ? site.draftVersion || null : site.liveVersion;

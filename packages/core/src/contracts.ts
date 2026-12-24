@@ -1,7 +1,7 @@
 /**
  * The services of the core and the types they share. Each service has one implementation, in the
  * folder named beside it. Services take an `Actor` and check permission themselves, so no caller
- * (console, MCP, site page, CLI) can forget to.
+ * (console, MCP, site page, CLI) can forget to. The few methods that do not are in `sites.unchecked`.
  */
 import type { AccessLevel, ArchivedDocument, Manifest, Origin } from "@agent-sites/format";
 
@@ -85,11 +85,17 @@ export interface Site {
 }
 
 export interface SiteWithRole extends Site {
+  /** What they may do with the site. A stranger who can open it counts as a viewer. */
   role: Role;
+  /**
+   * The role they were given on it, or null for a stranger. This, and never `role`, decides about
+   * data: a collection open to `viewer` is not open to everyone who can open a public site.
+   */
+  membership: Role | null;
   /** Where it is served. `draftUrl` opens the newest version, for editors only. */
   url: string;
   draftUrl: string;
-  /** From the newest version. Null before the first commit. */
+  /** From the newest version. Null before the first commit, and for strangers: it names a person. */
   lastChange: { by: Attribution; at: string } | null;
 }
 
@@ -143,10 +149,6 @@ export interface SitesService {
   list(actor: Actor): Promise<SiteWithRole[]>;
   /** By id or slug. Throws `not_found` for both missing and not permitted. Needs `minimum`, default viewer. */
   get(actor: Actor, idOrSlug: string, minimum?: Role): Promise<SiteWithRole>;
-  /** For the HTTP layer only: no permission check. Null when missing or trashed. */
-  find(idOrSlug: string): Promise<Site | null>;
-  /** The person's own membership, not what visibility allows. */
-  membership(siteId: string, userId: string): Promise<Role | null>;
   create(actor: Actor, input: { name: string; slug?: string }): Promise<SiteWithRole>;
   rename(
     actor: Actor,
@@ -158,9 +160,12 @@ export interface SitesService {
   restore(actor: Actor, siteId: string): Promise<SiteWithRole>;
   listTrash(actor: Actor): Promise<SiteWithRole[]>;
 
-  version(siteId: string, number: number): Promise<Version>;
+  /**
+   * A version this person may read, by default the newest one. Editors may read any. Everyone else
+   * gets the live one, without site.json: it names the site's sources and their addresses.
+   */
+  readVersion(site: SiteWithRole, number?: number): Promise<Version>;
   history(actor: Actor, siteId: string): Promise<VersionSummary[]>;
-  readFile(siteId: string, entry: FileEntry): Promise<Uint8Array>;
   /**
    * Make a new draft version from `baseVersion`. Throws `conflict` with `{ currentVersion }` when
    * someone else committed first. `replaceAll` drops files that are not in `changes`.
@@ -193,7 +198,6 @@ export interface SitesService {
     token: string,
   ): Promise<{ siteName: string; email: string; role: "editor" | "viewer" } | null>;
   acceptInvite(actor: UserActor, token: string): Promise<SiteWithRole>;
-  approvedHosts(siteId: string): Promise<string[]>;
   setHostApproval(actor: Actor, siteId: string, host: string, approved: boolean): Promise<void>;
 
   /** Without reports, which only server admins see. */
@@ -202,6 +206,23 @@ export interface SitesService {
   reports(
     actor: UserActor,
   ): Promise<(ActivityEntry & { site: Pick<Site, "id" | "name" | "slug"> })[]>;
+
+  unchecked: UncheckedSites;
+}
+
+/**
+ * These ask nobody for permission. Use them only where it is settled: the actor has just opened the
+ * site with `get`, or the HTTP layer has decided with `canOpen`.
+ */
+export interface UncheckedSites {
+  /** Null when missing or trashed. */
+  find(idOrSlug: string): Promise<Site | null>;
+  /** The person's own membership, not what visibility allows. */
+  membership(siteId: string, userId: string): Promise<Role | null>;
+  /** Any version, drafts included. To show one to a person, use `readVersion`. */
+  version(siteId: string, number: number): Promise<Version>;
+  readFile(siteId: string, entry: FileEntry): Promise<Uint8Array>;
+  approvedHosts(siteId: string): Promise<string[]>;
   /** Append to the activity log. Never include document contents or secrets in `detail`. */
   record(
     siteId: string,
@@ -297,8 +318,8 @@ export interface DataContext {
   /** Rules come from this manifest: live for the published page, draft for agents and previews. */
   manifest: Manifest;
   actor: Actor;
-  /** Role of the actor on the site; null for visitors and signed-in non-members. */
-  role: Role | null;
+  /** `SiteWithRole.membership`: null for visitors and for signed-in people who were never added. */
+  membership: Role | null;
   /** Stands for the sender's network when a page writes, so that new visitor cookies win nothing. */
   address?: string;
 }
@@ -336,7 +357,7 @@ export interface DataService {
 /** Shared by the data service and anything that explains access. In src/data/access.ts. */
 export type CanAccess = (
   level: AccessLevel,
-  ctx: Pick<DataContext, "actor" | "role">,
+  ctx: Pick<DataContext, "actor" | "membership">,
   authorId: string | null,
 ) => boolean;
 
@@ -366,6 +387,7 @@ export interface SourcesService {
   sync(siteId: string, manifest: Manifest): Promise<void>;
   /** Run one now, from the live manifest or, if never published, the draft. Editors and up. */
   refresh(actor: Actor, siteId: string, source: string): Promise<SourceStatus>;
+  /** Editors and up. */
   status(actor: Actor, siteId: string): Promise<SourceStatus[]>;
   /** One tick. Claims due sources with a lease, so two servers never run the same one at once. */
   runDue(): Promise<number>;

@@ -284,7 +284,7 @@ function platformRules(ports: () => Ports) {
         changes: [page(text), { path: "site.json", content: manifest }],
       });
     const version = await commit(0, "one");
-    const ctx: DataContext = { siteId, manifest: version.manifest, actor, role: "owner" };
+    const ctx: DataContext = { siteId, manifest: version.manifest, actor, membership: "owner" };
     return { actor, siteId, commit, ctx };
   }
 
@@ -312,8 +312,8 @@ function platformRules(ports: () => Ports) {
     ]);
     const { site } = await services.sites.publish(actor, siteId, 1);
     expect(site).toMatchObject({ liveVersion: 1, draftVersion: 2 });
-    const { files } = await services.sites.version(siteId, 1);
-    const index = await services.sites.readFile(siteId, files["index.html"] as never);
+    const { files } = await services.sites.unchecked.version(siteId, 1);
+    const index = await services.sites.unchecked.readFile(siteId, files["index.html"] as never);
     expect(new TextDecoder().decode(index)).toBe("<h1>one</h1>");
     expect((await services.data.get(ctx, "stops", "x")).data).toEqual({ title: "Palace", day: 2 });
   });
@@ -356,8 +356,8 @@ function platformRules(ports: () => Ports) {
     const copy = await services.transfer.importSite(actor, archive, { name: "Copy" });
     expect(copy.id).not.toBe(siteId);
     const [from, to] = await Promise.all([
-      services.sites.version(siteId, 1),
-      services.sites.version(copy.id, 1),
+      services.sites.unchecked.version(siteId, 1),
+      services.sites.unchecked.version(copy.id, 1),
     ]);
     expect(to.files).toEqual(from.files);
     const query = { orderBy: "n", direction: "desc", limit: 100 } as const;

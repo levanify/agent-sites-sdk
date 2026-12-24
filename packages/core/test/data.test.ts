@@ -20,22 +20,26 @@ async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
 const isWrite = (batch: Statement[]) => batch.some(({ sql }) => sql.startsWith("INSERT INTO doc"));
 
 test("who passes which rule", () => {
-  const passes = (who: Pick<DataContext, "actor" | "role">, authorId: string | null) =>
+  const passes = (who: Pick<DataContext, "actor" | "membership">, authorId: string | null) =>
     (["anyone", "signed-in", "viewer", "author", "editor"] as AccessLevel[])
       .filter((level) => canAccess(level, who, authorId))
       .join(" ");
   const everything = "anyone signed-in viewer author editor";
-  expect(passes({ actor: visitor("v"), role: null }, "user:x")).toBe("anyone");
-  expect(passes({ actor: visitor("v"), role: null }, "visitor:v")).toBe("anyone author");
-  expect(passes({ actor: visitor("v"), role: null }, null)).toBe("anyone author");
-  expect(passes({ actor: user("u"), role: null }, "user:x")).toBe("anyone signed-in");
-  expect(passes({ actor: user("u"), role: "viewer" }, "user:x")).toBe("anyone signed-in viewer");
-  expect(passes({ actor: agent("u", []), role: "viewer" }, "user:u")).toBe(
+  expect(passes({ actor: visitor("v"), membership: null }, "user:x")).toBe("anyone");
+  expect(passes({ actor: visitor("v"), membership: null }, "visitor:v")).toBe("anyone author");
+  expect(passes({ actor: visitor("v"), membership: null }, null)).toBe("anyone author");
+  expect(passes({ actor: user("u"), membership: null }, "user:x")).toBe("anyone signed-in");
+  expect(passes({ actor: user("u"), membership: "viewer" }, "user:x")).toBe(
+    "anyone signed-in viewer",
+  );
+  expect(passes({ actor: agent("u", []), membership: "viewer" }, "user:u")).toBe(
     "anyone signed-in viewer author",
   );
-  expect(passes({ actor: user("u"), role: "editor" }, "user:x")).toBe(everything);
-  expect(passes({ actor: agent("u", []), role: "owner" }, "user:x")).toBe(everything);
-  expect(passes({ actor: { kind: "system", reason: "source" }, role: null }, "x")).toBe(everything);
+  expect(passes({ actor: user("u"), membership: "editor" }, "user:x")).toBe(everything);
+  expect(passes({ actor: agent("u", []), membership: "owner" }, "user:x")).toBe(everything);
+  expect(passes({ actor: { kind: "system", reason: "source" }, membership: null }, "x")).toBe(
+    everything,
+  );
 });
 
 test("a visitor's id does not collide with a person's", async () => {

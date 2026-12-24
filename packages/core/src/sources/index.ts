@@ -57,7 +57,7 @@ export function createSources(context: Context): SourcesService {
 
   const manifestOf = async (site: SiteWithRole): Promise<Manifest | null> => {
     const version = site.liveVersion ?? site.draftVersion;
-    return version ? (await services.sites.version(site.id, version)).manifest : null;
+    return version ? (await services.sites.unchecked.version(site.id, version)).manifest : null;
   };
 
   /** Take the lease if nobody holds it and `condition` still holds. */
@@ -246,7 +246,7 @@ export function createSources(context: Context): SourcesService {
         );
       const outcome = await run(manifest, source, claimed);
       await finish(claimed, source, outcome);
-      await services.sites.record(site.id, actor, "source.refreshed", {
+      await services.sites.unchecked.record(site.id, actor, "source.refreshed", {
         source: name,
         state: outcome.state,
       });

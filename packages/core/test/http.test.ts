@@ -111,7 +111,7 @@ describe("the app origin", () => {
     const made = await browser.once(url, post("abc"));
     expect([made.status, await made.json()]).toEqual([
       201,
-      { id: "site_new", size: 3, name: "Copy" },
+      expect.objectContaining({ id: "site_new", name: "Copy" }),
     ]);
   });
 

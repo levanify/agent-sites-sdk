@@ -1,6 +1,6 @@
 /** Commits, publishing and reading what was committed. */
 import { describeAccess, MANIFEST_PATH, type Manifest, secretsUsed } from "@agent-sites/format";
-import { attribute, requireScope } from "../actors.ts";
+import { atLeast, attribute, requireScope } from "../actors.ts";
 import type {
   Actor,
   Attribution,
@@ -8,6 +8,7 @@ import type {
   FileEntry,
   SitesService,
   SiteWithRole,
+  UncheckedSites,
   Version,
 } from "../contracts.ts";
 import { all, first, guard, guarded, sql } from "../db/sql.ts";
@@ -15,7 +16,7 @@ import { SiteError } from "../errors.ts";
 import { hashBytes } from "../ids.ts";
 import type { Context } from "../platform.ts";
 import { find } from "../search.ts";
-import { consoleUrl, open } from "./access.ts";
+import { consoleUrl, newestReadable, open } from "./access.ts";
 import { logged } from "./activity.ts";
 import { checkFiles, checkMessage, readManifest } from "./check.ts";
 
@@ -126,12 +127,13 @@ export async function saveVersion(
     // Reopening it reports a site trashed in the meantime as not found.
     async () => conflict(baseVersion, (await open(context, actor, site.id, "editor")).draftVersion),
   );
-  return context.services.sites.version(site.id, number);
+  return context.services.sites.unchecked.version(site.id, number);
 }
 
 export function createVersions(
   context: Context,
-): Pick<SitesService, "version" | "history" | "readFile" | "commit" | "publish"> {
+): Pick<SitesService, "readVersion" | "history" | "commit" | "publish"> &
+  Pick<UncheckedSites, "version" | "readFile"> {
   const { ports, config, services } = context;
   const { control, blobs } = ports;
 
@@ -198,6 +200,24 @@ export function createVersions(
     version,
     readFile,
 
+    async readVersion(site, number) {
+      const editor = atLeast(site.role, "editor");
+      const newest = newestReadable(site);
+      if (!newest)
+        throw new SiteError(
+          "not_found",
+          editor
+            ? "This site has no files yet. Add site.json and index.html, starting from version 0."
+            : "This site has not been published yet, and only its editors can see a draft.",
+        );
+      if (editor) return version(site.id, number ?? newest);
+      if (number !== undefined && number !== newest)
+        throw new SiteError("forbidden", `Only editors can read versions other than ${newest}.`);
+      const { files, ...live } = await version(site.id, newest);
+      delete files[MANIFEST_PATH];
+      return { ...live, files };
+    },
+
     async history(actor, siteId) {
       requireScope(actor, "read");
       const site = await open(context, actor, siteId, "editor");
@@ -256,7 +276,7 @@ export function createVersions(
       ]);
       await services.sources.sync(site.id, manifest);
 
-      const approved = await services.sites.approvedHosts(site.id);
+      const approved = await services.sites.unchecked.approvedHosts(site.id);
       // Not listSecrets, which only people may call.
       const secrets = await all<{ name: string }>(
         control,

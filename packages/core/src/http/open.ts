@@ -29,8 +29,8 @@ export async function handleOpen(
       `${config.appOrigin}/signin?return=${encodeURIComponent(url.pathname + url.search)}`,
     );
 
-  const site = await services.sites.find(siteId);
-  const role = site && (await services.sites.membership(site.id, user.userId));
+  const site = await services.sites.unchecked.find(siteId);
+  const role = site && (await services.sites.unchecked.membership(site.id, user.userId));
   const draft = url.searchParams.get("draft") === "1";
   if (!site || !canOpen(site, draft, !user.guest, role))
     return page({

@@ -1,6 +1,6 @@
 /** Who may open a site, and which outside hosts it may reach. People only. */
 import { atLeast, attribute, requireMember, requirePerson } from "../actors.ts";
-import type { Attribution, Role, SitesService, User } from "../contracts.ts";
+import type { Attribution, Role, SitesService, UncheckedSites, User } from "../contracts.ts";
 import { all, first, guard, guarded, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { hashToken, newId, newToken } from "../ids.ts";
@@ -47,14 +47,9 @@ export function createMembers(
   context: Context,
 ): Pick<
   SitesService,
-  | "members"
-  | "setMember"
-  | "invite"
-  | "invitation"
-  | "acceptInvite"
-  | "approvedHosts"
-  | "setHostApproval"
-> {
+  "members" | "setMember" | "invite" | "invitation" | "acceptInvite" | "setHostApproval"
+> &
+  Pick<UncheckedSites, "approvedHosts"> {
   const { ports, config, services } = context;
   const { control } = ports;
   const now = () => ports.now().toISOString();
@@ -196,7 +191,7 @@ export function createMembers(
       if (approved) {
         const numbers = [site.draftVersion, site.liveVersion].filter((number) => number);
         const versions = await Promise.all(
-          numbers.map((number) => services.sites.version(site.id, number as number)),
+          numbers.map((number) => services.sites.unchecked.version(site.id, number as number)),
         );
         // Approved hosts end up in a response header, so only names the format accepted get in.
         if (!versions.some(({ manifest }) => manifest.hosts.includes(host)))

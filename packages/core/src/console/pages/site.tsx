@@ -55,6 +55,7 @@ interface Loaded {
   site: SiteWithRole;
   /** Rules visitors live under now, and those of the newest version. Null before either exists. */
   live: Manifest | null;
+  /** Null for everyone but editors, as the draft itself is. */
   draft: Manifest | null;
   history: VersionSummary[];
   members: Member[];
@@ -69,14 +70,15 @@ interface Loaded {
 async function load({ services, user }: Visit, id: string): Promise<Loaded> {
   const { sites, data, sources } = services;
   const site = await sites.get(user, id);
+  const editor = atLeast(site.role, "editor");
   const manifest = async (number: number | null) =>
-    number ? (await sites.version(site.id, number)).manifest : null;
+    number ? (await sites.readVersion(site, number)).manifest : null;
   const [live, draft] = await Promise.all([
     manifest(site.liveVersion),
-    manifest(site.draftVersion),
+    editor ? manifest(site.draftVersion) : null,
   ]);
   const base = { site, live, draft };
-  if (!atLeast(site.role, "editor"))
+  if (!editor)
     return {
       ...base,
       history: [],
@@ -90,9 +92,14 @@ async function load({ services, user }: Visit, id: string): Promise<Loaded> {
   const [history, members, approved, stats, status, secrets, activity] = await Promise.all([
     sites.history(user, site.id),
     sites.members(user, site.id),
-    sites.approvedHosts(site.id),
+    sites.unchecked.approvedHosts(site.id),
     draft
-      ? data.stats({ siteId: site.id, manifest: draft, actor: user, role: site.role })
+      ? data.stats({
+          siteId: site.id,
+          manifest: draft,
+          actor: user,
+          membership: site.membership,
+        })
       : Promise.resolve([]),
     sources.status(user, site.id),
     site.role === "owner" ? sources.listSecrets(user, site.id) : null,

@@ -58,9 +58,9 @@ test("a stranger's agent is a stranger over MCP: marked as a visitor, and limite
   const refused = await write(50);
   expect(refused.isError).toBe(true);
   expect(refused.text).toMatch(/minute/);
-  const manifest = (await sites.version(id, number)).manifest;
+  const manifest = (await sites.unchecked.version(id, number)).manifest;
   const stored = await context.services.data.query(
-    { siteId: id, manifest, actor: ann, role: "owner" },
+    { siteId: id, manifest, actor: ann, membership: "owner" },
     "c",
     {},
   );

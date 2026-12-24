@@ -9,6 +9,7 @@ import type {
   SiteWithRole,
   SourcesService,
   TransferService,
+  UncheckedSites,
   UserActor,
   Version,
 } from "../src/contracts.ts";
@@ -76,7 +77,8 @@ function site(id: string, slug: string, name: string, more: Partial<SiteWithRole
     slug,
     name,
     ownerId: "user_long",
-    role: "owner",
+    role: more.role ?? "owner",
+    membership: more.role ?? "owner",
     visibility: "private",
     draftVersion: 1,
     liveVersion: 1,
@@ -176,7 +178,7 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
   const sites: Partial<SitesService> = {
     list: async () => mine,
     get: async (_actor, id, minimum) => find(id, minimum),
-    version: async (id, number) => version(id, number),
+    readVersion: async (site, number = site.draftVersion) => version(site.id, number),
     history: async (_actor, id) => {
       const { draftVersion, liveVersion } = find(id, "editor");
       return Array.from({ length: draftVersion }, (_, index) => {
@@ -189,7 +191,9 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
       { userId: "user_ann", name: "Ann Lee", email: "ann.lee@example.com", role: "editor" },
       { userId: "user_ba", name: "Ba", email: "ba@example.com", role: "viewer" },
     ],
-    approvedHosts: async (id) => (id === "site_trip" ? ["tile.openstreetmap.org"] : []),
+    unchecked: {
+      approvedHosts: async (id: string) => (id === "site_trip" ? ["tile.openstreetmap.org"] : []),
+    } as UncheckedSites,
     activity: async (_actor, id) => {
       find(id, "editor");
       return [

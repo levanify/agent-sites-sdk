@@ -101,9 +101,12 @@ export async function setup(config: Config = testConfig) {
     const { sites, data: service } = context.services;
     const site = await sites.get(ann, siteId);
     const actor: Actor = { kind: "visitor", visitorId: "v1" };
-    const { manifest } = await sites.version(site.id, site.liveVersion ?? site.draftVersion);
+    const { manifest } = await sites.unchecked.version(
+      site.id,
+      site.liveVersion ?? site.draftVersion,
+    );
     return service.write(
-      { siteId: site.id, manifest, actor, role: null },
+      { siteId: site.id, manifest, actor, membership: null },
       data.map((each) => ({ op: "create" as const, collection, data: { ...each } })),
     );
   };

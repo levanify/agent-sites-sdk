@@ -133,7 +133,7 @@ describe("working on a site from a folder", () => {
     const { sites } = server.platform.services;
     const history = await sites.history(server.owner, made.id);
     expect(history[0]).toMatchObject({ number: 2, message: "Say two", live: true });
-    const { files } = await sites.version(made.id, 2);
+    const { files } = await sites.unchecked.version(made.id, 2);
     expect(Object.keys(files).sort()).toEqual(["index.html", "site.json"]);
     expect((await cli(["list"])).out).toMatch(/^trip\s+owner\s+private\s+live\s/);
   });
@@ -243,10 +243,10 @@ describe("in a folder that someone else prepared", () => {
     const theirs = { "site.json": '{"format":1,"name":"Trap"}', notes: "new", "dir/rc": "new" };
     const changes = Object.entries(theirs).map(([path, content]) => ({ path, content }));
     await sites.commit(server.owner, id, { baseVersion: 0, message: "x", changes });
-    const { manifest } = await sites.version(id, 1);
+    const { manifest } = await sites.unchecked.version(id, 1);
     const time = new Date().toISOString();
     await server.platform.services.data.importAll(
-      { siteId: id, manifest, actor: server.owner, role: "owner" },
+      { siteId: id, manifest, actor: server.owner, membership: "owner" },
       "rows",
       [{ id: "1", data: {}, createdAt: time, updatedAt: time, origin: "import" }],
     );
@@ -622,9 +622,14 @@ describe("bringing things in", () => {
     ]);
     expect(made.collections).toEqual({ stock: 2 });
     const { sites, data } = server.platform.services;
-    const { manifest } = await sites.version(made.id, 1);
+    const { manifest } = await sites.unchecked.version(made.id, 1);
     expect(manifest.collections.stock?.access.read).toBe("editor");
-    const context = { siteId: made.id, manifest, actor: server.owner, role: "owner" as const };
+    const context = {
+      siteId: made.id,
+      manifest,
+      actor: server.owner,
+      membership: "owner" as const,
+    };
     const { documents } = await data.query(context, "stock", {});
     expect(documents.map((document) => document.data)).toEqual([
       { code: "007", name: 'Tea, "green"', count: 12, ok: true },

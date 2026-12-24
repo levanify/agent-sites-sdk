@@ -22,12 +22,12 @@ export const dataPage =
   async ({ services, user, viewer, url, now }, form) => {
     if (form) throw unknownForm();
     const site = await services.sites.get(user, id, "editor");
-    const { manifest } = await services.sites.version(site.id, site.draftVersion);
+    const { manifest } = await services.sites.readVersion(site);
     if (!Object.hasOwn(manifest.collections, collection))
       throw new SiteError("not_found", `The newest version of ${site.name} has no such data.`);
     const cursor = url.searchParams.get("cursor") ?? undefined;
     const page = await services.data.query(
-      { siteId: site.id, manifest, actor: user, role: site.role },
+      { siteId: site.id, manifest, actor: user, membership: site.membership },
       collection,
       { orderBy: "createdAt", direction: "desc", limit: PAGE_SIZE, cursor },
     );

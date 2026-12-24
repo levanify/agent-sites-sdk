@@ -363,7 +363,7 @@ describe("guests", () => {
     const { guest, site } = await joinAsGuest(owner);
     const { member } = await signInMember(owner, guest.email);
     expect(member).toMatchObject({ userId: guest.userId, guest: false });
-    expect(await services.sites.membership(site.id, member.userId)).toBe("viewer");
+    expect(await services.sites.unchecked.membership(site.id, member.userId)).toBe("viewer");
     await services.sites.create(member, { name: "Mine" });
   });
 });

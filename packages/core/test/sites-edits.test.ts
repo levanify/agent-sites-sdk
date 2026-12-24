@@ -10,7 +10,7 @@ async function edit(content: string, edits: { oldText: string; newText: string }
   await commit(1, { content });
   const { files } = await commit(2, { edits });
   const entry = files["a.txt"];
-  return entry && new TextDecoder().decode(await sites.readFile(id, entry));
+  return entry && new TextDecoder().decode(await sites.unchecked.readFile(id, entry));
 }
 
 describe("an edit takes time in proportion to the file, whatever the text", () => {

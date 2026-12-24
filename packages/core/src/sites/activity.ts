@@ -1,5 +1,5 @@
 import { attribute, requireScope } from "../actors.ts";
-import type { ActivityEntry, Attribution, SitesService } from "../contracts.ts";
+import type { ActivityEntry, Attribution, SitesService, UncheckedSites } from "../contracts.ts";
 import { all, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
@@ -38,7 +38,7 @@ const fromRow = (row: ActivityRow): ActivityEntry => ({
 
 export function createActivity(
   context: Context,
-): Pick<SitesService, "activity" | "reports" | "record"> {
+): Pick<SitesService, "activity" | "reports"> & Pick<UncheckedSites, "record"> {
   const { control } = context.ports;
   return {
     async activity(actor, siteId) {

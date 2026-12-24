@@ -81,7 +81,7 @@ export function createSecrets(context: Context): SecretMethods & {
         sql`UPDATE sources SET next_run_at = ${now} WHERE site_id = ${site.id}
             AND next_run_at IS NOT NULL AND state IN ('waiting', 'failed')`,
       ]);
-      await services.sites.record(site.id, actor, "secret.saved", { name, host });
+      await services.sites.unchecked.record(site.id, actor, "secret.saved", { name, host });
     },
 
     async deleteSecret(actor, siteId, name) {
@@ -90,7 +90,7 @@ export function createSecrets(context: Context): SecretMethods & {
         sql`DELETE FROM secrets WHERE site_id = ${site.id} AND name = ${name}`,
       ]);
       if (!result?.changes) throw new SiteError("not_found", `There is no secret "${name}".`);
-      await services.sites.record(site.id, actor, "secret.deleted", { name });
+      await services.sites.unchecked.record(site.id, actor, "secret.deleted", { name });
     },
 
     async resolve(siteId, source) {

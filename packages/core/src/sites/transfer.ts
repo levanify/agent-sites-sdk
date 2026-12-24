@@ -158,24 +158,14 @@ export function createTransfer(context: Context): TransferService {
     siteId: string,
     input: { version?: number; includeData: boolean },
   ) {
-    const site = await services.sites.get(actor, siteId, input.includeData ? "editor" : "viewer");
-    const editor = atLeast(site.role, "editor");
-    const number = input.version ?? (editor ? site.draftVersion : site.liveVersion);
-    if (!number)
-      throw new SiteError("not_found", "This site has nothing to download yet. Publish it first.");
-    if (!editor && number !== site.liveVersion)
-      throw new SiteError(
-        "not_found",
-        "Only editors can download a version that is not the live one.",
-      );
-    const version = await services.sites.version(site.id, number);
-    // site.json names the data sources, which visitors cannot see either.
-    if (!editor) delete version.files[MANIFEST_PATH];
+    const { sites } = services;
+    const site = await sites.get(actor, siteId, input.includeData ? "editor" : "viewer");
+    const version = await sites.readVersion(site, input.version);
     return { site, version };
   }
 
   async function* fileBody(siteId: string, entry: { hash: string; size: number }) {
-    yield await services.sites.readFile(siteId, entry);
+    yield await services.sites.unchecked.readFile(siteId, entry);
   }
 
   /** Stores the site files of an archive, holding only a few at a time. */
@@ -277,7 +267,9 @@ export function createTransfer(context: Context): TransferService {
 
       const { baseVersion, message } = input;
       const site = await openForCommit(context, actor, siteId, baseVersion);
-      const base = baseVersion ? await services.sites.version(site.id, baseVersion) : null;
+      const base = baseVersion
+        ? await services.sites.unchecked.version(site.id, baseVersion)
+        : null;
       const current = Object.entries(base?.files ?? {});
       const kept = input.mode === "merge" ? current : [];
 
@@ -318,7 +310,7 @@ export function createTransfer(context: Context): TransferService {
         siteId: site.id,
         manifest: version.manifest,
         actor,
-        role: await services.sites.membership(site.id, actor.userId),
+        membership: site.membership,
       };
       // From what is stored, not from site.json: it may have stopped declaring some.
       const collections = input.includeData
@@ -383,7 +375,7 @@ export function createTransfer(context: Context): TransferService {
         name: input.name ?? origin?.name ?? manifest.name,
       });
       try {
-        const ctx: DataContext = { siteId: site.id, manifest, actor, role: "owner" };
+        const ctx: DataContext = { siteId: site.id, manifest, actor, membership: "owner" };
         const files = await storeFiles(archive, site.id, new Set());
         for await (const { place, bytes } of archive.entries())
           if (place.kind === "data" && !inParts.includes(place.collection)) {
@@ -407,7 +399,7 @@ export function createTransfer(context: Context): TransferService {
           { ...(known ? error.details : {}), trashedSiteId: site.id },
         );
       }
-      await services.sites.record(site.id, actor, "site.imported", {
+      await services.sites.unchecked.record(site.id, actor, "site.imported", {
         from: origin?.slug ?? null,
         documents: count,
       });

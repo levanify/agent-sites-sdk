@@ -69,7 +69,7 @@ it("passes the real membership and the manifest of the host it is on", async () 
   await eve.open(`${test.origin("trip--draft")}/`);
   await eve.once(`${test.origin("trip--draft")}/_sites/data/stops`);
   await new Browser(test).once(`${origin}/_sites/data/stops`);
-  expect(test.contexts.map(({ role, manifest }) => [role, manifest.name])).toEqual([
+  expect(test.contexts.map(({ membership, manifest }) => [membership, manifest.name])).toEqual([
     ["editor", "live"],
     ["editor", "draft"],
     [null, "live"],

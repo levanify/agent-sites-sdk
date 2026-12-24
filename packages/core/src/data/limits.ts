@@ -9,9 +9,9 @@ import type { Ports } from "../ports.ts";
 const WRITES = { person: 60, address: 120, site: 600 };
 
 export async function limitStrangers(ports: Ports, ctx: DataContext, add: number): Promise<void> {
-  const { siteId, actor, role, address } = ctx;
-  if (role || actor.kind === "system") return;
-  const counts = [{ bucket: attribute(actor, role).id, max: WRITES.person, add }];
+  const { siteId, actor, membership, address } = ctx;
+  if (membership || actor.kind === "system") return;
+  const counts = [{ bucket: attribute(actor, membership).id, max: WRITES.person, add }];
   if (address) counts.push({ bucket: `address:${address}`, max: WRITES.address, add });
   const allowed =
     (await withinLimits(ports, siteId, counts)) &&

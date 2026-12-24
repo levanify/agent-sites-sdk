@@ -76,7 +76,7 @@ export async function compareWithReference(
     siteId: `site_${crypto.randomUUID()}`,
     manifest: manifestWith(COLLECTION),
     actor: { kind: "user", userId: "u", name: "U", email: "u@example.com", guest: false },
-    role: "editor",
+    membership: "editor",
   };
 
   const model = new Map<string, Document>();
