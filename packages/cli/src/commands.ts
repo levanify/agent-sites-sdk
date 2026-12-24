@@ -345,6 +345,10 @@ export async function importSite(
   const data = new Map(bundle.data);
   let added = false;
   if (options.data && options.collection) {
+    if (data.get(options.collection)?.length)
+      throw new UsageError(
+        `${path} already has documents in "${options.collection}", and this would replace them. Give another name with --collection, or import without --data.`,
+      );
     const text = await readText(options.data);
     data.set(options.collection, toDocuments(basename(options.data), text));
     ({ files, added } = withCollection(files, options.collection));
