@@ -6,10 +6,12 @@ import {
   type Archive,
   asExport,
   checkSlug,
+  countContents,
   exportOf,
   type Files,
   pack,
   plain,
+  readInfo,
   unpack,
 } from "./archive.ts";
 import { describeFinding, type Finding, findProblems, hostingBindings } from "./checks.ts";
@@ -110,7 +112,7 @@ async function pullInto(
   for (const path of archive.files.keys()) checkName(path);
   const files: Files = new Map([...archive.files].filter(([path]) => !isHidden(path)));
   const hidden = [...archive.files.keys()].filter(isHidden);
-  const { version } = exportOf(archive);
+  const { version } = exportOf(archive.info);
   const data = new Map(
     [...archive.data].map(([collection, bytes]) => [`${DATA}/${collection}.jsonl`, bytes]),
   );
@@ -295,9 +297,7 @@ export async function exportSite(
 ): Promise<Output> {
   const server = await connect(options.server);
   const bytes = await server.download(site, true);
-  const archive = await unpack(bytes);
-  const { files, data } = archive;
-  const { slug, version } = exportOf(archive);
+  const { slug, version } = exportOf(await readInfo(bytes));
   const target = file ?? `${slug}-v${version}.tar.gz`;
   try {
     await writeFile(target, bytes, { flag: "wx" });
@@ -306,13 +306,22 @@ export async function exportSite(
       ? new UsageError(`${target} exists already. Name another file.`)
       : error;
   }
-  const collections = countDocuments(data);
+  // Saved first: whatever is wrong with the file, this may be the only copy someone gets.
+  const { files, collections } = await countContents(bytes).catch((error) => {
+    throw error instanceof CliError
+      ? new CliError(
+          "failed",
+          `${target} was saved, but cannot be used: ${error.message} Delete it and try again.`,
+          { file: resolve(target) },
+        )
+      : error;
+  });
   return {
     text: lines(
-      `Version ${version} of ${slug} is in ${target}: ${count(files.size, "file")}, ${count(sum(collections), "document")}.`,
+      `Version ${version} of ${slug} is in ${target}: ${count(files, "file")}, ${count(sum(collections), "document")}.`,
       "People, secrets, older versions and activity are not in an export.",
     ),
-    json: { file: resolve(target), slug, version, files: files.size, collections },
+    json: { file: resolve(target), slug, version, files, collections },
   };
 }
 

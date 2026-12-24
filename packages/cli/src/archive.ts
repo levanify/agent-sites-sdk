@@ -1,6 +1,7 @@
 /** The .tar.gz a site travels in: a plain folder, or an export with archive.json, files/ and data/. */
+import { Readable } from "node:stream";
 import { promisify } from "node:util";
-import { gunzip, gzip } from "node:zlib";
+import { createGunzip, gunzip, gzip } from "node:zlib";
 import {
   ARCHIVE,
   type ArchiveInfo,
@@ -11,12 +12,20 @@ import {
   LIMITS,
   MANIFEST_PATH,
 } from "@agent-sites/format";
-import { type ParsedTarEntryWithData, packTar, unpackTar } from "modern-tar";
+import {
+  createTarDecoder,
+  type ParsedTarEntry,
+  type ParsedTarEntryWithData,
+  packTar,
+  unpackTar,
+} from "modern-tar";
 import { CliError } from "./errors.ts";
 import { isHidden } from "./folder.ts";
 
 /** The server holds one part in memory at a time, and may have little. Its exports use this size. */
 const PART_BYTES = 4 * 1024 * 1024;
+/** Stops a small file from unpacking to more than this machine can hold. */
+const UNPACKED_MB = 400;
 const NEWLINE = 10;
 
 /** Path -> content. */
@@ -85,18 +94,25 @@ function newInfo(files: Files): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(info));
 }
 
+const damaged = () => new CliError("failed", "This is not a complete .tar.gz file.");
+const withoutDot = (name: string) => name.replace(/^(\.\/+)+/, "");
+
 export async function unpack(bytes: Uint8Array): Promise<Archive> {
   let unpacked: ParsedTarEntryWithData[];
   try {
-    // The limit stops a small file from unpacking to more than this machine can hold.
-    const tar = await promisify(gunzip)(bytes, { maxOutputLength: 8 * LIMITS.siteBytes });
+    const tar = await promisify(gunzip)(bytes, { maxOutputLength: UNPACKED_MB * 1024 * 1024 });
     unpacked = await unpackTar(tar, { strict: true });
-  } catch {
-    throw new CliError("failed", "This is not a complete .tar.gz file.");
+  } catch (error) {
+    throw (error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE"
+      ? new CliError(
+          "failed",
+          `This unpacks to more than ${UNPACKED_MB} MB, which is too large for this command. Only "agent-sites export" takes a site of any size.`,
+        )
+      : damaged();
   }
   const entries: Files = new Map();
   for (const { header, data } of unpacked) {
-    const path = header.name.replace(/^(\.\/+)+/, "");
+    const path = withoutDot(header.name);
     if (header.type === "directory" || isArchiveJunk(path)) continue;
     if (header.type === "file") {
       if (entries.has(path))
@@ -140,8 +156,68 @@ function arrange(entries: Files): Archive {
   return archive;
 }
 
+/**
+ * Goes through an archive of any size without unpacking it into memory. `visit` reads the body of
+ * each entry to its end, and ends the search by returning true.
+ */
+async function scan(
+  bytes: Uint8Array,
+  visit: (path: string, entry: ParsedTarEntry) => Promise<boolean>,
+) {
+  const tar = Readable.from([bytes]).pipe(createGunzip({ chunkSize: 1024 * 1024 }));
+  try {
+    const entries = (Readable.toWeb(tar) as ReadableStream<Uint8Array>)
+      .pipeThrough(createTarDecoder({ strict: true }))
+      .getReader();
+    for (let next = await entries.read(); !next.done; next = await entries.read())
+      if (await visit(withoutDot(next.value.header.name), next.value)) return;
+  } catch {
+    throw damaged();
+  } finally {
+    tar.destroy();
+  }
+}
+
+/** Finds archive.json in an export that may be too large to unpack. */
+export async function readInfo(bytes: Uint8Array): Promise<Uint8Array | null> {
+  let info: Uint8Array | null = null;
+  await scan(bytes, async (path, { body }) => {
+    if (path === ARCHIVE.info)
+      info = new Uint8Array(await new Response(body as BodyInit).arrayBuffer());
+    else await body.pipeTo(new WritableStream());
+    return info !== null;
+  });
+  return info;
+}
+
+/** Counts the files and, by collection, the documents of an export of any size. */
+export async function countContents(bytes: Uint8Array) {
+  const lines = new Map<string, number>();
+  await scan(bytes, async (path, { header, body }) => {
+    const chunks = body.getReader();
+    let count = 0;
+    for (let next = await chunks.read(); !next.done; next = await chunks.read())
+      // Not byte by byte: this may go through gigabytes.
+      for (let at = next.value.indexOf(NEWLINE); at !== -1; count++)
+        at = next.value.indexOf(NEWLINE, at + 1);
+    if (header.type === "file") lines.set(path, count);
+    return false;
+  });
+  const layout = archiveLayout([...lines.keys()]);
+  if (!layout.ok) throw new CliError("failed", layout.problem);
+  let files = 0;
+  const collections: Record<string, number> = {};
+  for (const [path, place] of layout.places) {
+    if (place.kind === "file") files++;
+    if (place.kind === "data")
+      collections[place.collection] =
+        (collections[place.collection] ?? 0) + (lines.get(path) as number);
+  }
+  return { files, collections };
+}
+
 /** Which version of which site a server's export is. Both go into names on this disk. */
-export function exportOf({ info }: Archive): { slug: string; version: number } {
+export function exportOf(info: Uint8Array | null): { slug: string; version: number } {
   let about: { slug?: unknown; version?: unknown } = {};
   try {
     about = { ...JSON.parse(new TextDecoder().decode(info ?? undefined)) };
