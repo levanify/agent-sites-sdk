@@ -122,18 +122,10 @@ async function write(visit: Visit, context: (actor: Actor) => DataContext): Prom
   const { writes } = parse(WritesInput, await request.text(), "The request body");
 
   const { actor, newCookie } = user ? { actor: user } : await visitor(visit);
-  let documents: (Document | null)[];
-  try {
-    documents = await visit.context.services.data.write(
-      { ...context(actor), address: await addressKey(visit) },
-      writes,
-    );
-  } catch (error) {
-    if (!(error instanceof SiteError) || !error.details.retryAfterSeconds) throw error;
-    return json({ error: { code: error.code, message: error.message } }, 429, {
-      "retry-after": String(error.details.retryAfterSeconds),
-    });
-  }
+  const documents = await visit.context.services.data.write(
+    { ...context(actor), address: await addressKey(visit) },
+    writes,
+  );
   return json(
     { documents: documents.map((written) => written && forPage(visit, written)) },
     200,

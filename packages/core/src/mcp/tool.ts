@@ -84,7 +84,8 @@ const NEXT_STEP: Record<ErrorCode, string> = {
   not_found: "Call list_sites to see the sites, or get_site to see what one contains.",
   conflict:
     "Read the current state again with query_data or get_site, then retry on top of it. Do not overwrite the other change.",
-  limit: "Send less at a time or make the content smaller, or wait if there were too many writes.",
+  limit: "Send less at a time or make the content smaller.",
+  too_many: "Wait as long as it says, then try once more.",
   upstream: "Try once more. If it fails again, tell the person.",
 };
 

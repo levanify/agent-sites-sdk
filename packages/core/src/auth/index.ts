@@ -320,7 +320,7 @@ export function createAuth(context: Context): AuthService {
     "/oauth2/consent": { GET: showConsent, POST: answerConsent },
     "/oauth2/token": { POST: forward, cors: true },
     "/oauth2/register": { POST: forward, cors: true },
-    "/oauth2/revoke": { POST: forward },
+    "/oauth2/revoke": { POST: forward, cors: true },
     "/.well-known/oauth-authorization-server": { GET: serverMetadata, cors: true },
     // Not OpenID Connect. RFC 8414 lets OAuth servers use this path for clients that only look here.
     "/.well-known/openid-configuration": { GET: serverMetadata, cors: true },

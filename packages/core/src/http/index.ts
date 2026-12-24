@@ -15,6 +15,9 @@ const BODY = {
   other: MB,
 };
 
+/** Addresses that answer in JSON whatever happens. Everything else answers people with a page. */
+const FOR_PROGRAMS = /^\/(mcp|transfer|oauth2\/(token|register|revoke)|\.well-known)(\/|$)/;
+
 export function createApp(context: Context): { fetch(request: Request): Promise<Response> } {
   const { config } = context;
   const appHost = new URL(config.appOrigin).host;
@@ -31,7 +34,7 @@ export function createApp(context: Context): { fetch(request: Request): Promise<
         return slug ? handleSite(context, request, slug, draft !== undefined) : notFoundPage();
       }
       if (host !== appHost) return notFoundPage();
-      const api = /^\/(mcp|transfer|api|oauth|\.well-known)(\/|$)/.test(pathname);
+      const api = FOR_PROGRAMS.test(pathname);
       return handleApp(context, request).catch((error) => failure(request, error, api));
     },
   };

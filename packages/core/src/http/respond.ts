@@ -123,13 +123,16 @@ const TITLES: Record<number, string> = {
   403: "Not allowed",
   404: "Not found",
   413: "Too large",
+  429: "Too often",
 };
 
 /** What the caller sees when a handler throws: JSON for programs, a page for people. */
 export async function failure(request: Request, error: unknown, api: boolean): Promise<Response> {
   if (error instanceof SiteError) {
     const { status, code, message, details } = error;
-    if (api) return json({ error: { ...details, code, message } }, status);
+    const wait = details.retryAfterSeconds;
+    const headers: Record<string, string> = wait ? { "retry-after": String(wait) } : {};
+    if (api) return json({ error: { ...details, code, message } }, status, headers);
     return page({ status, title: TITLES[status] ?? "That did not work", text: message });
   }
   const reference = newId("err");

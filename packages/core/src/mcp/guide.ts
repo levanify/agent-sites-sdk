@@ -256,7 +256,8 @@ A failed call throws an error with \`message\`, which can be shown to people, an
 - \`forbidden\`, \`unauthorized\`: the rules do not allow it. A link to \`/_sites/signin?return=/\` lets someone sign in
 - \`not_found\`: gone, or not visible to this person
 - \`conflict\`: someone else changed it first, or the id is taken
-- \`limit\`: too large, or too many changes in a minute
+- \`limit\`: too large
+- \`too_many\`: too many changes in a minute; wait and try again
 - \`offline\`, \`internal\`: try again later
 
 \`watch\` keeps trying by itself after an error.

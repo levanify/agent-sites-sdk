@@ -210,8 +210,9 @@ export function createSources(context: Context): SourcesService {
       );
       if (!claimed)
         throw new SiteError(
-          "limit",
+          "too_many",
           `"${name}" is being refreshed or was refreshed a moment ago. Wait ${MANUAL_INTERVAL_MS / 1000} seconds, then look at its status.`,
+          { retryAfterSeconds: MANUAL_INTERVAL_MS / 1000 },
         );
       const outcome = await run(manifest, source, claimed);
       await finish(claimed, source, outcome);

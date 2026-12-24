@@ -203,6 +203,7 @@ export function errorPage(
     404: "Not found",
     409: "Something changed in the meantime",
     413: "That is too big",
+    429: "Too soon",
     502: "Another server did not answer",
   }[error.status];
   return htmlPage(

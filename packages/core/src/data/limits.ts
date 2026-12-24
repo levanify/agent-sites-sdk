@@ -19,7 +19,7 @@ export async function limitStrangers(ports: Ports, ctx: DataContext, add: number
     (await withinLimits(ports, siteId, [{ bucket: "site", max: WRITES.site, add }]));
   if (!allowed)
     throw new SiteError(
-      "limit",
+      "too_many",
       `Too many changes at once by people who were not added to the site: at most ${WRITES.person} a minute each. Nothing was stored. Try again in a minute.`,
       { retryAfterSeconds: 60 },
     );

@@ -1,4 +1,5 @@
 import { SiteError } from "../errors.ts";
+import { requireSameOrigin } from "../http/respond.ts";
 
 /** Enough for any form, registration or client metadata document we accept. */
 const MAX_BODY = 64 * 1024;
@@ -18,11 +19,7 @@ export async function readText(source: Request | Response, limit = MAX_BODY): Pr
 
 /** Every form on our pages is read through this, so none can skip the same-origin check. */
 export async function readForm(request: Request, appOrigin: string): Promise<URLSearchParams> {
-  if (request.headers.get("origin") !== appOrigin)
-    throw new SiteError(
-      "forbidden",
-      "This form was not sent from this server's own page. Open the page again and retry.",
-    );
+  requireSameOrigin(request, appOrigin);
   return new URLSearchParams(await readText(request));
 }
 
