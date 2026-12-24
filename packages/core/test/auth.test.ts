@@ -933,6 +933,17 @@ describe("OAuth for MCP clients", () => {
     expect(html).not.toContain("\u202e");
   });
 
+  test("a client that runs in a browser can reach every endpoint for programs", async () => {
+    for (const path of ["/oauth2/token", "/oauth2/register", "/oauth2/revoke"]) {
+      const asked = await new Browser().send(path, { method: "OPTIONS" });
+      expect([path, asked.status, asked.headers.get("access-control-allow-origin")]).toEqual([
+        path,
+        204,
+        "*",
+      ]);
+    }
+  });
+
   test("a client can give its token back", async () => {
     const { browser } = await signInOwner();
     const { clientId, access_token } = await connect(browser);

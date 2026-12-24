@@ -115,6 +115,21 @@ describe("the app origin", () => {
     ]);
   });
 
+  it("answers programs in JSON on every OAuth endpoint, even when the server fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    test.services.auth.handle = async () => {
+      throw new Error("the database is down");
+    };
+    for (const path of ["/oauth2/token", "/oauth2/register", "/oauth2/revoke"]) {
+      const response = await browser.once(APP + path, post("grant_type=refresh_token"));
+      expect([path, response.status, response.headers.get("content-type")]).toEqual([
+        path,
+        500,
+        "application/json; charset=utf-8",
+      ]);
+    }
+  });
+
   it("hides unexpected errors behind a reference, and logs no token", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const token = `down_${"k3v9".repeat(10)}`;

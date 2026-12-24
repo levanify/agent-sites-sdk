@@ -306,7 +306,7 @@ test("two servers never run the same source at once, and a crashed run is taken 
   const running = context.services.sources.runDue();
   await vi.waitFor(() => expect(requests).toHaveLength(1));
   expect(await other.runDue()).toBe(0);
-  await expect(other.refresh(owner, "s1", "feed")).rejects.toMatchObject({ code: "limit" });
+  await expect(other.refresh(owner, "s1", "feed")).rejects.toMatchObject({ code: "too_many", status: 429 });
 
   // The lease ends while the first server hangs. Its late result must not count.
   later(6 * MINUTE);
@@ -389,7 +389,7 @@ test("a refresh needs an editor with the write scope, and waits ten seconds", as
   expect(requests).toHaveLength(0);
   expect((await refresh("feed", agent(["read", "write"]))).state).toBe("ok");
   later(9_000);
-  await expect(refresh("feed", editor)).rejects.toMatchObject({ code: "limit" });
+  await expect(refresh("feed", editor)).rejects.toMatchObject({ code: "too_many", status: 429 });
   later(1_000);
   await refresh("feed", editor);
   expect(requests).toHaveLength(2);

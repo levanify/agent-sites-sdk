@@ -141,6 +141,9 @@ it("caps writes by people without a role for each visitor and for the site, not 
     expect(await send30(new Browser(test, `198.51.100.${i}`)), String(i)).toBe(200);
   expect(await send30(new Browser(test, "192.0.2.1"))).toBe(429);
   for (let i = 0; i < 5; i++) expect(await send30(ann)).toBe(200);
+  const refused = await visitor.once(`${origin}/_sites/data`, write(batchOf30));
+  expect(refused.headers.get("retry-after")).toBe("60");
+  expect((await refused.json()).error.code).toBe("too_many");
   test.ports.clock = new Date(test.ports.clock.getTime() + 61_000);
   expect(await send30(visitor)).toBe(200);
 });
