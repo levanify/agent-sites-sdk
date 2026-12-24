@@ -701,6 +701,27 @@ describe("bringing things in", () => {
     ]);
   });
 
+  test("a CSV fills an empty collection of an export, and does not replace a full one", async () => {
+    await put({
+      "trip/archive.json": '{"format":1,"name":"Trip","slug":"trip","version":1}',
+      "trip/files/site.json": '{"format":1,"name":"Trip"}',
+      "trip/data/stops.jsonl": `${JSON.stringify({
+        ...{ id: "a", data: {}, origin: "member" },
+        ...{ createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" },
+      })}\n`,
+      "trip/data/costs.jsonl": "",
+      "new.csv": "name\nTea\nRice\n",
+    });
+    const refused = await cli([
+      ...["import", "trip", "--data", "new.csv", "--collection", "stops"],
+    ]);
+    expect(refused.code).toBe(2);
+    expect(refused.err).toContain("--collection");
+    expect((await json(["list"])).sites).toEqual([]);
+    const made = await json([...["import", "trip", "--data", "new.csv", "--collection", "costs"]]);
+    expect(made.collections).toEqual({ stops: 1, costs: 2 });
+  });
+
   test("an export with a part missing, or without its site.json, makes no site", async () => {
     const info = '{"format":1,"name":"Trip","slug":"trip","version":1}';
     await put({
