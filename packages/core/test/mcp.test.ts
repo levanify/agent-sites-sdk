@@ -384,7 +384,7 @@ describe("permissions", () => {
   test("a misspelled option is refused, not ignored", async () => {
     const { connect, context } = await setup();
     const { client, call, ok } = await connect(ann, { era: "legacy" });
-    await ok("create_site", { name: "Trip", slug: "trip", starter: "blank" });
+    await ok("create_site", { name: "Trip" });
     await ok("publish_site", { site: "trip" });
     await ok("edit_files", {
       site: "trip",

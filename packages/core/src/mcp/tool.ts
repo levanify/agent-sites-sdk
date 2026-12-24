@@ -55,7 +55,9 @@ export function tool<I extends z.ZodObject, O extends z.ZodObject>(
       {
         title,
         description,
-        inputSchema: input as z.ZodObject,
+        // Strict for every tool: a misspelled option that is dropped does something else than asked,
+        // such as publishing the newest version instead of the one to roll back to.
+        inputSchema: input.strict() as z.ZodObject,
         outputSchema: output as z.ZodObject,
         annotations: { title, ...hints },
         ...(maxResultChars && { _meta: { "anthropic/maxResultSizeChars": maxResultChars } }),
