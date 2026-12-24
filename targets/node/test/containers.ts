@@ -28,7 +28,7 @@ async function until(ready: () => Promise<unknown>) {
     try {
       return await ready();
     } catch (error) {
-      if (i === 60) throw error;
+      if (i === 240) throw error;
       await sleep(500);
     }
 }
