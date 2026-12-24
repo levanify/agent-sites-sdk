@@ -2,14 +2,23 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
+import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { packTar } from "modern-tar";
-import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { createTarPacker, packTar } from "modern-tar";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import type { FileChange } from "../../core/src/contracts.ts";
 import { run, shell, startServer, type TestServer } from "./support.ts";
 
@@ -500,8 +509,26 @@ describe("on a disk that takes two names for one file", () => {
   });
 });
 
+/** A server that has one site, and answers every download with this archive. */
+async function stub(slug: string, archive: Uint8Array) {
+  const http = createServer((request, response) => {
+    request.resume();
+    if (request.url?.startsWith("/transfer")) return void response.end(archive);
+    const structuredContent = { id: "x", slug, name: "n", url: `${origin}/transfer/t`, sites: [] };
+    const result = { content: [], structuredContent };
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+  });
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => void http.close());
+  const origin = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  await mkdir(at("work"), { recursive: true });
+  const env = { AGENT_SITES_URL: origin, AGENT_SITES_KEY: "k" };
+  return (args: string[]) => shell(at("home"), at("work"))(args, { env });
+}
+
 describe("with a server that lies", () => {
-  /** Answers every tool call with this site, and every download with these entries. */
+  /** Answers with these entries. */
   async function liar(slug: string, entries: Record<string, string>, about: object = {}) {
     const info = { format: 1, exportedAt: "", name: "n", slug, version: 1, ...about };
     const all = { "archive.json": JSON.stringify(info), "files/site.json": "{}", ...entries };
@@ -513,31 +540,8 @@ describe("with a server that lies", () => {
         })),
       ),
     );
-    const http = createServer((request, response) => {
-      request.resume();
-      if (request.url?.startsWith("/transfer")) return void response.end(archive);
-      const structuredContent = {
-        id: "x",
-        slug,
-        name: "n",
-        url: `${origin}/transfer/t`,
-        sites: [],
-      };
-      const result = { content: [], structuredContent };
-      response.setHeader("content-type", "application/json");
-      response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
-    });
-    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
-    const origin = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
-    liars.push(http);
-    await mkdir(at("work"), { recursive: true });
-    const env = { AGENT_SITES_URL: origin, AGENT_SITES_KEY: "k" };
-    return (args: string[]) => shell(at("home"), at("work"))(args, { env });
+    return stub(slug, archive);
   }
-  const liars: Server[] = [];
-  afterEach(() => {
-    for (const http of liars.splice(0)) http.close();
-  });
 
   test.each<Record<string, string>>([
     { "files/../../planted": "x" },
@@ -561,6 +565,48 @@ describe("with a server that lies", () => {
     expect((await numbered(["export", "trip"])).code).toBe(1);
     expect((await readdir(base)).sort()).toEqual(["home", "work"]);
     expect(await readdir(at("work"))).toEqual([]);
+  });
+});
+
+describe("exporting a site too large to unpack in memory", () => {
+  const info = { format: 1, exportedAt: "", name: "Trip", slug: "trip", version: 3 };
+  const file = (name: string, body: Uint8Array | string) =>
+    packTar([{ header: { name, size: Buffer.byteLength(body), type: "file" }, body }]);
+  /** Without the two empty blocks that end a tar, so that more can follow. */
+  const open = async (name: string, body: string) =>
+    gzipSync((await file(name, body)).subarray(0, -1024));
+
+  /** 416 documents of 1 MB each. Gzip files can be joined, so 8 MB is compressed only once. */
+  async function large() {
+    const { readable, controller } = createTarPacker();
+    controller.add({ name: "data/rows.jsonl", size: 416 * 2 ** 20, type: "file" });
+    const { value: header } = await readable.getReader().read();
+    const line = `${'{"id":"a","data":{}}'.padEnd(2 ** 20 - 1)}\n`;
+    return Buffer.concat([
+      await open("archive.json", JSON.stringify(info)),
+      await open("files/site.json", '{"format":1,"name":"Trip"}'),
+      gzipSync(header as Uint8Array),
+      ...Array<Buffer>(52).fill(gzipSync(line.repeat(8))),
+      gzipSync(Buffer.alloc(1024)),
+    ]);
+  }
+
+  test("saves it and counts what is in it", async () => {
+    const archive = await large();
+    const { code, out } = await (await stub("trip", archive))(["export", "trip", "--json"]);
+    expect({ code, ...JSON.parse(out) }).toMatchObject({
+      ...{ code: 0, slug: "trip", version: 3, files: 1, collections: { rows: 416 } },
+    });
+    expect(archive.equals(await readFile(at("work/trip-v3.tar.gz")))).toBe(true);
+  });
+
+  test("a damaged one is a failure that names the file", async () => {
+    const parts = [await open("archive.json", JSON.stringify(info)), await open("files/a", "a")];
+    const cut = Buffer.concat(parts).subarray(0, -10);
+    const { code, err } = await (await stub("trip", cut))(["export", "trip"]);
+    expect(code).toBe(1);
+    expect(err).toContain("trip-v3.tar.gz");
+    expect(err).toContain("not a complete");
   });
 });
 
