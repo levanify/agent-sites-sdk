@@ -5,7 +5,7 @@ site format, open an issue first: the format has to mean the same on every serve
 
 ## Set up
 
-Node 22.18 or later and pnpm. Docker is needed only for the tests against Postgres, S3 and Azure
+Node 22.19 or later and pnpm. Docker is needed only for the tests against Postgres, S3 and Azure
 storage, and for the infrastructure modules.
 
 ```sh
@@ -23,6 +23,22 @@ pnpm check    # lint, types and tests: run this before you push
 Read [`docs/design.md`](docs/design.md) for how it fits together and [`AGENTS.md`](AGENTS.md) for the
 rules of the code. They apply to people and agents alike. In short: behaviour goes in
 `packages/core`, the same SQL runs on SQLite and Postgres, and tests check what a user can see.
+
+## Where things go
+
+| To add | Start in | What stops you from forgetting the rest |
+| --- | --- | --- |
+| An MCP tool | `packages/core/src/mcp/tools` | Types for its input and output; tests that go over every tool |
+| A permission for agents | `SCOPES` in `contracts.ts` | It does not compile without the words people see when they grant it |
+| A kind of activity | `ActivityDetails` in `contracts.ts` | It does not compile without a sentence on the site page |
+| An error code | `STATUS` in `errors.ts` | The type of `SiteError` |
+| A button in the console | the page in `console/pages`, with its `case` | A test that presses every button |
+| A field of `site.json` | `packages/format/src/index.ts`, with a default | A test that reads versions stored before it existed |
+| A table or column | A new step at the end of its list in `db/schema.ts` | Hashes of the shipped steps; a test that upgrades a database of version 1; a test that a purge leaves nothing |
+| A cloud or a database | A folder in `targets` that supplies `ports.ts` | `packages/core/test/conformance.ts`, which every target runs |
+
+When a released version stores something new, add a file beside
+`packages/core/test/fixtures/version-1.json` that holds it, and leave the old ones as they are.
 
 ## Pull requests
 

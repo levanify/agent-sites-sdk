@@ -50,6 +50,8 @@ again. No person outside the project has reviewed it.
   hard by strangers. Put a CDN or proxy limit in front of a busy server.
 - **Sorting a large collection is slow on Postgres:** about a third of a second for 20,000 documents.
 - **A site with more than 50 MB of data** can always be exported, but not imported in one piece.
+- **An import that takes more than four minutes is cut off on AWS and Azure**, whose load balancers hang up
+  after that. The unfinished site is not published.
 - **An export is not a snapshot.** Documents written while it runs may or may not be in it.
 - **Outsiders with a public site's address** can tell when its data changes, even data they cannot read.
 - **Cloudflare has no backup of a whole server** yet. Export the sites you cannot lose.

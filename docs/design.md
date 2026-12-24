@@ -51,14 +51,29 @@ Two database drivers, one set of SQL. `Sql.batch` is atomic and has no interacti
 because D1 has none. Conditional writes use `guard()`, which makes the batch fail when a condition
 does not hold.
 
+The core is services that call each other through the interfaces in `contracts.ts`. Each asks for the
+actor and checks permission itself, so the console, MCP and HTTP layers hold no rules of their own.
+What asks nobody is kept apart, in `sites.unchecked`.
+
+Expected failures are `SiteError`s. The code decides the HTTP status everywhere: 413 `limit` for
+something too large, 429 `too_many` for something too often.
+
+## Upgrades
+
+A server brings its databases up to date when it starts, by running the steps in `db/schema.ts` it has
+not run yet. Steps are only ever added. Files, manifests, documents and exports are never rewritten,
+so today's code reads what every earlier version stored. The tests hold a database and an export of
+version 1 and put them through the current code.
+
 ## Versions and publishing
 
 Every commit makes a new immutable version: a map from path to content hash, plus the parsed
 manifest. A commit names the version it started from. If someone else committed first it fails with
 `conflict` and the current version number, so two agents cannot overwrite each other silently.
 
-The newest version is the draft. Publishing points visitors at a version; publishing an older one is
-a rollback. Data is not versioned and does not roll back.
+The newest version is the draft, and only editors see it. Publishing points visitors at a version and
+starts its sources, in one step; publishing an older one is a rollback. Data is not versioned and does
+not roll back.
 
 ## Who can do what
 
@@ -175,6 +190,8 @@ OAuth 2.1 with client ID metadata documents and dynamic registration, or an API 
 | `get_upload_link`   | write       | One `curl` for a whole folder, so files do not pass through the model               |
 | `get_download_link` | read        | The site as an archive, with data if asked                                          |
 | `trash_site`        | destructive | Take down; the owner can restore it for 30 days                                     |
+
+An option that a tool does not have is refused, not ignored, so an agent notices a misspelt one.
 
 Agents' data tools use the draft manifest, so an agent can fill a collection before publishing.
 
