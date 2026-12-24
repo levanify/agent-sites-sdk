@@ -637,6 +637,27 @@ describe("bringing things in", () => {
     ]);
   });
 
+  test("an export with a part missing, or without its site.json, makes no site", async () => {
+    const info = '{"format":1,"name":"Trip","slug":"trip","version":1}';
+    await put({
+      "cut/archive.json": info,
+      "cut/files/site.json": '{"format":1,"name":"Trip"}',
+      "cut/data/stops.jsonl": "",
+      "cut/data/stops.3.jsonl": "",
+      "viewed/archive.json": info,
+      "viewed/files/index.html": "<h1>Trip</h1>",
+    });
+    for (const [folder, missing] of [
+      ["cut", "data/stops.2.jsonl"],
+      ["viewed", "site.json"],
+    ] as const) {
+      const { code, err } = await cli(["import", folder]);
+      expect([folder, code]).toEqual([folder, 1]);
+      expect(err).toContain(missing);
+    }
+    expect((await json(["list"])).sites).toEqual([]);
+  });
+
   test("a broken site.json stops it before a site is made", async () => {
     await put({ "bad/site.json": '{"format":1,"name":"x","colections":{}}', "bad/index.html": "" });
     const { code, err } = await cli(["import", "bad"]);
