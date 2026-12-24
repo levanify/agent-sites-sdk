@@ -289,7 +289,9 @@ describe("commit", () => {
 });
 
 test("publish reports access, hosts and secrets still to settle; an old version rolls back", async () => {
-  const { sites, ports, synced, newSite } = await setup();
+  const { sites, ports, newSite } = await setup();
+  const sources = async () =>
+    (await all<{ name: string }>(ports.control, sql`SELECT name FROM sources`)).map(({ name }) => name);
   const { id } = await newSite();
   const header = { Authorization: "Bearer {{secret:TOKEN}} {{secret:OTHER}}" };
   await sites.commit(ann, id, {
@@ -322,12 +324,45 @@ test("publish reports access, hosts and secrets still to settle; an old version 
     consoleUrl: `http://localhost:8787/sites/${id}`,
   });
   expect(result.access[0]).toMatch(/^stops: anyone who can open the site can read/);
-  expect(Object.keys(synced[0]?.manifest.sources ?? {})).toEqual(["s"]);
+  expect(await sources()).toEqual(["s"]);
 
   await sites.publish(ann, id, 1);
   expect((await sites.history(ann, id)).map((version) => version.live)).toEqual([false, true]);
-  expect(synced[1]?.manifest.sources).toEqual({});
+  expect(await sources()).toEqual([]);
   await expect(sites.publish(ann, id, 9)).rejects.toMatchObject({ code: "not_found" });
+});
+
+test("a server that stops while publishing never leaves a version live without its sources", async () => {
+  const { sites, ports, newSite } = await setup();
+  const { id } = await newSite();
+  const source = { url: "https://api.example.com/", into: "stops", schedule: "0 9 * * *" };
+  await sites.commit(ann, id, {
+    baseVersion: 1,
+    message: "",
+    changes: [
+      {
+        path: "site.json",
+        content: manifest({ collections: { stops: {} }, sources: { weather: source } }),
+      },
+    ],
+  });
+  const { control } = ports;
+  const { batch } = control;
+  control.batch = async (statements) => {
+    const results = await batch(statements);
+    if (statements.some(({ sql }) => sql.includes("live_version")))
+      control.batch = async () => {
+        throw new Error("the server stopped");
+      };
+    return results;
+  };
+  await sites.publish(ann, id, 2).catch(() => {});
+  control.batch = batch;
+
+  expect((await sites.get(ann, id)).liveVersion).toBe(2);
+  expect(await all(control, sql`SELECT name FROM sources WHERE site_id = ${id}`)).toEqual([
+    { name: "weather" },
+  ]);
 });
 
 describe("members and invites", () => {

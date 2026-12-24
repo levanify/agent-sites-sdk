@@ -1,10 +1,10 @@
-/** The real sites, transfer and data services, with small fakes for sign-in and sources. */
-import type { Manifest } from "@agent-sites/format";
+/** The real sites, transfer, data and sources services, with a small fake for sign-in. */
 import type { Actor, AgentActor, Services, User, UserActor } from "../src/contracts.ts";
 import { createData } from "../src/data/index.ts";
 import type { Context } from "../src/platform.ts";
 import { createSites } from "../src/sites/index.ts";
 import { createTransfer } from "../src/sites/transfer.ts";
+import { createSources } from "../src/sources/index.ts";
 import { testConfig, testPorts } from "./support.ts";
 
 export const person = (name: string): UserActor => ({
@@ -45,17 +45,14 @@ export async function setup() {
     isAdmin: user === ann,
     guest: user.guest,
   }));
-  const synced: { siteId: string; manifest: Manifest }[] = [];
   const context: Context = { ports, config: testConfig, services: {} as Services };
   context.services = {
     auth: {
       user: async (id: string) => users.find((user) => user.id === id) ?? null,
       currentActor: async (actor: Actor) => actor,
     },
-    sources: {
-      sync: async (siteId: string, manifest: Manifest) => void synced.push({ siteId, manifest }),
-    },
   } as Services;
+  context.services.sources = createSources(context);
   context.services.data = createData(context);
   context.services.sites = createSites(context);
   context.services.transfer = createTransfer(context);
@@ -74,5 +71,5 @@ export async function setup() {
     const { url } = await sites.invite(ann, siteId, { email: user.email, role });
     await sites.acceptInvite(user, url.split("/").at(-1) as string);
   };
-  return { context, ports, sites, transfer, synced, later, newSite, share };
+  return { context, ports, sites, transfer, later, newSite, share };
 }
