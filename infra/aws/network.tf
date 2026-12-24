@@ -96,6 +96,11 @@ resource "aws_lb" "this" {
   security_groups            = [aws_security_group.load_balancer.id]
   subnets                    = var.load_balancer_subnet_ids
   drop_invalid_header_fields = true
+
+  # Nothing is sent while the server stores a large import, and after the usual 60 seconds of that the
+  # load balancer would answer 504. Azure waits as long as this. The server keeps its idle connections
+  # a little longer (IDLE_MS in targets/node/src/http.ts), so raise both together.
+  idle_timeout = 240
 }
 
 resource "aws_lb_target_group" "this" {

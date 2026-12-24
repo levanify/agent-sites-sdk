@@ -112,6 +112,11 @@ run "defaults" {
   }
 
   assert {
+    condition     = aws_lb.this.idle_timeout == 240
+    error_message = "A slow import must not be cut off, and the server's own idle timeout must stay longer."
+  }
+
+  assert {
     condition     = [for record in output.dns_records : record.name] == ["sites.example.com", "*.example-sites.com"]
     error_message = "DNS records are needed for the console and for all sites."
   }

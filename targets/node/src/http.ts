@@ -2,6 +2,14 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
+/** As long as an upload link lasts: the 5 minutes of Node cut off a large site on a slow line. */
+const REQUEST_MS = 15 * 60_000;
+/**
+ * Longer than a load balancer keeps an idle connection (240 s in infra/aws and on Azure). With the
+ * 5 seconds of Node it now and then sends a request on one that we are closing, and answers 502.
+ */
+const IDLE_MS = 250_000;
+
 export interface HttpOptions {
   /** Scheme people use to reach us: a proxy ends TLS, so the socket does not know it. */
   scheme: "http:" | "https:";
@@ -14,7 +22,8 @@ export function createHttpServer(
   handler: (request: Request) => Promise<Response>,
   options: HttpOptions,
 ): Server {
-  return createServer(async (incoming, outgoing) => {
+  const timeouts = { requestTimeout: REQUEST_MS, keepAliveTimeout: IDLE_MS };
+  return createServer(timeouts, async (incoming, outgoing) => {
     try {
       const gone = new AbortController();
       outgoing.on("close", () => gone.abort());
