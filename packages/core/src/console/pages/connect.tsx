@@ -1,6 +1,6 @@
-import type { Connection, Scope, SiteWithRole } from "../../contracts.ts";
+import { type Connection, SCOPES, type SiteWithRole } from "../../contracts.ts";
 import { SiteError } from "../../errors.ts";
-import { Copy, Field, htmlPage } from "../layout.tsx";
+import { Copy, Field, htmlPage, Permission } from "../layout.tsx";
 import { AgentInstructions, mcpUrl } from "./agents.tsx";
 import {
   Act,
@@ -15,12 +15,6 @@ import {
   type Visit,
   When,
 } from "./shared.tsx";
-
-const SCOPES: Record<Scope, string> = {
-  read: "Read sites and their data",
-  write: "Make drafts and change data",
-  publish: "Publish, so visitors see the change",
-};
 
 export const connectPage: PageHandler = async (visit, form) => {
   const { services, user, viewer, url, config } = visit;
@@ -85,7 +79,7 @@ function ConnectionRow({
       <div class="stack tight">
         <h3>{connection.name}</h3>
         <p>
-          {connection.scopes.map((scope) => SCOPES[scope]).join(". ")}.{" "}
+          It can {connection.scopes.join(", ")}.{" "}
           {known
             ? `Only on: ${known.join(", ") || "sites you can no longer open"}.`
             : "On all your sites."}
@@ -127,11 +121,8 @@ function KeyForm({ sites }: { sites: SiteWithRole[] }) {
         />
         <fieldset>
           <legend>What it may do</legend>
-          {(Object.keys(SCOPES) as Scope[]).map((scope) => (
-            <label class="choice">
-              <input type="checkbox" name="scope" value={scope} checked={scope === "read"} />
-              {SCOPES[scope]}
-            </label>
+          {SCOPES.map((scope) => (
+            <Permission scope={scope} checked={scope === "read"} />
           ))}
         </fieldset>
         <fieldset>
@@ -170,8 +161,9 @@ async function change(visit: Visit, form: FormData): Promise<Response> {
       await auth.revoke(visit.user, text(form, "connection", "the connection"));
       return done("/connect", "disconnected");
     case "create-key": {
-      const scopes = form.getAll("scope") as Scope[];
-      if (!scopes.every((scope) => Object.hasOwn(SCOPES, scope))) throw unknownForm();
+      const asked = form.getAll("scope");
+      const scopes = SCOPES.filter((scope) => asked.includes(scope));
+      if (scopes.length !== asked.length) throw unknownForm();
       if (!scopes.length)
         throw new SiteError("invalid", "Choose at least one thing the key may do.");
       const siteIds = form.get("where") === "all" ? null : (form.getAll("site") as string[]);

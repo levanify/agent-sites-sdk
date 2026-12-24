@@ -4,13 +4,11 @@ import { setSessionCookie } from "better-auth/cookies";
 import { betterAuth } from "better-auth/minimal";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { z } from "zod";
+import { OAUTH_SCOPES } from "../contracts.ts";
 import { hashToken } from "../ids.ts";
 import type { Config, Ports } from "../ports.ts";
 import { sqlAdapter } from "./adapter.ts";
 import { metadataDocuments } from "./clients.ts";
-
-/** What a person can grant. `offline_access` is OAuth's name for staying connected. */
-export const SCOPES = ["read", "write", "publish", "offline_access"] as const;
 
 const DAY = 24 * 60 * 60;
 
@@ -120,7 +118,7 @@ export function createServer(ports: Ports, config: Config, secret: string, oidc?
       oauthProvider({
         loginPage: "/signin",
         consentPage: "/oauth2/consent",
-        scopes: [...SCOPES],
+        scopes: [...OAUTH_SCOPES],
         grantTypes: ["authorization_code", "refresh_token"],
         resources: [mcpResource(config)],
         enforcePerClientResources: false, // there is only one

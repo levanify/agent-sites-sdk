@@ -1,5 +1,5 @@
-import { Field, htmlPage } from "../console/layout.tsx";
-import type { UserActor } from "../contracts.ts";
+import { Field, htmlPage, Permission } from "../console/layout.tsx";
+import type { OAuthScope, UserActor } from "../contracts.ts";
 
 export function signInPage(page: {
   returnTo: string;
@@ -117,26 +117,13 @@ export const messagePage = (status: number, title: string, message: string) =>
     { status },
   );
 
-const PERMISSIONS: Record<string, { label: string; hint: string }> = {
-  read: { label: "Read", hint: "See your sites, their files and their data." },
-  write: {
-    label: "Write",
-    hint: "Create sites, change files and data, and move a site to the trash. File changes stay a draft until published.",
-  },
-  publish: { label: "Publish", hint: "Put a version live, so that visitors see it." },
-  offline_access: {
-    label: "Stay connected",
-    hint: "Keep working without asking again, until you disconnect it.",
-  },
-};
-
 export async function consentPage(page: {
   user: UserActor;
   clientName: string;
   /** Host that vouches for the client's identity. Null when it registered itself. */
   verifiedHost: string | null;
   redirectUri: URL;
-  scopes: string[];
+  scopes: OAuthScope[];
   /** Signed by better-auth. Sent back untouched with the answer. */
   request: string;
 }): Promise<Response> {
@@ -176,13 +163,7 @@ export async function consentPage(page: {
         <fieldset>
           <legend>It will be able to</legend>
           {page.scopes.map((scope) => (
-            <label class="choice">
-              <input type="checkbox" name="scope" value={scope} checked />
-              <span>
-                {PERMISSIONS[scope]?.label ?? scope}
-                <small>{PERMISSIONS[scope]?.hint}</small>
-              </span>
-            </label>
+            <Permission scope={scope} checked />
           ))}
         </fieldset>
         <p>

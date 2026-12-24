@@ -7,7 +7,7 @@
  */
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { attribute } from "../actors.ts";
-import type { AuthService, UserActor } from "../contracts.ts";
+import { type AuthService, OAUTH_SCOPES, SCOPES, type UserActor } from "../contracts.ts";
 import { first, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { hashToken } from "../ids.ts";
@@ -18,7 +18,7 @@ import { readRegistration } from "./clients.ts";
 import { clientLabel, createConnections } from "./connections.ts";
 import { consentPage, linkPage, messagePage, signInPage } from "./pages.tsx";
 import { readForm, readText, redirect, returnUrl } from "./request.ts";
-import { type AuthServer, authSecret, createServer, mcpResource, SCOPES } from "./server.ts";
+import { type AuthServer, authSecret, createServer, mcpResource } from "./server.ts";
 
 /** Where the console shows an invite. The rest of the path is its token. */
 const INVITES = /^\/invites\//;
@@ -175,7 +175,7 @@ export function createAuth(context: Context): AuthService {
     const query = new URLSearchParams(url.search);
     // Without this a client that forgot to ask would be cut off after an hour. The person can
     // still say no: it is one of the checkboxes.
-    const scopes = query.get("scope")?.split(" ").filter(Boolean) ?? SCOPES;
+    const scopes = query.get("scope")?.split(" ").filter(Boolean) ?? OAUTH_SCOPES;
     query.set("scope", [...new Set([...scopes, "offline_access"])].join(" "));
     if (!query.has("resource")) query.set("resource", resource);
     // Always ask, even a client allowed before: any program can use the public id of another one
@@ -211,7 +211,7 @@ export function createAuth(context: Context): AuthService {
       clientName: clientLabel(client.name),
       verifiedHost: client.discovery ? new URL(client.client_id).host : null,
       redirectUri: new URL(query.get("redirect_uri") as string),
-      scopes: query.get("scope")?.split(" ") ?? [],
+      scopes: OAUTH_SCOPES.filter((scope) => query.get("scope")?.split(" ").includes(scope)),
       request: url.search.slice(1),
     });
   };
@@ -281,7 +281,7 @@ export function createAuth(context: Context): AuthService {
         resource,
         resource_name: "Agent Sites",
         authorization_servers: [appOrigin],
-        scopes_supported: SCOPES.filter((scope) => scope !== "offline_access"),
+        scopes_supported: SCOPES,
         bearer_methods_supported: ["header"],
       },
       { headers: { "Cache-Control": "public, max-age=3600" } },
@@ -371,7 +371,7 @@ export function createAuth(context: Context): AuthService {
         {
           status: 401,
           headers: {
-            "WWW-Authenticate": `Bearer resource_metadata="${appOrigin}/.well-known/oauth-protected-resource/mcp", scope="read write publish"`,
+            "WWW-Authenticate": `Bearer resource_metadata="${appOrigin}/.well-known/oauth-protected-resource/mcp", scope="${SCOPES.join(" ")}"`,
             "Cache-Control": "no-store",
           },
         },

@@ -9,7 +9,12 @@ import type { AccessLevel, ArchivedDocument, Manifest, Origin } from "@agent-sit
 // Who is acting
 
 export type Role = "owner" | "editor" | "viewer";
-export type Scope = "read" | "write" | "publish";
+/** What a person can allow an agent, in the order it is shown. Every list of permissions comes from here. */
+export const SCOPES = ["read", "write", "publish"] as const;
+export type Scope = (typeof SCOPES)[number];
+/** What an app can ask for. `offline_access` is OAuth's name for staying connected. */
+export const OAUTH_SCOPES = [...SCOPES, "offline_access"] as const;
+export type OAuthScope = (typeof OAUTH_SCOPES)[number];
 
 interface Person {
   userId: string;

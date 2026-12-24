@@ -1,5 +1,6 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
+import type { OAuthScope } from "../contracts.ts";
 import type { SiteError } from "../errors.ts";
 import { STYLES } from "./styles.ts";
 
@@ -261,5 +262,35 @@ export function Copy({ text, label }: { text: string; label: string }) {
         Copy
       </button>
     </div>
+  );
+}
+
+/** What each permission really allows, for whoever is asked to give it. */
+const PERMISSIONS: Record<OAuthScope, { label: string; hint: string }> = {
+  read: { label: "Read", hint: "See your sites, their files and their data." },
+  write: {
+    label: "Write",
+    hint: "Create sites, and change their names, files and data. File changes stay a draft until published.",
+  },
+  publish: {
+    label: "Publish",
+    hint: "Put a version live, so that visitors see it. Change a site's address or move it to the trash.",
+  },
+  offline_access: {
+    label: "Stay connected",
+    hint: "Keep working without asking again, until you disconnect it.",
+  },
+};
+
+export function Permission({ scope, checked }: { scope: OAuthScope; checked: boolean }) {
+  const { label, hint } = PERMISSIONS[scope];
+  return (
+    <label class="choice">
+      <input type="checkbox" name="scope" value={scope} checked={checked} />
+      <span>
+        {label}
+        <small>{hint}</small>
+      </span>
+    </label>
   );
 }

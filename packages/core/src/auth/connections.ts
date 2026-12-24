@@ -1,5 +1,11 @@
 /** Agents a person has let in: OAuth clients they approved, and API keys they made. */
-import type { AgentActor, Connection, Scope, UserActor } from "../contracts.ts";
+import {
+  type AgentActor,
+  type Connection,
+  SCOPES,
+  type Scope,
+  type UserActor,
+} from "../contracts.ts";
 import { all, first, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { hashToken, newId, newToken } from "../ids.ts";
@@ -7,7 +13,6 @@ import type { Ports, Statement } from "../ports.ts";
 import { isGuest, keepClients } from "./accounts.ts";
 
 const KEY_PREFIX = "ask";
-const SCOPES: Scope[] = ["read", "write", "publish"];
 /** In a fixed order, without `offline_access`, which matters to OAuth but is not a permission. */
 const onlyScopes = (names: string[]) => SCOPES.filter((scope) => names.includes(scope));
 
