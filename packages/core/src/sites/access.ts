@@ -1,5 +1,5 @@
 /** Finding a site and deciding what an actor may do with it. */
-import { atLeast } from "../actors.ts";
+import { atLeast, isOpenTo } from "../actors.ts";
 import type { Actor, Attribution, Role, Site, SiteWithRole, Visibility } from "../contracts.ts";
 import { first, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
@@ -102,8 +102,7 @@ async function accessOf(
   const member = userId && (await membership(control, site.id, userId));
   if (member) return asMember(member);
   const belongs = "guest" in actor && !actor.guest;
-  const open = site.visibility === "public" || (site.visibility === "organization" && belongs);
-  return open ? { role: "viewer", membership: null } : null;
+  return isOpenTo(site.visibility, belongs) ? { role: "viewer", membership: null } : null;
 }
 
 /** The site, if the actor has at least `minimum` on it. Does not check an agent's scopes. */

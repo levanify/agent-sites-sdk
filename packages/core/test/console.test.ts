@@ -80,7 +80,9 @@ describe("every page", () => {
       const actions = new Set([...page.matchAll(/name="do" value="([^"]+)"/g)].map(([, it]) => it));
       buttons += actions.size;
       for (const action of actions) {
-        const answer = await (await post(fixture(), path, { ...choices, do: action as string })).text();
+        const answer = await (
+          await post(fixture(), path, { ...choices, do: action as string })
+        ).text();
         expect(answer, `${path}: ${action}`).not.toContain(UNKNOWN);
       }
     }

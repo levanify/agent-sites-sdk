@@ -25,6 +25,8 @@ export function memorySql(): Sql {
       db.exec("BEGIN");
       try {
         const results: SqlResult[] = statements.map(({ sql, params = [] }) => {
+          // D1 refuses more, and nothing else here would notice before that.
+          if (params.length > 100) throw new Error(`${params.length} parameters in: ${sql}`);
           const prepared = db.prepare(sql);
           const rows = prepared.all(...params) as SqlResult["rows"];
           const { n } = db.prepare("SELECT changes() AS n").get() as { n: number };

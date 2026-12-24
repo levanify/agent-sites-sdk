@@ -1,6 +1,6 @@
 /** `{app}/open/{siteId}`: hands a console sign-in to a site, which cannot see the console's cookie. */
 
-import { atLeast } from "../actors.ts";
+import { atLeast, isOpenTo } from "../actors.ts";
 import type { Role, Site } from "../contracts.ts";
 import type { Context } from "../platform.ts";
 import { page, redirect, requireSameOrigin, returnPath, siteOrigin } from "./respond.ts";
@@ -13,8 +13,7 @@ export function canOpen(
   role: Role | null,
 ): boolean {
   if (draft) return atLeast(role, "editor");
-  if (site.visibility === "public") return true;
-  return role !== null || (site.visibility === "organization" && belongsHere);
+  return role !== null || isOpenTo(site.visibility, belongsHere);
 }
 
 export async function handleOpen(

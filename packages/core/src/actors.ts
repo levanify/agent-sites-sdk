@@ -1,4 +1,4 @@
-import type { Actor, Attribution, Role, Scope } from "./contracts.ts";
+import type { Actor, Attribution, Role, Scope, Visibility } from "./contracts.ts";
 import { SiteError } from "./errors.ts";
 
 const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
@@ -40,6 +40,10 @@ export function attribute(actor: Actor, role: Role | null): Attribution {
       };
   }
 }
+
+/** Whom the setting alone lets in, without being added. `belongsHere`: a member of this server. */
+export const isOpenTo = (visibility: Visibility, belongsHere: boolean) =>
+  visibility === "public" || (visibility === "organization" && belongsHere);
 
 /** Agents need the scope as well as the role. People and the system are not scoped. */
 export function requireScope(actor: Actor, scope: Scope): void {

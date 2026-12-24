@@ -189,7 +189,7 @@ export function collection<T extends object = Record<string, unknown>>(
         if (stopped) return;
         if (checkAgain) {
           checkAgain = false;
-          check();
+          void check();
         } else if (!document.hidden)
           timer = setTimeout(check, Math.min(POLL_MS * 2 ** failures, SLOWEST_POLL_MS));
         // Last, so that an error thrown by the page's own code does not end the watch.
@@ -202,7 +202,7 @@ export function collection<T extends object = Record<string, unknown>>(
       watchers.set(name, others.add(check));
       document.addEventListener("visibilitychange", onVisibility);
       window.addEventListener("focus", check);
-      check();
+      void check();
       return {
         stop() {
           stopped = true;
