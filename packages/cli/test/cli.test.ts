@@ -20,6 +20,8 @@ import {
   vi,
 } from "vitest";
 import type { FileChange } from "../../core/src/contracts.ts";
+import type { Archive } from "../src/archive.ts";
+import { compare } from "../src/commands.ts";
 import { run, shell, startServer, type TestServer } from "./support.ts";
 
 // Each command is a process of its own, which is slow on a busy machine.
@@ -162,6 +164,14 @@ describe("working on a site from a folder", () => {
     const { files } = await sites.unchecked.version(made.id, 2);
     expect(Object.keys(files).sort()).toEqual(["index.html", "site.json"]);
     expect((await cli(["list"])).out).toMatch(/^trip\s+owner\s+private\s+live\s/);
+  });
+
+  test("a folder that holds an export is for import, with or without its data", async () => {
+    await put({ "old/archive.json": "{}", "old/files/index.html": "<p>Hi</p>" });
+    const { code, error } = await json(["create", "old"]);
+    expect(code).toBe(2);
+    expect(error.message).toContain("agent-sites import");
+    expect((await json(["list"])).sites).toEqual([]);
   });
 
   test("an empty folder starts from a starter", async () => {
@@ -835,6 +845,18 @@ describe("moving", () => {
     expect(error.compared.filter((row: { same: boolean }) => !row.same)).toMatchObject([
       { what: "data stops", source: { count: 40 }, copy: { count: 39 } },
     ]);
+  });
+
+  test("a server that does not say which source stored a document is no difference", async () => {
+    const line = { id: "a", data: { n: 1 }, createdAt: "t", updatedAt: "t", outside: true };
+    const holding = (document: object): Archive => ({
+      files: new Map(),
+      info: null,
+      data: new Map([["feed", new TextEncoder().encode(`${JSON.stringify(document)}\n`)]]),
+    });
+    const source = holding({ ...line, origin: "source", source: "weather" });
+    const rows = compare(source, holding({ ...line, origin: "import" }));
+    expect(rows.map(({ same }) => same)).toEqual([true, true]);
   });
 
   test("export writes an archive that imports again, and overwrites nothing", async () => {

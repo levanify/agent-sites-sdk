@@ -42,6 +42,8 @@ test("a draft and who made it are shown to editors only", async () => {
     const page = await open(reader, path);
     expect(page.status, reader.name).toBe(200);
     expect(page.html, reader.name).not.toContain("secret_plans");
+    // Nor anything untrue in its place.
+    expect(page.html, reader.name).not.toContain("stores no data");
   }
   expect((await open(ann, path)).html).toContain("secret_plans");
 

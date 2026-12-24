@@ -702,3 +702,10 @@ test("secrets are encrypted for one site, name, host and master key", async () =
   expect((await other.refresh(owner, "s1", "feed")).message).toContain("can no longer be read");
   expect(requests).toHaveLength(0);
 });
+
+test("only editors see how the sources are doing", async () => {
+  await site("s1", { feed: { url: URL_A, into: "items" } });
+  const { sources } = context.services;
+  expect(await sources.status(editor, "s1")).toHaveLength(1);
+  await expect(sources.status(viewer, "s1")).rejects.toMatchObject({ code: "not_found" });
+});

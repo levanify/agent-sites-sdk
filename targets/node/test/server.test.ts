@@ -1,5 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,3 +49,21 @@ test("generated keys are readable by their owner only", async () => {
   expect((await stat(file)).mode & 0o777).toBe(0o600);
   expect(JSON.parse(await readFile(file, "utf8"))).toHaveProperty("MASTER_KEY");
 });
+
+test("a stop waits for the request under way, not for its connection to go idle", async () => {
+  const port = 8794;
+  const { command, args, env } = server({ PORT: String(port) });
+  const running = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "inherit"] });
+  const exited = once(running, "exit");
+  await once(running.stdout, "data");
+  const socket = connect(port, "127.0.0.1");
+  // Like a load balancer, this keeps its connection open. The body is still on its way.
+  socket.write(`POST /signin HTTP/1.1\r\nHost: localhost:${port}\r\nContent-Length: 4\r\n\r\nab`);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  running.kill("SIGTERM");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const answered = once(socket, "data");
+  socket.write("cd");
+  expect(String((await answered)[0])).toMatch(/^HTTP\/1\.1 \d+/);
+  expect(await exited).toEqual([0, null]);
+}, 30_000);
