@@ -3,6 +3,8 @@ import {
   ARCHIVE,
   type ArchivedDocument,
   type ArchiveInfo,
+  type ArchivePlace,
+  dataPath,
   FORMAT_VERSION,
   LIMITS,
   MANIFEST_PATH,
@@ -22,13 +24,7 @@ import { SiteError } from "../errors.ts";
 import { hashBytes, hashToken, newToken } from "../ids.ts";
 import type { Context } from "../platform.ts";
 import { open } from "./access.ts";
-import {
-  type Archive,
-  type ArchiveEntry,
-  openArchive,
-  type Place,
-  writeArchive,
-} from "./archive.ts";
+import { type Archive, type ArchiveEntry, openArchive, writeArchive } from "./archive.ts";
 import { checkFiles, checkMessage, readManifest } from "./check.ts";
 import { moveToTrash } from "./trash.ts";
 import { blobKey, openForCommit, PARALLEL_UPLOADS, saveVersion } from "./versions.ts";
@@ -92,13 +88,10 @@ function* readDocuments(path: string, bytes: Uint8Array): Generator<ArchivedDocu
 async function* documentsOf(archive: Archive, collection: string) {
   for await (const { place, bytes } of archive.entries())
     if (place.kind === "data" && place.collection === collection)
-      yield* readDocuments(partPath(place), await bytes());
+      yield* readDocuments(dataPath(place.collection, place.part), await bytes());
 }
 
-const partPath = ({ collection, part }: { collection: string; part: number }) =>
-  `${ARCHIVE.data}${collection}${part === 1 ? "" : `.${part}`}.jsonl`;
-
-const isManifest = (place: Place) => place.kind === "file" && place.path === MANIFEST_PATH;
+const isManifest = (place: ArchivePlace) => place.kind === "file" && place.path === MANIFEST_PATH;
 
 export function createTransfer(context: Context): TransferService {
   const { ports, config, services } = context;
@@ -215,7 +208,7 @@ export function createTransfer(context: Context): TransferService {
       let body: Uint8Array[] = [];
       let size = 0;
       const entry = () => ({
-        path: partPath({ collection, part }),
+        path: dataPath(collection, part),
         size,
         body,
       });
@@ -361,7 +354,8 @@ export function createTransfer(context: Context): TransferService {
         if (isManifest(place)) texts.manifest = new TextDecoder().decode(await bytes());
         if (place.kind === "info") texts.info = new TextDecoder().decode(await bytes());
         if (place.kind === "data")
-          for (const _ of readDocuments(partPath(place), await bytes())) count++;
+          for (const _ of readDocuments(dataPath(place.collection, place.part), await bytes()))
+            count++;
       }
       const manifest = readManifest(texts.manifest);
       const about = texts.info === null ? null : Info.safeParse(parseJson(texts.info));
@@ -380,7 +374,7 @@ export function createTransfer(context: Context): TransferService {
         const files = await storeFiles(archive, site.id, new Set());
         for await (const { place, bytes } of archive.entries())
           if (place.kind === "data" && !inParts.includes(place.collection)) {
-            const documents = readDocuments(partPath(place), await bytes());
+            const documents = readDocuments(dataPath(place.collection, place.part), await bytes());
             await services.data.importAll(ctx, place.collection, documents);
           }
         for (const collection of inParts)

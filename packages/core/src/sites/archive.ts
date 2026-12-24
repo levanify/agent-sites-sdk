@@ -20,8 +20,6 @@ const MAX_ENTRIES = LIMITS.filesPerSite + 1_000;
 const PATH_LENGTH = 2 * LIMITS.pathLength;
 const SLICE = 64 * 1024;
 
-export type Place = ArchivePlace;
-
 interface Entry<Where> {
   place: Where;
   /** Reads the contents into memory. Only possible before going on to the next entry. */
@@ -35,7 +33,7 @@ export interface Archive {
   collections: Map<string, number>;
   dataBytes: number;
   /** Goes through the archive from the start, each time it is called. */
-  entries(): AsyncGenerator<Entry<Place>>;
+  entries(): AsyncGenerator<Entry<ArchivePlace>>;
 }
 
 const limit = (message: string) => new SiteError("limit", message);

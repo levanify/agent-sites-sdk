@@ -1,11 +1,5 @@
 import { env } from "cloudflare:workers";
-import {
-  ConfigError,
-  createPlatform,
-  type Env,
-  migrate,
-  readConfig,
-} from "@agent-sites/core";
+import { ConfigError, createPlatform, type Env, migrate, readConfig } from "@agent-sites/core";
 import { type Bindings, createPorts } from "./ports.ts";
 
 export { SiteData } from "./site-data.ts";
