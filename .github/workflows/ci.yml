@@ -48,13 +48,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: packages
-            command: pnpm exec vitest run packages
+          # Whatever has no entry below, so a new target is tested without a change here.
+          - name: packages and new targets
+            command: pnpm exec vitest run --exclude 'targets/{node,cloudflare}/**'
           - name: Cloudflare runtime
             command: pnpm exec vitest run targets/cloudflare
           # Starts its own Postgres, S3 server and Azurite, the same way as on a laptop.
           - name: Node with SQLite, Postgres, S3 and Azure Blob
             command: pnpm --filter @agent-sites/node test:containers
+            node: 24 # As in the Dockerfile.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,7 +64,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: ${{ matrix.node || 22 }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: ${{ matrix.command }}
