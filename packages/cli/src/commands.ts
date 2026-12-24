@@ -326,7 +326,10 @@ export async function importSite(
     );
   const { bundle, findings, title } = await readBundle(path);
   const plainName = basename(resolve(path)).replace(/\.(tar\.gz|tgz|html?)$/i, "");
-  let files = withManifest(bundle.files, options.name ?? title ?? plainName);
+  // An export without one is what a viewer downloads. A new one would hide that it is not whole.
+  let files = bundle.info
+    ? bundle.files
+    : withManifest(bundle.files, options.name ?? title ?? plainName);
   const data = new Map(bundle.data);
   let added = false;
   if (options.data && options.collection) {

@@ -9,11 +9,19 @@ import { z } from "zod";
 import { type DocumentSchema, schemaProblems } from "./schema.ts";
 import { TooMuchWork, Work } from "./work.ts";
 
+export {
+  ARCHIVE,
+  type ArchiveLayout,
+  type ArchivePlace,
+  archiveLayout,
+  dataPath,
+  isArchiveJunk,
+  MANIFEST_PATH,
+} from "./archive.ts";
 export { type DocumentSchema, schemaValidator } from "./schema.ts";
 export { TooMuchWork, Work } from "./work.ts";
 
 export const FORMAT_VERSION = 1;
-export const MANIFEST_PATH = "site.json";
 
 /** Published limits. Every host enforces the same numbers, so a site that fits one fits all. */
 export const LIMITS = {
@@ -286,20 +294,6 @@ export function pathProblem(path: string): string | null {
   if (path === "_sites" || path.startsWith("_sites/")) return "_sites/ is reserved for the host";
   return null;
 }
-
-/** Layout of an export archive (.tar.gz). An export from any host imports into any other. */
-export const ARCHIVE = {
-  /** Site files live under this folder, site.json included. */
-  files: "files/",
-  /**
-   * JSON Lines by collection: `data/<collection>.jsonl`, each line an ArchivedDocument. A large
-   * collection continues in `data/<collection>.2.jsonl`, `.3.jsonl` and so on. Collections that
-   * site.json no longer declares are included.
-   */
-  data: "data/",
-  /** ArchiveInfo as JSON. */
-  info: "archive.json",
-} as const;
 
 export interface ArchivedDocument {
   id: string;

@@ -4,7 +4,10 @@ import { gunzip, gzip } from "node:zlib";
 import {
   ARCHIVE,
   type ArchiveInfo,
+  archiveLayout,
+  dataPath,
   FORMAT_VERSION,
+  isArchiveJunk,
   LIMITS,
   MANIFEST_PATH,
 } from "@agent-sites/format";
@@ -38,7 +41,7 @@ export async function pack({ files, info, data }: Archive): Promise<Uint8Array> 
     for (const [path, bytes] of files) entries.set(ARCHIVE.files + path, bytes);
     for (const [collection, bytes] of data)
       for (const [index, part] of split(bytes).entries())
-        entries.set(`${ARCHIVE.data}${collection}${index ? `.${index + 1}` : ""}.jsonl`, part);
+        entries.set(dataPath(collection, index + 1), part);
   }
   const tar = await packTar(
     [...entries].map(([name, body]) => ({
@@ -91,50 +94,49 @@ export async function unpack(bytes: Uint8Array): Promise<Archive> {
   } catch {
     throw new CliError("failed", "This is not a complete .tar.gz file.");
   }
-  let entries: Files = new Map();
+  const entries: Files = new Map();
   for (const { header, data } of unpacked) {
     const path = header.name.replace(/^(\.\/+)+/, "");
-    if (header.type === "file") entries.set(path, data ?? new Uint8Array());
-    // node_modules is left out of a site anyway, and is full of links.
-    else if (header.type !== "directory" && !isHidden(path))
+    if (header.type === "directory" || isArchiveJunk(path)) continue;
+    if (header.type === "file") {
+      if (entries.has(path))
+        throw new CliError("failed", `"${path}" is in the archive twice. Keep one of them.`);
+      entries.set(path, data ?? new Uint8Array());
+    }
+    // Hidden files are left out of a site anyway.
+    else if (!isHidden(path))
       throw new CliError(
         "failed",
         `"${path}" in the archive is a ${header.type}. Only plain files can be used; to pack what links point to, add -h to the tar command.`,
       );
   }
-
-  // Made with `tar czf site.tar.gz my-site`: everything is in one folder.
-  const top = `${[...entries.keys()][0]?.split("/")[0]}/`;
-  if (
-    [...entries.keys()].every((path) => path.startsWith(top)) &&
-    [MANIFEST_PATH, ARCHIVE.info, "index.html"].some((path) => entries.has(top + path))
-  )
-    entries = new Map([...entries].map(([path, body]) => [path.slice(top.length), body]));
-  return asExport(entries) ?? plain(entries);
+  return arrange(entries);
 }
 
 /** Also for a folder on disk in the layout of an unpacked export, such as the ones in examples/. */
 export function asExport(entries: Files): Archive | null {
-  const info = entries.get(ARCHIVE.info);
-  if (!info || entries.has(MANIFEST_PATH) || !entries.has(ARCHIVE.files + MANIFEST_PATH))
-    return null;
-  const archive: Archive = { files: new Map(), info, data: new Map() };
-  const parts: { collection: string; part: number; bytes: Uint8Array }[] = [];
-  for (const [path, bytes] of entries) {
-    if (path.startsWith(ARCHIVE.files)) archive.files.set(path.slice(ARCHIVE.files.length), bytes);
-    if (!path.startsWith(ARCHIVE.data)) continue;
-    // A large collection comes as stops.jsonl, stops.2.jsonl and so on.
-    const [, collection, part = "1"] =
-      /^([a-z][a-z0-9_-]{0,62})(?:\.(\d+))?\.jsonl$/.exec(path.slice(ARCHIVE.data.length)) ?? [];
-    if (!collection)
-      throw new CliError("failed", `"${path}" in the export is not a file of any collection.`);
-    parts.push({ collection, part: Number(part), bytes });
+  const archive = arrange(entries);
+  return archive.info ? archive : null;
+}
+
+function arrange(entries: Files): Archive {
+  // A page without a site.json is enough here: importing it makes one.
+  const markers = [MANIFEST_PATH, ARCHIVE.info, "index.html"];
+  const layout = archiveLayout([...entries.keys()], markers);
+  if (!layout.ok) throw new CliError("failed", layout.problem);
+  const archive = plain(new Map());
+  const parts = new Map<string, Uint8Array[]>();
+  for (const [path, place] of layout.places) {
+    const bytes = entries.get(path) as Uint8Array;
+    if (place.kind === "info") archive.info = bytes;
+    if (place.kind === "file") archive.files.set(place.path, bytes);
+    if (place.kind === "data") {
+      const found = parts.get(place.collection) ?? [];
+      found[place.part - 1] = bytes;
+      parts.set(place.collection, found);
+    }
   }
-  for (const { collection, bytes } of parts.sort((a, b) => a.part - b.part))
-    archive.data.set(
-      collection,
-      Buffer.concat([archive.data.get(collection) ?? new Uint8Array(), bytes]),
-    );
+  for (const [collection, found] of parts) archive.data.set(collection, Buffer.concat(found));
   return archive;
 }
 

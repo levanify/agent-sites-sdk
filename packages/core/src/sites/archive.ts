@@ -5,7 +5,7 @@
  * A Worker has 128 MB of memory, and the compressed body may take half of it. So an archive is read
  * several times over, first for its paths and then for its contents, with one file held at a time.
  */
-import { ARCHIVE, LIMITS, MANIFEST_PATH } from "@agent-sites/format";
+import { type ArchivePlace, archiveLayout, isArchiveJunk, LIMITS } from "@agent-sites/format";
 import { createTarDecoder, createTarPacker, type TarHeader } from "modern-tar";
 import { SiteError } from "../errors.ts";
 
@@ -20,11 +20,7 @@ const MAX_ENTRIES = LIMITS.filesPerSite + 1_000;
 const PATH_LENGTH = 2 * LIMITS.pathLength;
 const SLICE = 64 * 1024;
 
-/** What an entry is, once the layout of the whole archive is known. */
-export type Place =
-  | { kind: "info" }
-  | { kind: "file"; path: string }
-  | { kind: "data"; collection: string; part: number };
+export type Place = ArchivePlace;
 
 interface Entry<Where> {
   place: Where;
@@ -104,17 +100,12 @@ async function collect(stream: ReadableStream<Uint8Array>, size: number): Promis
   return bytes;
 }
 
-const isMacJunk = (path: string) => /(^|\/)(\._[^/]*|\.DS_Store)$/.test(path);
-const isToolFolder = (path: string) => /(^|\/)(node_modules|\.git)(\/|$)/.test(path);
-/** Where an export keeps site files. There a folder called node_modules was committed on purpose. */
-const inExport = (path: string) => /^([^/]+\/)?files\//.test(path);
 const isData = (path: string) => /^([^/]+\/)?data\/[^/]+\.jsonl$/.test(path);
 const withoutDot = (name: string) => name.replace(/^(\.\/+)+/, "");
 
 /** Whether an entry could belong to a site. Throws if it has no place in any archive. */
 function keep(path: string, type: TarHeader["type"]): boolean {
-  if (isMacJunk(path) || (isToolFolder(path) && !inExport(path))) return false;
-  if (type === "directory") return false;
+  if (isArchiveJunk(path) || type === "directory") return false;
   if (path.length > PATH_LENGTH)
     throw new SiteError(
       "invalid",
@@ -190,41 +181,15 @@ async function listPadded(padded: Uint8Array) {
   );
 }
 
-/** Tells what each path is, from the paths alone. Null for what is left out. */
-function layout(paths: string[]): (path: string) => Place | null {
-  // Only a folder that visibly holds a site is taken off. A lone "assets/" is part of the paths.
-  const folder = `${paths[0]?.split("/")[0]}/`;
-  const wrapped =
-    paths.every((path) => path.startsWith(folder)) &&
-    [MANIFEST_PATH, ARCHIVE.info].some((name) => paths.includes(folder + name));
-  const top = wrapped ? folder : "";
-  const isExport =
-    paths.includes(top + ARCHIVE.info) &&
-    paths.every((path) =>
-      [ARCHIVE.info, ARCHIVE.files, ARCHIVE.data].some((name) => path.startsWith(top + name)),
-    );
-  return (full) => {
-    const path = full.slice(top.length);
-    if (!isExport) return isToolFolder(path) ? null : { kind: "file", path };
-    if (path === ARCHIVE.info) return { kind: "info" };
-    if (path.startsWith(ARCHIVE.files))
-      return { kind: "file", path: path.slice(ARCHIVE.files.length) };
-    const data = /^([a-z][a-z0-9_-]{0,62})(?:\.([2-9]|[1-9]\d{1,5}))?\.jsonl$/.exec(
-      path.slice(ARCHIVE.data.length),
-    );
-    if (!data)
-      throw new SiteError("invalid", `"${path}" in the archive is not a file of any collection.`);
-    return { kind: "data", collection: data[1] as string, part: Number(data[2] ?? 1) };
-  };
-}
-
 export async function openArchive(padded: Uint8Array): Promise<Archive> {
   if (padded.length > LIMITS.archiveBytes)
     throw limit(
       `The archive is ${padded.length} bytes compressed; at most ${LIMITS.archiveBytes} are allowed.`,
     );
   const { body, sizes } = await listPadded(padded);
-  const placeOf = layout([...sizes.keys()]);
+  const layout = archiveLayout([...sizes.keys()]);
+  if (!layout.ok) throw new SiteError("invalid", layout.problem);
+  const { places } = layout;
   const archive: Archive = {
     files: new Map(),
     collections: new Map(),
@@ -232,27 +197,18 @@ export async function openArchive(padded: Uint8Array): Promise<Archive> {
     async *entries() {
       for await (const { place: header, bytes } of scan(body)) {
         const path = withoutDot(header.name);
-        const place = keep(path, header.type) && placeOf(path);
+        const place = keep(path, header.type) && places.get(path);
         if (place) yield { place, bytes };
       }
     },
   };
-  const last = new Map<string, number>();
   for (const [path, size] of sizes) {
-    const place = placeOf(path);
+    const place = places.get(path);
     if (place?.kind === "file") archive.files.set(place.path, { size });
     if (place?.kind !== "data") continue;
-    const { collection, part } = place;
-    archive.collections.set(collection, (archive.collections.get(collection) ?? 0) + 1);
-    last.set(collection, Math.max(last.get(collection) ?? 0, part));
+    archive.collections.set(place.collection, (archive.collections.get(place.collection) ?? 0) + 1);
     archive.dataBytes += size;
   }
-  for (const [collection, parts] of archive.collections)
-    if (last.get(collection) !== parts)
-      throw new SiteError(
-        "invalid",
-        `A file of the collection "${collection}" is missing from the archive. Export the site again.`,
-      );
   return archive;
 }
 
