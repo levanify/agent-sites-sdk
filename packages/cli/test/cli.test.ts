@@ -174,6 +174,24 @@ describe("working on a site from a folder", () => {
     expect(site.draftVersion).toBe(2);
   });
 
+  test("a push whose reply was lost is finished by the next one", async () => {
+    await put({ "mine/index.html": "one", "mine/old.txt": "old" });
+    await cli(["create", "mine", "--name", "Shared"]);
+    await rm(at("mine/old.txt"));
+    await put({ "mine/index.html": "two" });
+    server.loseReplyTo("PUT");
+    expect((await cli(["push", "mine"])).code).toBe(1);
+
+    expect(await json(["push", "mine", "--publish"])).toMatchObject({
+      code: 0,
+      version: 2,
+      published: { version: 2 },
+    });
+    expect(await json(["push", "mine"])).toMatchObject({ code: 0, version: 2, changed: [] });
+    const site = await server.platform.services.sites.get(server.owner, "shared");
+    expect(site.draftVersion).toBe(2);
+  });
+
   test("pull updates an untouched folder and refuses one with changes", async () => {
     await cli(["create", "a", "--name", "Shared"]);
     await cli(["pull", "shared", "b"]);

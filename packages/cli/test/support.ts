@@ -14,12 +14,15 @@ export interface TestServer {
   key(scopes?: Scope[]): Promise<string>;
   /** Every request, as "METHOD path authorization". */
   seen: string[];
+  /** Does the next request with this method, then drops the connection instead of answering. */
+  loseReplyTo(method: string): void;
   close(): Promise<void>;
 }
 
 export async function startServer(): Promise<TestServer> {
   let platform: Platform;
   const seen: string[] = [];
+  let losing: string | null = null;
   const http: Server = createServer(async (incoming, outgoing) => {
     const chunks: Buffer[] = [];
     for await (const chunk of incoming) chunks.push(chunk);
@@ -32,6 +35,11 @@ export async function startServer(): Promise<TestServer> {
         ...(chunks.length && { body: Buffer.concat(chunks) }),
       }),
     );
+    if (method === losing) {
+      losing = null;
+      outgoing.destroy();
+      return;
+    }
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
     outgoing.end(Buffer.from(await response.arrayBuffer()));
   });
@@ -65,6 +73,9 @@ export async function startServer(): Promise<TestServer> {
     async key(scopes = ["read", "write", "publish"]) {
       const input = { name: "Laptop", scopes, siteIds: null };
       return (await platform.services.auth.createApiKey(owner, input)).key;
+    },
+    loseReplyTo(method) {
+      losing = method;
     },
     close: () =>
       new Promise((resolve) => {
