@@ -950,12 +950,13 @@ async function change(visit: Visit, id: string, form: FormData): Promise<Respons
       await sources.deleteSecret(user, id, text(form, "name", "the name of the secret"));
       return done(here, "secret-deleted");
     case "rename": {
-      await sites.rename(user, id, {
+      const renamed = await sites.rename(user, id, {
         name: text(form, "name", "a name"),
         // Editors get no address field; only the owner may change it.
         ...(form.has("slug") && { slug: text(form, "slug", "an address") }),
       });
-      return done(here, "renamed");
+      // `here` may be the old address.
+      return done(`/sites/${renamed.id}`, "renamed");
     }
     case "trash":
       await sites.trash(user, id);
