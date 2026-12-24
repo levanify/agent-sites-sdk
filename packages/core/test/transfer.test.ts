@@ -381,6 +381,39 @@ describe("export and import", () => {
     expect(await files(copy.id)).toEqual(await files(site.id));
   });
 
+  test("a source still tidies up its own rows after the site has moved", async () => {
+    const { context, ports, sites, transfer } = await setup();
+    let rows = [{ id: "a" }, { id: "b" }];
+    ports.outbound = async () => Response.json(rows);
+    const site = await sites.create(ann, { name: "Trip" });
+    const source = { url: "https://api.example.com/", into: "stops", mode: "rows", key: "id" };
+    await sites.commit(ann, site.id, {
+      baseVersion: 0,
+      message: "",
+      changes: [
+        { path: "site.json", content: manifest({ collections, sources: { list: source } }) },
+      ],
+    });
+    expect(await context.services.sources.refresh(ann, site.id, "list")).toMatchObject({
+      state: "ok",
+    });
+    const link = await transfer.createDownload(ann, site.id, { includeData: true });
+    const archive = await (await transfer.sendDownload(tokenOf(link))).arrayBuffer();
+    const copy = await transfer.importSite(ann, new Uint8Array(archive), {});
+
+    rows = [{ id: "a" }];
+    await context.services.sources.refresh(ann, copy.id, "list");
+    const version = await sites.readVersion(await sites.get(ann, copy.id));
+    const ctx = {
+      siteId: copy.id,
+      manifest: version.manifest,
+      actor: ann,
+      membership: "owner" as const,
+    };
+    const { documents } = await context.services.data.query(ctx, "stops", {});
+    expect(documents.map(({ data }) => data)).toEqual([{ id: "a" }]);
+  });
+
   test("documents of a collection that site.json has dropped move too", async () => {
     const { context, sites, transfer } = await setup();
     const { data } = context.services;
