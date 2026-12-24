@@ -115,7 +115,11 @@ async function stage(
 const BATCH = 50;
 
 function readArchived(document: ArchivedDocument, where: string): DocumentRow {
-  const by = attribute({ kind: "system", reason: "import" }, null);
+  const { source } = document;
+  const by = attribute(
+    { kind: "system", ...(source ? { reason: "source", source } : { reason: "import" }) },
+    null,
+  );
   checkId(document.id, where);
   return {
     id: document.id,

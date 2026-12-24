@@ -47,12 +47,10 @@ export interface VisitorActor {
   visitorId: string;
 }
 /** The host itself: scheduled refreshes, imports. */
-export interface SystemActor {
-  kind: "system";
-  reason: "source" | "import" | "schedule";
-  /** Name of the source, when `reason` is "source". */
-  source?: string;
-}
+export type SystemActor = { kind: "system" } & (
+  | { reason: "import" | "schedule" }
+  | { reason: "source" /** Its name in site.json. */; source: string }
+);
 export type Actor = UserActor | AgentActor | VisitorActor | SystemActor;
 
 /** Stored with every version, document and activity entry. */

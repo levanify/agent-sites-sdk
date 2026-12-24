@@ -30,8 +30,8 @@ export function attribute(actor: Actor, role: Role | null): Attribution {
       if (actor.reason === "source")
         return {
           origin: "source",
-          id: `source:${actor.source ?? ""}`,
-          label: `Source ${actor.source ?? ""}`.trim(),
+          id: `source:${actor.source}`,
+          label: `Source ${actor.source}`,
         };
       return {
         origin: "import",

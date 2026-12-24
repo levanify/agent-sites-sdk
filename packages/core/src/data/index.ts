@@ -109,15 +109,18 @@ export function createData({ ports }: Context): DataService {
           dbOf(ctx),
           sql`SELECT * FROM documents WHERE site_id = ${ctx.siteId} AND collection = ${collection} AND id > ${after} ORDER BY id LIMIT ${EXPORT_PAGE}`,
         );
-        for (const row of rows)
+        for (const row of rows) {
+          const by = JSON.parse(row.attribution) as Attribution;
           yield {
             id: row.id,
             data: JSON.parse(row.data),
             createdAt: row.created_at,
             updatedAt: row.updated_at,
-            origin: (JSON.parse(row.attribution) as Attribution).origin,
+            origin: by.origin,
             outside: row.outside === 1,
+            ...(by.origin === "source" && { source: by.id.slice("source:".length) }),
           };
+        }
         const last = rows.at(-1);
         if (!last || rows.length < EXPORT_PAGE) return;
         after = last.id;

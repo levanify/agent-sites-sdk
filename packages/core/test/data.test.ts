@@ -37,7 +37,7 @@ test("who passes which rule", () => {
   );
   expect(passes({ actor: user("u"), membership: "editor" }, "user:x")).toBe(everything);
   expect(passes({ actor: agent("u", []), membership: "owner" }, "user:x")).toBe(everything);
-  expect(passes({ actor: { kind: "system", reason: "source" }, membership: null }, "x")).toBe(
+  expect(passes({ actor: { kind: "system", reason: "import" }, membership: null }, "x")).toBe(
     everything,
   );
 });

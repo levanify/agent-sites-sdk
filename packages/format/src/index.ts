@@ -310,6 +310,11 @@ export interface ArchivedDocument {
   origin: Origin;
   /** Some of it may have been written by a visitor or an outside service. Missing means true. */
   outside?: boolean;
+  /**
+   * Name of the source that stored it. After an import the document still belongs to that source,
+   * which deletes it once it no longer returns it.
+   */
+  source?: string;
 }
 
 export interface ArchiveInfo {

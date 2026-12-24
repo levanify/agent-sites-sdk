@@ -60,6 +60,7 @@ const Line = z.object({
   updatedAt: z.iso.datetime(),
   origin: z.enum(["member", "agent", "visitor", "source", "import"]),
   outside: z.boolean().optional(),
+  source: z.string().max(63).optional(),
 }) satisfies z.ZodType<ArchivedDocument>;
 
 const parseJson = (text: string): unknown => {

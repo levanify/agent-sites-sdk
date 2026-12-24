@@ -1,5 +1,6 @@
 import { LIMITS, type Source } from "@agent-sites/format";
-import type { DataContext, Write } from "../contracts.ts";
+import { attribute } from "../actors.ts";
+import type { DataContext, SystemActor, Write } from "../contracts.ts";
 import { all, chunks, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import type { Context } from "../platform.ts";
@@ -19,6 +20,8 @@ export async function store(
   },
 ): Promise<{ changed: number; deleted: number }> {
   const { siteId, manifest, name, source, documents } = input;
+  const actor: SystemActor = { kind: "system", reason: "source", source: name };
+  const author = attribute(actor, null).id;
   const collection = source.into;
   const ids = [...documents.keys()];
 
@@ -35,7 +38,7 @@ export async function store(
   const stored = new Map(
     found
       .flatMap(({ rows }) => rows)
-      .filter((row) => row.author_id === `source:${name}`)
+      .filter((row) => row.author_id === author)
       .map((row) => [row.id, row.data]),
   );
   const prune = source.mode === "rows" && source.prune;
@@ -43,7 +46,7 @@ export async function store(
     ? await all<{ id: string }>(
         db,
         sql`SELECT id FROM documents WHERE site_id = ${siteId} AND collection = ${collection}
-            AND author_id = ${`source:${name}`}`,
+            AND author_id = ${author}`,
       )
     : [];
 
@@ -63,7 +66,7 @@ export async function store(
   const context: DataContext = {
     siteId,
     manifest,
-    actor: { kind: "system", reason: "source", source: name },
+    actor,
     membership: "editor",
   };
   for (const writes of chunks([...upserts, ...deletes], LIMITS.writesPerBatch)) {
