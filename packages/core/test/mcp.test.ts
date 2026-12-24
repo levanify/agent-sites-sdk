@@ -381,6 +381,27 @@ describe("data", () => {
 });
 
 describe("permissions", () => {
+  test("a misspelled option is refused, not ignored", async () => {
+    const { connect, context } = await setup();
+    const { client, call, ok } = await connect(ann, { era: "legacy" });
+    await ok("create_site", { name: "Trip", slug: "trip", starter: "blank" });
+    await ok("publish_site", { site: "trip" });
+    await ok("edit_files", {
+      site: "trip",
+      base_version: 1,
+      message: "second",
+      changes: [{ path: "a.txt", content: "a" }],
+    });
+
+    const wrong = await call("publish_site", { site: "trip", version_number: 1 }).catch(String);
+    expect(JSON.stringify(wrong)).toContain("version_number");
+    expect((await context.services.sites.get(ann, "trip")).liveVersion).toBe(1);
+
+    const { tools } = await client.listTools();
+    for (const { name, inputSchema } of tools)
+      expect(inputSchema.additionalProperties, name).toBe(false);
+  });
+
   test("a tool without its scope is listed but fails with what to ask for", async () => {
     const { connect } = await setup();
     const { client, call } = await connect(ann, { scopes: ["read"] });
