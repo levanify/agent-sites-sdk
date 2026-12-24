@@ -128,6 +128,13 @@ export function changedSince(link: Link, files: Files): string[] {
     .sort();
 }
 
+export const sameFiles = (a: Files, b: Files) =>
+  a.size === b.size &&
+  [...a].every(([path, bytes]) => {
+    const other = b.get(path);
+    return other !== undefined && Buffer.compare(bytes, other) === 0;
+  });
+
 /** Why a path that is fine on a server cannot be used on a disk, or null. */
 export function diskProblem(path: string, platform: string = process.platform): string | null {
   const problem = pathProblem(path);

@@ -29,6 +29,7 @@ import {
   readFolder,
   readLink,
   replaceFiles,
+  sameFiles,
   sha256,
 } from "./folder.ts";
 import { pluginFiles, writePlugin } from "./plugin.ts";
@@ -188,9 +189,11 @@ export async function push(
       });
       ({ version } = await server.upload(url, await pack(plain(files))));
     } catch (error) {
-      throw error instanceof CliError && error.code === "conflict"
-        ? explainConflict(folder, link, changed, error)
-        : error;
+      if (!(error instanceof CliError && error.code === "conflict")) throw error;
+      // An earlier push may have arrived although its reply did not: then this is already saved.
+      const newest = await unpack(await server.download(link.site, false));
+      if (!sameFiles(newest.files, files)) throw explainConflict(folder, link, changed, error);
+      ({ version } = exportOf(newest.info));
     }
     const note = linkFile({ ...link, version }, files);
     await replaceFiles(folder, new Map([note]), { ours: [note[0]] });
