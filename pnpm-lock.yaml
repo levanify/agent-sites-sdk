@@ -32,6 +32,9 @@ importers:
 
   packages/cli:
     devDependencies:
+      '@agent-sites/core':
+        specifier: workspace:*
+        version: link:../core
       '@agent-sites/format':
         specifier: workspace:*
         version: link:../format

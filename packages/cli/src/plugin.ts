@@ -5,7 +5,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GUIDE } from "../../core/src/mcp/guide.ts";
+import { GUIDE } from "@agent-sites/core/guide";
 import packageJson from "../package.json" with { type: "json" };
 import { serverOrigin } from "./config.ts";
 import { CliError } from "./errors.ts";

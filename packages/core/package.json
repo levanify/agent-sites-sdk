@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts",
+    "./guide": "./src/mcp/guide.ts",
     "./testing": "./test/conformance.ts"
   },
   "dependencies": {
