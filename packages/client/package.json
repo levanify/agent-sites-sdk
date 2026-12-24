@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "The small browser library every site can import from /_sites/client.js.",
   "type": "module",
+  "private": true,
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts"

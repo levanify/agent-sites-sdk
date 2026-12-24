@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Everything that must behave the same on every cloud.",
   "type": "module",
+  "private": true,
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts",
