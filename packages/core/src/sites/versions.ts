@@ -1,5 +1,11 @@
 /** Commits, publishing and reading what was committed. */
-import { describeAccess, MANIFEST_PATH, type Manifest, secretsUsed } from "@agent-sites/format";
+import {
+  describeAccess,
+  MANIFEST_PATH,
+  type Manifest,
+  readStoredManifest,
+  secretsUsed,
+} from "@agent-sites/format";
 import { atLeast, attribute, requireScope } from "../actors.ts";
 import type {
   Actor,
@@ -149,7 +155,7 @@ export function createVersions(
       ...summary(row),
       // Without a prototype, so that looking up a path like "constructor" finds nothing.
       files: Object.assign(Object.create(null), JSON.parse(row.files)),
-      manifest: JSON.parse(row.manifest),
+      manifest: readStoredManifest(row.manifest),
     };
   }
 

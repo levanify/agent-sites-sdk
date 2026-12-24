@@ -19,6 +19,8 @@ import { blobKey } from "./versions.ts";
 
 const TRASH_DAYS = 30;
 const DELETE_AT_ONCE = 1_000;
+/** A version can list 2,000 files, and nothing limits how many versions a site has. */
+const VERSIONS_AT_ONCE = 50;
 const PURGES_PER_TICK = 10;
 
 /** Sites trashed before this can no longer be restored, only purged. */
@@ -83,12 +85,19 @@ export function createTrash(
 
 async function purge(ports: Ports, id: string): Promise<void> {
   const { control, blobs } = ports;
-  const versions = await all<{ files: string }>(
-    control,
-    sql`SELECT files FROM versions WHERE site_id = ${id}`,
-  );
-  const trees = versions.map(({ files }) => JSON.parse(files) as FileTree);
-  const hashes = new Set(trees.flatMap((tree) => Object.values(tree).map((entry) => entry.hash)));
+  const hashes = new Set<string>();
+  for (let last = 0, page = VERSIONS_AT_ONCE; page === VERSIONS_AT_ONCE; ) {
+    const versions = await all<{ number: number; files: string }>(
+      control,
+      sql`SELECT number, files FROM versions WHERE site_id = ${id} AND number > ${last}
+        ORDER BY number LIMIT ${VERSIONS_AT_ONCE}`,
+    );
+    for (const { number, files } of versions) {
+      for (const { hash } of Object.values(JSON.parse(files) as FileTree)) hashes.add(hash);
+      last = number;
+    }
+    page = versions.length;
+  }
   const keys = [...hashes].map((hash) => blobKey(id, hash));
   for (let i = 0; i < keys.length; i += DELETE_AT_ONCE)
     await blobs.delete(keys.slice(i, i + DELETE_AT_ONCE));
@@ -109,7 +118,8 @@ async function purge(ports: Ports, id: string): Promise<void> {
 /**
  * Delete for good what was trashed over 30 days ago, and return how many sites that was. Runs on
  * every tick beside the refreshes, so it does a little at a time and never throws. The site's row
- * goes last: a purge that fails halfway is tried again on the next tick.
+ * goes last: a purge that fails halfway is tried again on a later tick. In random order, so that sites
+ * that cannot be purged do not hold up the others for ever.
  */
 export async function purgeTrash({ ports }: Context): Promise<number> {
   let purged = 0;
@@ -117,7 +127,7 @@ export async function purgeTrash({ ports }: Context): Promise<number> {
     const sites = await all<{ id: string }>(
       ports.control,
       sql`SELECT id FROM sites WHERE trashed_at <= ${cutoff(ports)}
-        ORDER BY trashed_at LIMIT ${PURGES_PER_TICK}`,
+        ORDER BY random() LIMIT ${PURGES_PER_TICK}`,
     );
     for (const { id } of sites)
       try {

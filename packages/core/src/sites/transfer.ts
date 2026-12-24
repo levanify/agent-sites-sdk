@@ -9,7 +9,7 @@ import {
   type Manifest,
 } from "@agent-sites/format";
 import { z } from "zod";
-import { atLeast, requireMember, requireScope } from "../actors.ts";
+import { requireMember, requireScope } from "../actors.ts";
 import type {
   AgentActor,
   DataContext,

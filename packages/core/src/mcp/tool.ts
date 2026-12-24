@@ -1,8 +1,6 @@
-/** What the tools share: registration, errors, and finding the site and version a call is about. */
-import { MANIFEST_PATH } from "@agent-sites/format";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { atLeast, requireScope } from "../actors.ts";
+import { requireScope } from "../actors.ts";
 import type { AgentActor, DataContext, Role, Scope, SiteWithRole, Version } from "../contracts.ts";
 import { type ErrorCode, SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";

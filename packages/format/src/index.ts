@@ -210,6 +210,31 @@ export function parseManifest(text: string): ManifestResult {
   return { ok: false, problems: more ? [...problems, `And ${more} more problems.`] : problems };
 }
 
+const EMPTY = Manifest.parse({ format: FORMAT_VERSION, name: "x" });
+const EMPTY_COLLECTION = Collection.parse({});
+const EMPTY_SOURCE = Source.parse({ url: "https://example.com", into: "x" });
+
+const mapValues = <T, U>(values: Record<string, T>, change: (value: T) => U): Record<string, U> =>
+  Object.fromEntries(Object.entries(values).map(([key, value]) => [key, change(value)]));
+
+/**
+ * A manifest that a host stored after `parseManifest`, perhaps years ago: it lacks the fields that
+ * were added since, and gets their defaults. It is not checked again. That would cost too much for
+ * every request, and a rule that became stricter must not take down a site that is live.
+ */
+export function readStoredManifest(text: string): Manifest {
+  const stored = JSON.parse(text) as Manifest;
+  return {
+    ...EMPTY,
+    ...stored,
+    collections: mapValues(stored.collections ?? {}, (collection) => ({
+      ...collection,
+      access: { ...EMPTY_COLLECTION.access, ...collection.access },
+    })),
+    sources: mapValues(stored.sources ?? {}, (source) => ({ ...EMPTY_SOURCE, ...source })),
+  };
+}
+
 /** Enough to work on, and short enough to send. */
 const MAX_PROBLEMS = 20;
 

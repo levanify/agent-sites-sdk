@@ -39,7 +39,7 @@ test("a version stored before site.json had today's fields still works", async (
     actor: ann,
     membership: "owner",
   });
-  expect(stats.map(({ collection }) => collection)).toEqual(["notes", "stops"]);
+  expect(stats.map(({ collection }) => collection)).toEqual(["stops", "notes"]);
   const link = await transfer.createDownload(ann, id, { includeData: true });
   expect(link.url).toContain("/transfer/");
 });
