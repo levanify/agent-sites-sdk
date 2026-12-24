@@ -862,6 +862,14 @@ describe("OAuth for MCP clients", () => {
       expect(location(await browser.send(await authorizePath(clientId, more)))).toContain("error=");
   });
 
+  test("each permission says what it really allows: only Publish takes a site down", async () => {
+    const { browser } = await signInOwner();
+    const { html } = await askConsent(browser, await authorizePath(await register()));
+    const said = (scope: string) => html.split(`value="${scope}"`)[1]?.split("</label>")[0];
+    expect(said("publish")).toContain("trash");
+    expect(said("write")).not.toContain("trash");
+  });
+
   test("the person decides, every time, and can allow less", async () => {
     const { browser } = await signInOwner();
     const { clientId, access_token, ...first } = await connect(browser, ["read"]);

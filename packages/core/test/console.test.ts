@@ -307,6 +307,14 @@ describe("links and keys shown once", () => {
     expect(await response.text()).toContain(`${ORIGIN}/invites/invite_abc123`);
   });
 
+  it("says of each permission of a key what it really allows", async () => {
+    const page = await html(fixture(), "/connect");
+    const said = (scope: string) =>
+      page.split(`name="scope" value="${scope}"`)[1]?.split("</label>")[0];
+    expect(said("publish")).toContain("trash");
+    expect(said("write")).not.toContain("trash");
+  });
+
   it("creates a key for all sites or for chosen ones, never for all by accident", async () => {
     const server = fixture();
     const key = { do: "create-key", name: "CI", scope: ["read", "write"] };
