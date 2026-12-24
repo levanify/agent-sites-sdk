@@ -4,6 +4,7 @@ import { type Fixture, fixture } from "./console-fixture.ts";
 import { testConfig } from "./support.ts";
 
 const ORIGIN = testConfig.appOrigin;
+const UNKNOWN = "This page did not understand that form.";
 
 const get = ({ context }: Fixture, path: string) =>
   handleConsole(context, new Request(ORIGIN + path));
@@ -69,6 +70,23 @@ describe("every page", () => {
 
     const second = await get(fixture(), "/");
     expect(second.headers.get("content-security-policy")).not.toBe(policy);
+  });
+
+  it("understands every button it shows", async () => {
+    let buttons = 0;
+    const choices = { version: "1", visibility: "private", role: "viewer", scope: "read" };
+    for (const path of ["/connect", "/people", "/trash", "/sites/site_trip"]) {
+      const page = await html(fixture(), path);
+      const actions = new Set([...page.matchAll(/name="do" value="([^"]+)"/g)].map(([, it]) => it));
+      buttons += actions.size;
+      for (const action of actions) {
+        const answer = await (await post(fixture(), path, { ...choices, do: action as string })).text();
+        expect(answer, `${path}: ${action}`).not.toContain(UNKNOWN);
+      }
+    }
+    expect(buttons).toBeGreaterThan(15);
+    const nonsense = await post(fixture(), "/sites/site_trip", { do: "nonsense" });
+    expect(await nonsense.text()).toContain(UNKNOWN);
   });
 
   it("shows an expected failure on a page with its status, message and a way back", async () => {

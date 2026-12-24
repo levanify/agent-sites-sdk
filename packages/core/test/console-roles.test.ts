@@ -12,12 +12,15 @@ async function setup() {
   let user: UserActor = ann;
   context.services.auth.currentUser = async () => user;
   context.services.sources = createSources(context);
-  const open = async (as: UserActor, path: string) => {
+  const send = (as: UserActor, path: string, init?: RequestInit) => {
     user = as;
-    const response = await handleConsole(context, new Request(testConfig.appOrigin + path));
+    return handleConsole(context, new Request(testConfig.appOrigin + path, init));
+  };
+  const open = async (as: UserActor, path: string) => {
+    const response = await send(as, path);
     return { status: response.status, html: await response.text() };
   };
-  return { ...real, open };
+  return { ...real, send, open };
 }
 
 const withCollection = (name: string) => [
@@ -48,4 +51,17 @@ test("a draft and who made it are shown to editors only", async () => {
   expect(stranger).toContain("secret_plans");
   expect(stranger).not.toContain("newer_plans");
   expect(stranger).not.toContain("ann");
+});
+
+test("a new address leads back to the site's page, not to the old address", async () => {
+  const { sites, open, send } = await setup();
+  await sites.create(ann, { name: "Trip" });
+  const response = await send(ann, "/sites/trip", {
+    method: "POST",
+    headers: { origin: testConfig.appOrigin },
+    body: new URLSearchParams({ do: "rename", name: "Trip", slug: "china-2027" }),
+  });
+  const next = await open(ann, response.headers.get("location") ?? "");
+  expect(next.status).toBe(200);
+  expect(next.html).toContain("china-2027");
 });
