@@ -4,7 +4,6 @@ import {
   createPlatform,
   type Env,
   migrate,
-  migrateAuth,
   readConfig,
 } from "@agent-sites/core";
 import { type Bindings, createPorts } from "./ports.ts";
@@ -22,7 +21,7 @@ async function ready() {
   if (platform) return platform;
   const config = readConfig(env as unknown as Env, { production: false });
   await migrate(ports.control, "control");
-  await migrateAuth(ports.control);
+  await migrate(ports.control, "auth");
   platform ??= createPlatform(ports, config);
   return platform;
 }

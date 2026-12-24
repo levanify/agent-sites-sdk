@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { type Blobs, GuardFailed, migrate, migrateAuth, type Sql } from "@agent-sites/core";
+import { type Blobs, GuardFailed, migrate, type Sql } from "@agent-sites/core";
 import { conformance } from "@agent-sites/core/testing";
 import { createTestHarness, unstable_readConfig } from "wrangler";
 
@@ -53,7 +53,7 @@ conformance("Cloudflare: D1, Durable Objects and R2 in workerd", async () => {
 
   const control = sql("control");
   await migrate(control, "control");
-  await migrateAuth(control);
+  await migrate(control, "auth");
   return {
     ports: {
       control,

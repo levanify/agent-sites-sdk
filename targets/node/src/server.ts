@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { type Blobs, createPlatform, migrate, migrateAuth, type Sql } from "@agent-sites/core";
+import { type Blobs, createPlatform, migrate, type Sql } from "@agent-sites/core";
 import { fileBlobs } from "./blobs/files.ts";
 import { createHttpServer } from "./http.ts";
 import { createOutbound } from "./outbound.ts";
@@ -81,7 +81,7 @@ export async function startServer(settings: Settings): Promise<RunningServer> {
 export async function migrateAll(db: Sql): Promise<void> {
   await migrate(db, "control");
   await migrate(db, "site_data");
-  await migrateAuth(db);
+  await migrate(db, "auth");
 }
 
 type Database = Sql & { close(): void | Promise<void> };
