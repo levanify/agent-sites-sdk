@@ -352,7 +352,11 @@ function Sharing({ page, visit }: Props) {
       )}
 
       <h3>What they can do with its data</h3>
-      {sentences.length ? <AccessList sentences={sentences} /> : <p>This site stores no data.</p>}
+      {sentences.length > 0 ? (
+        <AccessList sentences={sentences} />
+      ) : (
+        <p>{manifest ? "This site stores no data." : "That is known once it is published."}</p>
+      )}
 
       {members.length > 0 && (
         <>

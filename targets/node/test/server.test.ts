@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
-import { connect } from "node:net";
+import { type AddressInfo, connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,19 +51,29 @@ test("generated keys are readable by their owner only", async () => {
 });
 
 test("a stop waits for the request under way, not for its connection to go idle", async () => {
-  const port = 8794;
+  const probe = createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((resolve) => probe.close(resolve));
   const { command, args, env } = server({ PORT: String(port) });
   const running = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "inherit"] });
   const exited = once(running, "exit");
   await once(running.stdout, "data");
   const socket = connect(port, "127.0.0.1");
   // Like a load balancer, this keeps its connection open. The body is still on its way.
-  socket.write(`POST /signin HTTP/1.1\r\nHost: localhost:${port}\r\nContent-Length: 4\r\n\r\nab`);
+  const headers = [
+    `Host: localhost:${port}`,
+    `Origin: http://localhost:${port}`,
+    "Content-Type: application/x-www-form-urlencoded",
+    "Content-Length: 5",
+  ];
+  socket.write(`POST /signin HTTP/1.1\r\n${headers.join("\r\n")}\r\n\r\nkey`);
   await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(socket.readableLength).toBe(0);
   running.kill("SIGTERM");
   await new Promise((resolve) => setTimeout(resolve, 300));
   const answered = once(socket, "data");
-  socket.write("cd");
+  socket.write("=x");
   expect(String((await answered)[0])).toMatch(/^HTTP\/1\.1 \d+/);
   expect(await exited).toEqual([0, null]);
 }, 30_000);

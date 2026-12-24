@@ -52,7 +52,8 @@ because D1 has none. Conditional writes use `guard()`, which makes the batch fai
 does not hold.
 
 The core is services that call each other through the interfaces in `contracts.ts`. Each asks for the
-actor and checks permission itself, so the console, MCP and HTTP layers hold no rules of their own.
+actor and checks permission itself, so the console, MCP and HTTP layers hold no rules of their own,
+except who may open a site in a browser (`canOpen`).
 What asks nobody is kept apart, in `sites.unchecked`.
 
 Expected failures are `SiteError`s. The code decides the HTTP status everywhere: 413 `limit` for

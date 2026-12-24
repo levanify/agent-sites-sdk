@@ -273,8 +273,8 @@ export async function create(
   }
   if (options.starter) throw new UsageError("--starter is for a new or empty folder.");
   const { bundle, findings, title } = await readBundle(folder);
-  if (bundle.data.size)
-    throw new UsageError(`${folder} holds an export with data. Use: agent-sites import ${folder}`);
+  if (bundle.info)
+    throw new UsageError(`${folder} holds an export. Use: agent-sites import ${folder}`);
   const files = withManifest(bundle.files, options.name ?? title ?? name);
   const owned = { ours: [...bundle.files.keys()] };
   await checkRoom(folder, [MANIFEST_PATH], owned);
@@ -547,7 +547,7 @@ interface Digest {
   hash: string;
 }
 
-/** Files byte by byte; documents by id, content and times. Who wrote them becomes "import". */
+/** Files byte by byte; documents by id, content and times. Who wrote them may change on the way. */
 export function compare(source: Archive, copy: Archive) {
   const digest = (items: string[]): Digest => ({
     count: items.length,
@@ -558,8 +558,14 @@ export function compare(source: Archive, copy: Archive) {
   const documents = ({ data }: Archive, collection: string) =>
     digest(
       jsonLines(data.get(collection)).map((line) => {
-        const { origin: _, outside = true, ...document } = JSON.parse(line) as ArchivedDocument;
-        return canonical({ ...document, outside });
+        const {
+          id,
+          data,
+          createdAt,
+          updatedAt,
+          outside = true,
+        } = JSON.parse(line) as ArchivedDocument;
+        return canonical({ id, data, createdAt, updatedAt, outside });
       }),
     );
   const row = (what: string, a: Digest, b: Digest) => ({

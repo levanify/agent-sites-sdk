@@ -224,7 +224,7 @@ export function createSources(context: Context): SourcesService {
     },
 
     async status(actor, siteId) {
-      const site = await services.sites.get(actor, siteId);
+      const site = await services.sites.get(actor, siteId, "editor");
       const manifest = await manifestOf(site);
       const rows = await all<SourceRow>(
         control,

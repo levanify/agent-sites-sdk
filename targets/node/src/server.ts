@@ -69,6 +69,8 @@ export async function startServer(settings: Settings): Promise<RunningServer> {
     async close() {
       closing = true;
       clearTimeout(timer);
+      // Otherwise a connection that has just been answered stays open for minutes, and so do we.
+      server.keepAliveTimeout = 1;
       await new Promise((resolve) => server.close(resolve));
       await ticking;
       await Promise.all(deferred);

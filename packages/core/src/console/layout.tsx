@@ -271,11 +271,11 @@ const PERMISSIONS: Record<OAuthScope, { label: string; hint: string }> = {
   read: { label: "Read", hint: "See your sites, their files and their data." },
   write: {
     label: "Write",
-    hint: "Create sites, and change their names, files and data. File changes stay a draft until published.",
+    hint: "Create sites, and change their files and data. File changes stay a draft until published.",
   },
   publish: {
     label: "Publish",
-    hint: "Put a version live, so that visitors see it. Change a site's address or move it to the trash.",
+    hint: "Put a version live, so that visitors see it. Move a site to the trash.",
   },
   offline_access: {
     label: "Stay connected",
