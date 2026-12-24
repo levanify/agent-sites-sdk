@@ -6,7 +6,7 @@ import type { AuthService, Services, UserActor } from "../src/contracts.ts";
 import { all } from "../src/db/sql.ts";
 import { createPlatform } from "../src/platform.ts";
 import type { Config, Outbound } from "../src/ports.ts";
-import { type TestPorts, testConfig, testPorts } from "./support.ts";
+import { jsonOf, type TestPorts, testConfig, testPorts } from "./support.ts";
 
 const START = new Date("2027-01-15T08:00:00.000Z");
 const APP = testConfig.appOrigin;
@@ -557,7 +557,7 @@ async function register(more: Record<string, unknown> = {}): Promise<string> {
     ...more,
   });
   expect(response.status).toBeLessThan(300);
-  return (await response.json()).client_id;
+  return (await jsonOf<{ client_id: string }>(response)).client_id;
 }
 async function authorizePath(clientId: string, more: Record<string, string | null> = {}) {
   const query = new URLSearchParams({
@@ -597,12 +597,17 @@ async function allow(
   ]);
   return new URL(location(answer));
 }
+interface Tokens {
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+}
 async function token(form: Record<string, string>) {
   const response = await new Browser().send("/oauth2/token", {
     method: "POST",
     body: new URLSearchParams(form),
   });
-  return { status: response.status, body: await response.json() };
+  return { status: response.status, body: await jsonOf<Tokens>(response) };
 }
 const exchange = (clientId: string, code: string | null, more: Record<string, string> = {}) =>
   token({
@@ -633,9 +638,9 @@ describe("OAuth for MCP clients", () => {
     const metadataUrl = /resource_metadata="([^"]+)"/.exec(wanted)?.[1] as string;
     const resource = await (await new Browser().send(metadataUrl)).json();
     expect(resource).toMatchObject({ resource: MCP, authorization_servers: [APP] });
-    const metadata = await (
-      await new Browser().send("/.well-known/oauth-authorization-server")
-    ).json();
+    const metadata = await jsonOf<Record<string, unknown>>(
+      new Browser().send("/.well-known/oauth-authorization-server"),
+    );
     expect(metadata).toMatchObject({
       issuer: APP,
       authorization_endpoint: `${APP}/oauth2/authorize`,
@@ -1126,14 +1131,16 @@ describe("client registration", () => {
       jwks_uri: "https://sites.example.com/healthz",
     });
     expect(response.status).toBe(400);
-    expect((await response.json()).error_description).toContain("jwks_uri");
+    expect(await response.json()).toMatchObject({
+      error_description: expect.stringContaining("jwks_uri"),
+    });
     const jwks = { keys: [{ kty: "OKP", crv: "Ed25519", x: "AAAA", kid: "k", alg: "EdDSA" }] };
     const inline = await json("/oauth2/register", {
       ...metadata,
       token_endpoint_auth_method: "private_key_jwt",
       jwks,
     });
-    expect((await inline.json()).jwks).toEqual(jwks);
+    expect(await inline.json()).toMatchObject({ jwks });
     expect(fetched).not.toHaveBeenCalled();
   });
 });

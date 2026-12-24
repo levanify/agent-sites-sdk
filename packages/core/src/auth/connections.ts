@@ -14,7 +14,9 @@ import { isGuest, keepClients } from "./accounts.ts";
 
 const KEY_PREFIX = "ask";
 /** In a fixed order, without `offline_access`, which matters to OAuth but is not a permission. */
-const onlyScopes = (names: string[]) => SCOPES.filter((scope) => names.includes(scope));
+const onlyScopes = (list: string[]) => SCOPES.filter((scope) => list.includes(scope));
+/** A list as it is stored. */
+const names = (json: string) => JSON.parse(json) as string[];
 
 interface Grant {
   connection_id: string;
@@ -66,7 +68,7 @@ export function createConnections(ports: Ports, resource: string) {
     );
     if (!row) return null;
     keepLastUsed("auth_api_key", row);
-    return toAgent(row, JSON.parse(row.scopes), row.site_ids && JSON.parse(row.site_ids));
+    return toAgent(row, onlyScopes(names(row.scopes)), row.site_ids ? names(row.site_ids) : null);
   }
 
   /**
@@ -88,12 +90,14 @@ export function createConnections(ports: Ports, resource: string) {
             AND t.confirmation IS NULL`, // bound to a key the caller would have to prove; not a bearer token
     );
     if (!row) return null;
-    const audience: string[] = JSON.parse(row.resources ?? "[]");
-    if (!audience.includes(resource)) return null;
+    if (!names(row.resources ?? "[]").includes(resource)) return null;
     keepLastUsed("auth_oauth_consent", row);
-    const allowed: string[] = JSON.parse(row.allowed);
-    const granted: string[] = JSON.parse(row.scopes);
-    return toAgent(row, onlyScopes(granted.filter((scope) => allowed.includes(scope))), null);
+    const allowed = names(row.allowed);
+    return toAgent(
+      row,
+      onlyScopes(names(row.scopes).filter((scope) => allowed.includes(scope))),
+      null,
+    );
   }
 
   return {
@@ -127,8 +131,8 @@ export function createConnections(ports: Ports, resource: string) {
         id: row.id,
         kind: row.kind,
         name: clientLabel(row.name),
-        scopes: onlyScopes(JSON.parse(row.scopes)),
-        siteIds: row.site_ids ? JSON.parse(row.site_ids) : null,
+        scopes: onlyScopes(names(row.scopes)),
+        siteIds: row.site_ids ? names(row.site_ids) : null,
         createdAt: row.created_at,
         lastUsedAt: row.last_used_at,
       }));

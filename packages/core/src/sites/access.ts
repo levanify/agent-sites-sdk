@@ -1,6 +1,6 @@
 /** Finding a site and deciding what an actor may do with it. */
 import { atLeast } from "../actors.ts";
-import type { Actor, Role, Site, SiteWithRole, Visibility } from "../contracts.ts";
+import type { Actor, Attribution, Role, Site, SiteWithRole, Visibility } from "../contracts.ts";
 import { first, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import type { Context } from "../platform.ts";
@@ -62,7 +62,7 @@ export function withRole(
     draftUrl: `${protocol}//${row.slug}--draft.${config.sitesHost}`,
     lastChange:
       membership && row.changed_by && row.changed_at
-        ? { by: JSON.parse(row.changed_by), at: row.changed_at }
+        ? { by: JSON.parse(row.changed_by) as Attribution, at: row.changed_at }
         : null,
   };
 }

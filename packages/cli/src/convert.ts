@@ -1,8 +1,10 @@
 /** Turning what people have (a page, a CSV) into what a site is made of. */
+
 import type { ArchivedDocument } from "@agent-sites/format";
 import { FORMAT_VERSION, LIMITS, MANIFEST_PATH } from "@agent-sites/format";
 import type { Files } from "./archive.ts";
 import { UsageError } from "./errors.ts";
+import { isObject, parseObject } from "./json.ts";
 
 const encode = (text: string) => new TextEncoder().encode(text);
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
@@ -45,16 +47,12 @@ export function withManifest(files: Files, name: string): Files {
 
 /** Declares the collection if it is new. Only editors can use it until someone decides otherwise. */
 export function withCollection(files: Files, collection: string): { files: Files; added: boolean } {
-  let manifest: { collections?: Record<string, unknown> };
-  try {
-    manifest = JSON.parse(decode(files.get(MANIFEST_PATH) as Uint8Array));
-  } catch {
-    // Reported with the other problems of site.json.
+  const manifest = parseObject(decode(files.get(MANIFEST_PATH) as Uint8Array));
+  const declared = manifest?.collections ?? {};
+  // Anything wrong with site.json is reported with its other problems.
+  if (!isObject(declared) || !manifest || Object.hasOwn(declared, collection))
     return { files, added: false };
-  }
-  if (manifest.collections && Object.hasOwn(manifest.collections, collection))
-    return { files, added: false };
-  const collections = { ...manifest.collections, [collection]: {} };
+  const collections = { ...declared, [collection]: {} };
   const text = `${JSON.stringify({ ...manifest, collections }, null, 2)}\n`;
   return { files: new Map(files).set(MANIFEST_PATH, encode(text)), added: true };
 }
@@ -74,21 +72,21 @@ export function toDocuments(fileName: string, text: string): Uint8Array {
   const ids = rows.map((row) => String(row.id ?? ""));
   const keepIds = ids.every((id) => VALID_ID.test(id)) && new Set(ids).size === ids.length;
   const now = new Date().toISOString();
-  const lines = rows.map((data, index) =>
-    JSON.stringify({
-      // Padded, so documents made in the same instant keep the order of the file.
-      id: keepIds ? ids[index] : `row-${String(index + 1).padStart(6, "0")}`,
+  const lines = rows.map((data, index) => {
+    // Padded, so documents made in the same instant keep the order of the file.
+    const numbered = `row-${String(index + 1).padStart(6, "0")}`;
+    const id = (keepIds && ids[index]) || numbered;
+    const document: ArchivedDocument = {
+      id,
       data,
       createdAt: now,
       updatedAt: now,
       origin: "import",
-    } as ArchivedDocument),
-  );
+    };
+    return JSON.stringify(document);
+  });
   return encode(lines.map((line) => `${line}\n`).join(""));
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 function fromJson(fileName: string, text: string): Record<string, unknown>[] {
   let json: unknown;
@@ -99,7 +97,7 @@ function fromJson(fileName: string, text: string): Record<string, unknown>[] {
   }
   if (Array.isArray(json) && json.every(isObject)) return json;
   if (isObject(json) && Object.keys(json).length && Object.values(json).every(isObject))
-    return Object.entries(json).map(([id, data]) => ({ id, ...(data as Record<string, unknown>) }));
+    return Object.entries(json).map(([id, data]) => ({ id, ...(data as object) }));
   throw new UsageError(
     `${fileName} must hold an array of objects, like [{"title": "…"}], or an object of objects.`,
   );

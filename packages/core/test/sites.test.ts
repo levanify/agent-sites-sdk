@@ -622,9 +622,10 @@ test("reports reach the server's admins, and not the people who run the site", a
   const before = await sites.activity(ann, site.id);
   await sites.unchecked.record(site.id, { kind: "visitor", visitorId: "v" }, "reported", {
     reason: "spam",
+    path: "/",
   });
   later(1);
-  await sites.unchecked.record(site.id, eve, "reported");
+  await sites.unchecked.record(site.id, eve, "reported", { reason: "rude", path: "/" });
   expect(await sites.activity(ann, site.id)).toEqual(before);
 
   const reports = await sites.reports(ann);
@@ -634,7 +635,7 @@ test("reports reach the server's admins, and not the people who run the site", a
     at: "2027-01-15T08:00:00.000Z",
     by: { origin: "visitor", id: "visitor:v", label: "Visitor" },
     action: "reported",
-    detail: { reason: "spam" },
+    detail: { reason: "spam", path: "/" },
     site: { id: site.id, name: site.name, slug: site.slug },
   });
   await expect(sites.reports(bob)).rejects.toMatchObject({ code: "forbidden" });
@@ -645,10 +646,13 @@ test("a flood of reports about one site leaves the others in the admin's list", 
   const quiet = await newSite("Quiet");
   const loud = await newSite("Loud");
   const visitor = { kind: "visitor", visitorId: "v" } as const;
-  await sites.unchecked.record(quiet.id, visitor, "reported", { reason: "phishing" });
+  await sites.unchecked.record(quiet.id, visitor, "reported", { reason: "phishing", path: "/" });
   for (let n = 1; n <= 210; n++) {
     later(1);
-    await sites.unchecked.record(loud.id, visitor, "reported", { reason: `spam ${n}` });
+    await sites.unchecked.record(loud.id, visitor, "reported", {
+      reason: `spam ${n}`,
+      path: "/",
+    });
   }
   const reports = await sites.reports(ann);
   expect(reports.map(({ detail }) => detail.reason)).toEqual([

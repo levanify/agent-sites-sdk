@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { atLeast } from "../src/actors.ts";
 import type {
   Actor,
+  DocumentData,
   Role,
   Services,
   SitesService,
@@ -16,6 +17,7 @@ import { all, sql } from "../src/db/sql.ts";
 import { SiteError } from "../src/errors.ts";
 import type { Context } from "../src/platform.ts";
 import type { Outbound } from "../src/ports.ts";
+import { createActivity } from "../src/sites/activity.ts";
 import { createSources } from "../src/sources/index.ts";
 import { publishSources, scheduleProblem } from "../src/sources/schedule.ts";
 import { fake, type TestPorts, testConfig, testPorts } from "./support.ts";
@@ -44,7 +46,6 @@ let ports: TestPorts;
 let context: Context;
 let manifests: Record<string, Manifest>;
 let writes: Write[][];
-let activity: { action: string; detail: unknown }[];
 let requests: Request[];
 let respond: Outbound;
 
@@ -72,12 +73,19 @@ async function site(id: string, sources: Record<string, object>, trashed = false
   await publish(id, manifests[id]);
 }
 
+const activity = async () => {
+  const rows = await all<{ action: string; detail: string }>(
+    ports.control,
+    sql`SELECT action, detail FROM activity ORDER BY rowid`,
+  );
+  return rows.map(({ action, detail }) => ({ action, detail: JSON.parse(detail) }));
+};
 const documents = async (siteId = "s1") => {
   const rows = await all<{ id: string; data: string; author_id: string; rev: number }>(
     ports.siteData(siteId),
     sql`SELECT * FROM documents WHERE site_id = ${siteId} ORDER BY id`,
   );
-  return rows.map((row) => ({ ...row, data: JSON.parse(row.data) }));
+  return rows.map((row) => ({ ...row, data: JSON.parse(row.data) as DocumentData }));
 };
 const status = async (name = "feed", siteId = "s1") => {
   const found = (await context.services.sources.status(owner, siteId)).find((s) => s.name === name);
@@ -90,7 +98,6 @@ const refresh = (name = "feed", actor: Actor = owner) =>
 beforeEach(async () => {
   requests = [];
   writes = [];
-  activity = [];
   manifests = {};
   respond = async () => json({ ok: true });
   ports = await testPorts(async (request) => {
@@ -113,9 +120,7 @@ beforeEach(async () => {
     },
     unchecked: fake<UncheckedSites>({
       version: async (siteId) => ({ manifest: manifests[siteId] }) as Version,
-      record: async (_site, _actor, action, detail) => {
-        activity.push({ action, detail });
-      },
+      record: createActivity(context).record,
     }),
   });
   services.data = createData(context);
@@ -276,7 +281,7 @@ test("a new source runs on the next tick, then on its schedule in its time zone"
   expect(await context.services.sources.runDue()).toBe(1);
   expect(await context.services.sources.runDue()).toBe(0);
   expect((await status()).nextRunAt).toBe("2027-01-19T00:00:00.000Z");
-  expect(activity).toEqual([]);
+  expect(await activity()).toEqual([]);
 });
 
 test("publishing keeps the next run, follows a new schedule and drops removed sources", async () => {
@@ -396,7 +401,7 @@ test("a refresh needs an editor with the write scope, and waits ten seconds", as
   later(1_000);
   await refresh("feed", editor);
   expect(requests).toHaveLength(2);
-  expect(activity[0]).toEqual({
+  expect((await activity())[0]).toEqual({
     action: "source.refreshed",
     detail: { source: "feed", state: "ok" },
   });
@@ -548,12 +553,12 @@ test("only the owner, in person, manages secrets, and nothing gives a value back
     code: "not_found",
   });
   expect((await refresh()).state).toBe("waiting");
-  expect(activity.map((entry) => entry.action)).toEqual([
+  expect((await activity()).map((entry) => entry.action)).toEqual([
     "secret.saved",
     "secret.deleted",
     "source.refreshed",
   ]);
-  expect(JSON.stringify(activity)).not.toContain(VALUE.slice(0, 8));
+  expect(JSON.stringify(await activity())).not.toContain(VALUE.slice(0, 8));
 });
 
 test.each([

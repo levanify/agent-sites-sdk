@@ -762,46 +762,46 @@ function Activity({ page: { activity, members }, visit }: Props) {
   );
 }
 
+/** A new action does not compile until it has a sentence here. */
 function describe({ action, detail }: ActivityEntry, members: Member[]): string {
-  const { version, name, slug, email, role, host, source, state, to, userId } = detail;
-  const person = members.find((member) => member.userId === userId)?.name ?? "someone";
+  const person = (id: string) => members.find(({ userId }) => userId === id)?.name ?? "someone";
   switch (action) {
     case "site.created":
       return "created the site";
+    case "site.imported":
+      return detail.from ? `imported it from an export of ${detail.from}` : "imported its files";
     case "site.renamed":
-      return `named it ${name}, at the address ${slug}`;
+      return `named it ${detail.name}, at the address ${detail.slug}`;
     case "site.trashed":
       return "moved it to trash";
     case "site.restored":
       return "restored it from trash";
-    case "visibility.changed":
-      return `opened it to: ${(VISIBILITIES[to as Visibility]?.name ?? "someone else").toLowerCase()}`;
-    case "version.committed":
-      return `made version ${version}`;
-    case "version.published":
-      return `made version ${version} live`;
-    case "member.invited":
-      return `invited ${email} as ${role}`;
-    case "member.joined":
-      return `joined as ${role}`;
-    case "member.changed":
-      return `made ${person} ${role}`;
-    case "member.removed":
-      return `removed ${detail.name ?? person}`;
     case "site.taken_over":
-      return `removed ${name} from this server, which moved the site to trash`;
+      return `removed ${detail.name} from this server, which moved the site to trash`;
+    case "visibility.changed":
+      return `opened it to: ${VISIBILITIES[detail.to].name.toLowerCase()}`;
+    case "version.committed":
+      return `made version ${detail.version}`;
+    case "version.published":
+      return `made version ${detail.version} live`;
+    case "member.invited":
+      return `invited ${detail.email} as ${detail.role}`;
+    case "member.joined":
+      return `joined as ${detail.role}`;
+    case "member.changed":
+      return `made ${person(detail.userId)} ${detail.role}`;
+    case "member.removed":
+      return `removed ${detail.name ?? person(detail.userId)}`;
     case "host.approved":
-      return `allowed ${host}`;
+      return `allowed ${detail.host}`;
     case "host.withdrawn":
-      return `stopped allowing ${host}`;
+      return `stopped allowing ${detail.host}`;
     case "source.refreshed":
-      return `refreshed ${source}${state === "ok" ? "" : ", which did not work"}`;
+      return `refreshed ${detail.source}${detail.state === "ok" ? "" : ", which did not work"}`;
     case "secret.saved":
-      return `entered the secret ${name} for ${host}`;
+      return `entered the secret ${detail.name} for ${detail.host}`;
     case "secret.deleted":
-      return `deleted the secret ${name}`;
-    default:
-      return action.replaceAll(/[._-]+/g, " ");
+      return `deleted the secret ${detail.name}`;
   }
 }
 

@@ -1,6 +1,8 @@
 /** Things in a folder that will not work once it is a site here, said so a person or agent can act. */
+
 import { LIMITS, MANIFEST_PATH, parseManifest, pathProblem } from "@agent-sites/format";
 import type { Files } from "./archive.ts";
+import { parseObject } from "./json.ts";
 
 export interface Finding {
   /** An error stops the site from being saved. A warning means part of it will not work. */
@@ -109,12 +111,7 @@ export function findProblems(files: Files): Finding[] {
 
 /** Settings ChatGPT Sites keeps beside the code. Null when there is nothing to lose. */
 export function hostingBindings(bytes: Uint8Array): Finding | null {
-  let config: Record<string, unknown>;
-  try {
-    config = JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
-    return null;
-  }
+  const config = parseObject(new TextDecoder().decode(bytes)) ?? {};
   const lost = Object.entries({ d1: "a database (D1)", r2: "file storage (R2)" })
     .filter(([key]) => config[key])
     .map(([, what]) => what);

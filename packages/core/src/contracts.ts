@@ -201,9 +201,7 @@ export interface SitesService {
   /** Without reports, which only server admins see. */
   activity(actor: Actor, siteId: string): Promise<ActivityEntry[]>;
   /** Reports about sites, newest first: at most 5 for each site and 200 in all. Server admins only. */
-  reports(
-    actor: UserActor,
-  ): Promise<(ActivityEntry & { site: Pick<Site, "id" | "name" | "slug"> })[]>;
+  reports(actor: UserActor): Promise<Report[]>;
 
   unchecked: UncheckedSites;
 }
@@ -221,24 +219,56 @@ export interface UncheckedSites {
   version(siteId: string, number: number): Promise<Version>;
   readFile(siteId: string, entry: FileEntry): Promise<Uint8Array>;
   approvedHosts(siteId: string): Promise<string[]>;
-  /** Append to the activity log. Never include document contents or secrets in `detail`. */
-  record(
+  /** Appends to the activity log. What changes a table logs in the same batch, with `logged`. */
+  record<Action extends ActivityAction>(
     siteId: string,
     actor: Actor,
-    action: string,
-    detail?: Record<string, unknown>,
+    action: Action,
+    detail: ActivityDetails[Action],
   ): Promise<void>;
 }
 
-export interface ActivityEntry {
-  at: string;
-  by: Attribution;
-  action: string;
-  detail: Record<string, unknown>;
+/**
+ * Everything that is logged about a site, and what is kept of it. Never document contents, secrets or
+ * tokens. Rows are kept for good, so a field added later is optional.
+ */
+export interface ActivityDetails {
+  "site.created": { name: string; slug: string };
+  "site.imported": { from: string | null; documents: number };
+  "site.renamed": { name: string; slug: string };
+  "site.trashed": object;
+  "site.restored": object;
+  /** The owner was removed from this server, and their site went to someone else's trash. */
+  "site.taken_over": { userId: string; name: string };
+  "visibility.changed": { from: Visibility; to: Visibility };
+  "version.committed": { version: number; files: number };
+  "version.published": { version: number; previous: number | null };
+  "member.invited": { email: string; role: Role };
+  "member.joined": { role: Role };
+  "member.changed": { userId: string; role: Role };
+  /** `name` when they were removed from the whole server, and nobody can look it up any more. */
+  "member.removed": { userId: string; name?: string };
+  "host.approved": { host: string };
+  "host.withdrawn": { host: string };
+  "secret.saved": { name: string; host: string };
+  "secret.deleted": { name: string };
+  "source.refreshed": { source: string; state: SourceStatus["state"] };
+  reported: { reason: string; path: string };
 }
+export type ActivityAction = keyof ActivityDetails;
+type Entry<Action extends ActivityAction> = {
+  [A in Action]: { at: string; by: Attribution; action: A; detail: ActivityDetails[A] };
+}[Action];
+
+/** Whoever reports a site must not become known to the people who made it. */
+export type ActivityEntry = Entry<Exclude<ActivityAction, "reported">>;
+export type Report = Entry<"reported"> & { site: Pick<Site, "id" | "name" | "slug"> };
 
 // ---------------------------------------------------------------------------------------------
 // Documents                                                                       -> src/data/
+
+/** The JSON object a site stores. Its keys and values are the site's own. */
+export type DocumentData = Record<string, unknown>;
 
 export interface Document {
   id: string;
@@ -247,7 +277,7 @@ export interface Document {
    * documents need not start at 1. Pass it back as `rev` to avoid overwriting someone.
    */
   rev: number;
-  data: Record<string, unknown>;
+  data: DocumentData;
   createdAt: string;
   updatedAt: string;
   /** Who last wrote it. */
@@ -302,12 +332,12 @@ export interface Page {
 export type Write =
   /** Without `id` the host makes one. With `id`, a second create of the same id is a conflict, so
    * a client that picks the id can retry safely. */
-  | { op: "create"; collection: string; id?: string; data: Record<string, unknown> }
+  | { op: "create"; collection: string; id?: string; data: DocumentData }
   /** Top-level merge; a field set to null is stored as null. */
-  | { op: "update"; collection: string; id: string; data: Record<string, unknown>; rev?: number }
-  | { op: "replace"; collection: string; id: string; data: Record<string, unknown>; rev?: number }
+  | { op: "update"; collection: string; id: string; data: DocumentData; rev?: number }
+  | { op: "replace"; collection: string; id: string; data: DocumentData; rev?: number }
   /** Create, or replace the whole document if it exists. Safe to repeat. */
-  | { op: "upsert"; collection: string; id: string; data: Record<string, unknown> }
+  | { op: "upsert"; collection: string; id: string; data: DocumentData }
   | { op: "delete"; collection: string; id: string; rev?: number };
 
 /** What the data service needs to know about where a request comes from. */

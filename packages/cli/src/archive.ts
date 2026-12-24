@@ -11,6 +11,7 @@ import {
   isArchiveJunk,
   LIMITS,
   MANIFEST_PATH,
+  type Manifest,
 } from "@agent-sites/format";
 import {
   createTarDecoder,
@@ -21,6 +22,7 @@ import {
 } from "modern-tar";
 import { CliError } from "./errors.ts";
 import { isHidden } from "./folder.ts";
+import { parseObject } from "./json.ts";
 
 /** The server holds one part in memory at a time, and may have little. Its exports use this size. */
 const PART_BYTES = 4 * 1024 * 1024;
@@ -83,7 +85,7 @@ function split(bytes: Uint8Array): Uint8Array[] {
 }
 
 function newInfo(files: Files): Uint8Array {
-  const { name } = JSON.parse(new TextDecoder().decode(files.get(MANIFEST_PATH)));
+  const { name } = JSON.parse(new TextDecoder().decode(files.get(MANIFEST_PATH))) as Manifest;
   const info: ArchiveInfo = {
     format: FORMAT_VERSION,
     exportedAt: new Date().toISOString(),
@@ -218,11 +220,7 @@ export async function countContents(bytes: Uint8Array) {
 
 /** Which version of which site a server's export is. Both go into names on this disk. */
 export function exportOf(info: Uint8Array | null): { slug: string; version: number } {
-  let about: { slug?: unknown; version?: unknown } = {};
-  try {
-    about = { ...JSON.parse(new TextDecoder().decode(info ?? undefined)) };
-  } catch {}
-  const { slug, version } = about;
+  const { slug, version } = parseObject(new TextDecoder().decode(info ?? undefined)) ?? {};
   if (typeof version !== "number")
     throw new CliError("failed", "What the server sent is not an export of a site.");
   return { slug: checkSlug(slug), version };

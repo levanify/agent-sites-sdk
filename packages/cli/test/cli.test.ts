@@ -65,10 +65,27 @@ async function put(files: Record<string, string>) {
   }
 }
 const read = (path: string) => readFile(at(path), "utf8");
+/** What the commands print with --json. Each prints some of these. */
+interface Printed {
+  id: string;
+  name: string;
+  site: { id: string };
+  sites: unknown[];
+  changed: string[];
+  hidden: string[];
+  findings: { level: string; path: string; message: string }[];
+  collections: Record<string, number>;
+  compared: { what: string; same: boolean; copy: { count: number } }[];
+  inTheWay: string[];
+  error: { code: string; message: string } & Pick<
+    Printed,
+    "findings" | "changed" | "inTheWay" | "compared"
+  >;
+}
 const json = async (args: string[]) => {
   const { out, err, code } = await cli([...args, "--json"]);
   expect(err).toBe("");
-  return { code, ...JSON.parse(out) };
+  return { code, ...(JSON.parse(out) as Printed) };
 };
 const signIn = async (to = server) =>
   expect(await cli(["login", to.origin], { input: `${await to.key()}\n` })).toMatchObject({
@@ -150,7 +167,7 @@ describe("working on a site from a folder", () => {
   test("an empty folder starts from a starter", async () => {
     const { code } = await cli(["create", "list", "--starter", "tracker", "--name", "Our list"]);
     expect(code).toBe(0);
-    expect(JSON.parse(await read("list/site.json")).name).toBe("Our list");
+    expect(JSON.parse(await read("list/site.json"))).toMatchObject({ name: "Our list" });
     expect((await json(["push", "list"])).changed).toEqual([]);
   });
 
@@ -252,7 +269,7 @@ describe("working on a site from a folder", () => {
       const paths = error.findings.map((finding: { path: string }) => finding.path);
       expect(paths.sort()).toEqual(["folder", "leak.txt"]);
     }
-    const { sites } = (await json(["list"])) as { sites: unknown[] };
+    const { sites } = await json(["list"]);
     expect(sites).toMatchObject([{ draft_version: 1 }]);
   });
 });
@@ -386,7 +403,7 @@ describe("in a folder that someone else prepared", () => {
           ["pull", id, "trap"],
           ["push", "trap"],
         ]) {
-          const text = JSON.stringify({ ...JSON.parse(note({})), server: address });
+          const text = JSON.stringify({ ...(JSON.parse(note({})) as object), server: address });
           await put({ "trap/.agent-sites.json": text, "trap/site.json": "{}" });
           expect((await cli(command, options)).code).not.toBe(0);
         }
@@ -612,9 +629,9 @@ describe("exporting a site too large to unpack in memory", () => {
   test("saves it and counts what is in it", async () => {
     const archive = await large();
     const { code, out } = await (await stub("trip", archive))(["export", "trip", "--json"]);
-    expect({ code, ...JSON.parse(out) }).toMatchObject({
-      ...{ code: 0, slug: "trip", version: 3, files: 1, collections: { rows: 416 } },
-    });
+    expect(code).toBe(0);
+    const summary = { slug: "trip", version: 3, files: 1, collections: { rows: 416 } };
+    expect(JSON.parse(out)).toMatchObject(summary);
     expect(archive.equals(await readFile(at("work/trip-v3.tar.gz")))).toBe(true);
   });
 
@@ -793,12 +810,7 @@ describe("moving", () => {
     const { id } = await json(["import", TRIP]);
     const moved = await json(["move", id, "--to", other.origin]);
     expect(moved).toMatchObject({ code: 0, same: true });
-    const counts = Object.fromEntries(
-      moved.compared.map((row: { what: string; copy: { count: number } }) => [
-        row.what,
-        row.copy.count,
-      ]),
-    );
+    const counts = Object.fromEntries(moved.compared.map((row) => [row.what, row.copy.count]));
     expect(counts).toMatchObject({
       "data days": 10,
       "data stops": 40,

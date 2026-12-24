@@ -88,6 +88,7 @@ export function createServer(ports: Ports, config: Config, secret: string, oidc?
         const domain = user.email?.split("@").at(-1)?.toLowerCase() ?? "";
         const allowed = oidc?.allowedDomains?.map((name) => name.toLowerCase());
         if (allowed?.length && !allowed.includes(domain)) return { error: "domain_not_allowed" };
+        return undefined;
       },
     },
     databaseHooks: {

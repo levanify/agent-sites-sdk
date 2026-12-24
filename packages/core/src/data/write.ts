@@ -1,6 +1,6 @@
 import { LIMITS, schemaValidator, TooMuchWork, Work } from "@agent-sites/format";
 import { attribute, requireScope } from "../actors.ts";
-import type { DataContext, Document, Write } from "../contracts.ts";
+import type { DataContext, Document, DocumentData, Write } from "../contracts.ts";
 import { chunks, first, GuardFailed, guard, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
@@ -139,7 +139,7 @@ function checkWrites(writes: Write[]): CheckedWrite[] {
     if (write.op === "delete") return { ...write, id, json: "" };
     const json = toJson(write.data, where);
     // Read back once, so that what is returned is what was stored: JSON has no -0.
-    return { ...write, id, json, data: JSON.parse(json) };
+    return { ...write, id, json, data: JSON.parse(json) as DocumentData };
   });
 }
 

@@ -3,12 +3,13 @@
  * and never returned: `resolve` is the only reader and its result goes into request headers.
  */
 import { SECRET_REFERENCE, type Source, secretsUsed } from "@agent-sites/format";
-import { requirePerson } from "../actors.ts";
+import { attribute, requirePerson } from "../actors.ts";
 import type { Actor, SourcesService } from "../contracts.ts";
-import { all, sql } from "../db/sql.ts";
+import { all, guard, guarded, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import type { Context } from "../platform.ts";
 import { consoleUrl } from "../sites/access.ts";
+import { logged } from "../sites/activity.ts";
 import { hostProblem, type SourceHeader } from "./fetch.ts";
 
 type SecretMethods = Pick<SourcesService, "listSecrets" | "setSecret" | "deleteSecret">;
@@ -80,17 +81,22 @@ export function createSecrets(context: Context): SecretMethods & {
         // Scheduled sources that were stuck, perhaps on this secret, get another try right away.
         sql`UPDATE sources SET next_run_at = ${now} WHERE site_id = ${site.id}
             AND next_run_at IS NOT NULL AND state IN ('waiting', 'failed')`,
+        logged(site.id, now, attribute(actor, site.membership), "secret.saved", { name, host }),
       ]);
-      await services.sites.unchecked.record(site.id, actor, "secret.saved", { name, host });
     },
 
     async deleteSecret(actor, siteId, name) {
       const site = await ownedSite(actor, siteId);
-      const [result] = await ports.control.batch([
-        sql`DELETE FROM secrets WHERE site_id = ${site.id} AND name = ${name}`,
-      ]);
-      if (!result?.changes) throw new SiteError("not_found", `There is no secret "${name}".`);
-      await services.sites.unchecked.record(site.id, actor, "secret.deleted", { name });
+      const at = ports.now().toISOString();
+      await guarded(
+        ports.control,
+        [
+          guard(sql`EXISTS (SELECT 1 FROM secrets WHERE site_id = ${site.id} AND name = ${name})`),
+          sql`DELETE FROM secrets WHERE site_id = ${site.id} AND name = ${name}`,
+          logged(site.id, at, attribute(actor, site.membership), "secret.deleted", { name }),
+        ],
+        () => new SiteError("not_found", `There is no secret "${name}".`),
+      );
     },
 
     async resolve(siteId, source) {

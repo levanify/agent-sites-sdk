@@ -2,6 +2,7 @@
  * The agent plugin: one description, written out once for every client's manifest format.
  * Used by scripts/build-plugin.ts for this repository and by `agent-sites plugin` for other servers.
  */
+
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +11,7 @@ import packageJson from "../package.json" with { type: "json" };
 import { serverOrigin } from "./config.ts";
 import { CliError } from "./errors.ts";
 import { replaceFiles } from "./folder.ts";
+import { isObject, parseObject } from "./json.ts";
 
 /** Skills and logo. Beside both src/ and dist/, so the path holds in either. */
 const SOURCE = fileURLToPath(new URL("../plugin/", import.meta.url));
@@ -162,10 +164,11 @@ export async function writePlugin(folder: string, files: Map<string, string | Ui
 async function listsOnlyUs(path: string): Promise<boolean> {
   const text = await readFile(path, "utf8").catch(() => null);
   if (text === null) return true;
-  try {
-    const { plugins } = JSON.parse(text);
-    return plugins.length === 1 && plugins[0].name === NAME;
-  } catch {
-    return false;
-  }
+  const plugins = parseObject(text)?.plugins;
+  return (
+    Array.isArray(plugins) &&
+    plugins.length === 1 &&
+    isObject(plugins[0]) &&
+    plugins[0].name === NAME
+  );
 }

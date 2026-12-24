@@ -41,6 +41,7 @@ export function needs(name: string, what: string): string | undefined {
   // Not console.warn, which some reporters hide.
   process.stderr.write(`${message}\n`);
   test.skip(message, () => {});
+  return undefined;
 }
 
 /** The account of the container that `containers.ts` starts. */

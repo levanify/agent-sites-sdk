@@ -104,11 +104,13 @@ it("lets visitors of a public site write under its rules and limits, and report 
   expect((await ann.once(data, write(site.origin, [update]))).status).toBe(200);
   const query = encodeURIComponent(JSON.stringify({ where: { day: 3 } }));
   const page = await (await bob.once(`${data}/stops?q=${query}`)).json();
-  expect(page).toMatchObject({ total: 1, documents: [{ id: "palace", rev: 2, mine: false }] });
-  expect(page.documents[0].by).toEqual({ origin: "visitor", label: null });
-  expect((await (await bob.once(`${data}/stops?revision`)).json()).revision).toEqual(
-    expect.any(Number),
-  );
+  expect(page).toMatchObject({
+    total: 1,
+    documents: [{ id: "palace", rev: 2, mine: false, by: { origin: "visitor", label: null } }],
+  });
+  expect(await (await bob.once(`${data}/stops?revision`)).json()).toEqual({
+    revision: expect.any(Number),
+  });
 
   const thirty = Array.from({ length: 30 }, () => create());
   const statuses = [];

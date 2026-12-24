@@ -1,7 +1,13 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Manifest, parseManifest, schemaValidator, Work } from "@agent-sites/format";
+import {
+  type ArchivedDocument,
+  type Manifest,
+  parseManifest,
+  schemaValidator,
+  Work,
+} from "@agent-sites/format";
 import { beforeAll, expect, test } from "vitest";
 import { findProblems } from "../src/checks.ts";
 import { readFolder } from "../src/folder.ts";
@@ -26,7 +32,7 @@ test("the seed data fits the schemas and the pages of the example", async () => 
     const documents = text
       .trimEnd()
       .split("\n")
-      .map((line) => JSON.parse(line));
+      .map((line) => JSON.parse(line) as ArchivedDocument);
     for (const document of documents)
       expect(problems(document.data, new Work(1e7)), `${file} ${document.id}`).toEqual([]);
     expect(new Set(documents.map((document) => document.id)).size).toBe(documents.length);

@@ -1,5 +1,5 @@
 /** Reading and writing the tables. No permissions here. */
-import type { Attribution, Document } from "../contracts.ts";
+import type { Attribution, Document, DocumentData } from "../contracts.ts";
 import { chunks, sql } from "../db/sql.ts";
 import type { SqlValue, Statement } from "../ports.ts";
 import { indexedFields } from "./fields.ts";
@@ -9,7 +9,7 @@ export interface DocumentRow {
   rev: number;
   data: string;
   /** `data` parsed, when it is at hand: parsing large documents again takes longer than anything else. */
-  value?: Record<string, unknown>;
+  value?: DocumentData;
   author_id: string;
   attribution: string;
   /** 0 or 1, see Document. */
@@ -18,8 +18,8 @@ export interface DocumentRow {
   updated_at: string;
 }
 
-export const parsedData = (row: DocumentRow): Record<string, unknown> =>
-  row.value ?? JSON.parse(row.data);
+export const parsedData = (row: DocumentRow): DocumentData =>
+  row.value ?? (JSON.parse(row.data) as DocumentData);
 
 /** `reader` is the attribution id of whoever is asking. */
 export const toDocument = (row: DocumentRow, reader: string): Document => ({

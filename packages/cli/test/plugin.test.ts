@@ -9,7 +9,7 @@ import { pluginFiles } from "../src/plugin.ts";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const parse = async (folder: string, path: string) =>
-  JSON.parse(await readFile(join(folder, path), "utf8"));
+  JSON.parse(await readFile(join(folder, path), "utf8")) as Record<string, unknown>;
 
 async function expectOnePlugin(folder: string, url: string, marketplace: string) {
   const [open, claude, openMcp, claudeMcp, antigravity, claudeShop, openShop] = await Promise.all(
@@ -25,10 +25,10 @@ async function expectOnePlugin(folder: string, url: string, marketplace: string)
   );
   for (const manifest of [open, claude])
     expect(manifest).toMatchObject({ name: "agent-sites", version: packageJson.version });
-  expect(claude.description).toBe(open.description);
-  expect(openMcp.mcpServers).toEqual({ "agent-sites": { type: "streamable-http", url } });
-  expect(claudeMcp.mcpServers).toEqual({ "agent-sites": { type: "http", url } });
-  expect(antigravity.mcpServers).toEqual({ "agent-sites": { serverUrl: url } });
+  expect(claude?.description).toBe(open?.description);
+  expect(openMcp?.mcpServers).toEqual({ "agent-sites": { type: "streamable-http", url } });
+  expect(claudeMcp?.mcpServers).toEqual({ "agent-sites": { type: "http", url } });
+  expect(antigravity?.mcpServers).toEqual({ "agent-sites": { serverUrl: url } });
   expect(claudeShop).toMatchObject({
     name: marketplace,
     plugins: [{ name: "agent-sites", source: "./plugin" }],

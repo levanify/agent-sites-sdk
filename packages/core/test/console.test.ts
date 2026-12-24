@@ -110,15 +110,17 @@ describe("every page", () => {
       mine: false,
       outside: true,
     };
-    const entry = { at: trip.updatedAt, by, action: attack, detail: { reason: attack } };
+    const at = trip.updatedAt;
+    const renamed = { at, by, action: "site.renamed", detail: { name: attack, slug: attack } };
+    const report = { at, by, action: "reported", detail: { reason: attack, path: attack } };
     const version = (await sites.history({} as never, "site_trip"))[0];
     if (!version) throw new Error("the fixture has versions");
     Object.assign(sites, {
       list: async () => [{ ...trip, name: attack, lastChange: { by, at: trip.updatedAt } }],
       get: async () => ({ ...trip, name: attack }),
       history: async () => [{ ...version, message: attack, by }],
-      activity: async () => [entry],
-      reports: async () => [{ ...entry, site: { id: "x", name: attack, slug: "x" } }],
+      activity: async () => [renamed],
+      reports: async () => [{ ...report, site: { id: "x", name: attack, slug: "x" } }],
       invitation: async () => ({ siteName: attack, email: attack, role: "viewer" }),
     });
     data.query = async () => ({ documents: [document], nextCursor: attack, total: 1 });

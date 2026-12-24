@@ -13,8 +13,8 @@ vi.mock("../../core/src/console/index.tsx", () => ({
 
 // The library repeats these types because pages have no packages. They must stay the same.
 type Same<A, B> = [A, B] extends [B, A] ? true : false;
-const _query: Same<Client.Query, contracts.Query> = true;
-const _write: Same<Client.Write["op"], contracts.Write["op"]> = true;
+true satisfies Same<Client.Query, contracts.Query>;
+true satisfies Same<Client.Write["op"], contracts.Write["op"]>;
 
 const realSetTimeout = setTimeout;
 let test: TestApp;

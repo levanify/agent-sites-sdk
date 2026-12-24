@@ -13,6 +13,10 @@ export const fake = <T extends object>(parts: Partial<T>): T =>
     },
   });
 
+/** The body of a reply, in the shape the test is about to check. */
+export const jsonOf = async <T>(response: Response | Promise<Response>): Promise<T> =>
+  (await (await response).json()) as T;
+
 export function memorySql(): Sql {
   const db = new DatabaseSync(":memory:");
   return {

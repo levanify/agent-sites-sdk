@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import type { Site } from "../src/contracts.ts";
+import type { Document, Site } from "../src/contracts.ts";
 import { Browser, type TestApp, testApp } from "./http-support.ts";
+import { jsonOf } from "./support.ts";
 
 vi.mock("../src/mcp/index.ts", () => ({ handleMcp: async () => new Response("mcp") }));
 vi.mock("../src/console/index.tsx", () => ({ handleConsole: async () => new Response("console") }));
@@ -13,6 +14,9 @@ beforeEach(async () => {
   site = test.addSite("trip");
   origin = test.origin("trip");
 });
+
+/** What a page gets to see of a document. */
+type Shown = Pick<Document, "mine" | "by">;
 
 const write = (writes: unknown, headers: Record<string, string> = {}) => ({
   method: "POST",
@@ -36,7 +40,8 @@ async function member(userId: string, role: "editor" | "viewer") {
 
 it("gives a visitor an id at the first write, and only its hash is stored", async () => {
   const browser = new Browser(test);
-  const list = async (from: Browser) => (await from.once(`${origin}/_sites/data/stops`)).json();
+  const list = async (from: Browser) =>
+    jsonOf<{ documents: Shown[] }>(from.once(`${origin}/_sites/data/stops`));
   await list(browser);
   expect(browser.cookies.get("trip.example-sites.com")?.size).toBe(0);
   const response = await browser.once(`${origin}/_sites/data`, write([create("a")]));
@@ -48,17 +53,19 @@ it("gives a visitor an id at the first write, and only its hash is stored", asyn
   expect(again.headers.getSetCookie()).toEqual([]);
 
   const documents = (await list(browser)).documents;
-  expect(documents.map((d: { mine: boolean }) => d.mine)).toEqual([true, true]);
-  expect((await list(new Browser(test))).documents[0].mine).toBe(false);
+  expect(documents.map((d) => d.mine)).toEqual([true, true]);
+  expect((await list(new Browser(test))).documents[0]?.mine).toBe(false);
   const token = /visitor_\w{40}/.exec(cookie as string)?.[0].slice("visitor_".length) as string;
   expect(JSON.stringify(test.contexts.map((ctx) => ctx.actor))).not.toContain(token);
 });
 
 it("shows pages who wrote something only when the reader is a member", async () => {
   const ann = await member("ann", "editor");
-  const made = await (await ann.once(`${origin}/_sites/data`, write([create("a")]))).json();
-  expect(made.documents[0].by).toEqual({ origin: "member", label: "Ann" });
-  const seen = await (await new Browser(test).once(`${origin}/_sites/data/stops/a`)).json();
+  const made = await jsonOf<{ documents: Shown[] }>(
+    ann.once(`${origin}/_sites/data`, write([create("a")])),
+  );
+  expect(made.documents[0]?.by).toEqual({ origin: "member", label: "Ann" });
+  const seen = await jsonOf<Shown>(new Browser(test).once(`${origin}/_sites/data/stops/a`));
   expect(seen.by).toEqual({ origin: "member", label: null });
   expect(JSON.stringify(seen)).not.toContain("ann");
 });
@@ -98,7 +105,7 @@ it("explains bad input", async () => {
   const browser = new Browser(test);
   const problem = async (path: string, init?: RequestInit) => {
     const response = await browser.once(`${origin}/_sites/data${path}`, init);
-    return [response.status, (await response.json()).error];
+    return [response.status, (await jsonOf<{ error: unknown }>(response)).error];
   };
   expect(await problem("/stops?q={")).toEqual([
     400,
@@ -143,7 +150,7 @@ it("caps writes by people without a role for each visitor and for the site, not 
   for (let i = 0; i < 5; i++) expect(await send30(ann)).toBe(200);
   const refused = await visitor.once(`${origin}/_sites/data`, write(batchOf30));
   expect(refused.headers.get("retry-after")).toBe("60");
-  expect((await refused.json()).error.code).toBe("too_many");
+  expect(await refused.json()).toMatchObject({ error: { code: "too_many" } });
   test.ports.clock = new Date(test.ports.clock.getTime() + 61_000);
   expect(await send30(visitor)).toBe(200);
 });

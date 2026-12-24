@@ -1,5 +1,13 @@
 import { attribute, requireScope } from "../actors.ts";
-import type { ActivityEntry, Attribution, SitesService, UncheckedSites } from "../contracts.ts";
+import type {
+  ActivityAction,
+  ActivityDetails,
+  ActivityEntry,
+  Attribution,
+  Report,
+  SitesService,
+  UncheckedSites,
+} from "../contracts.ts";
 import { all, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
@@ -11,12 +19,12 @@ import { membership, open, personOf } from "./access.ts";
 const REPORTS_PER_SITE = 5;
 
 /** As a statement, so an action and its log entry commit together. */
-export function logged(
+export function logged<Action extends ActivityAction>(
   siteId: string,
   at: string,
   by: Attribution,
-  action: string,
-  detail: Record<string, unknown> = {},
+  action: Action,
+  detail: ActivityDetails[Action],
 ): Statement {
   return sql`INSERT INTO activity (id, site_id, at, attribution, action, detail)
     VALUES (${newId("act")}, ${siteId}, ${at}, ${JSON.stringify(by)}, ${action}, ${JSON.stringify(detail)})`;
@@ -29,11 +37,11 @@ interface ActivityRow {
   detail: string;
 }
 
-const fromRow = (row: ActivityRow): ActivityEntry => ({
+const fromRow = (row: ActivityRow) => ({
   at: row.at,
-  by: JSON.parse(row.attribution),
+  by: JSON.parse(row.attribution) as Attribution,
   action: row.action,
-  detail: JSON.parse(row.detail),
+  detail: JSON.parse(row.detail) as unknown,
 });
 
 export function createActivity(
@@ -46,12 +54,11 @@ export function createActivity(
       const site = await open(context, actor, siteId, "editor");
       const rows = await all<ActivityRow>(
         control,
-        // Whoever reports a site must not become known to the people who made it.
         sql`SELECT at, attribution, action, detail FROM activity
           WHERE site_id = ${site.id} AND action <> 'reported'
           ORDER BY at DESC, id DESC LIMIT 200`,
       );
-      return rows.map(fromRow);
+      return rows.map((row) => fromRow(row) as ActivityEntry);
     },
 
     async reports(actor) {
@@ -68,7 +75,7 @@ export function createActivity(
           ORDER BY recent.at DESC, recent.id DESC LIMIT 200`,
       );
       return rows.map((row) => ({
-        ...fromRow(row),
+        ...(fromRow(row) as Omit<Report, "site">),
         site: { id: row.site_id, name: row.name, slug: row.slug },
       }));
     },

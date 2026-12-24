@@ -5,7 +5,7 @@ import { SiteError } from "../errors.ts";
 import type { Context } from "../platform.ts";
 import type { Sql, SqlResult } from "../ports.ts";
 import { canAccess, denied, isDeclared, isEditor, rulesOf, undeclared } from "./access.ts";
-import { type DocumentRow, toDocument } from "./documents.ts";
+import { type DocumentRow, parsedData, toDocument } from "./documents.ts";
 import { ID } from "./fields.ts";
 import { importDocuments, STAGING } from "./import.ts";
 import { compileQuery, type PageRow } from "./query.ts";
@@ -113,7 +113,7 @@ export function createData({ ports }: Context): DataService {
           const by = JSON.parse(row.attribution) as Attribution;
           yield {
             id: row.id,
-            data: JSON.parse(row.data),
+            data: parsedData(row),
             createdAt: row.created_at,
             updatedAt: row.updated_at,
             origin: by.origin,

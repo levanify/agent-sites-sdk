@@ -2,6 +2,7 @@ import { LIMITS } from "@agent-sites/format";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SiteError } from "../src/errors.ts";
 import { Browser, httpsConfig, person, type TestApp, testApp } from "./http-support.ts";
+import { jsonOf } from "./support.ts";
 
 vi.mock("../src/mcp/index.ts", () => ({ handleMcp: async () => new Response("mcp") }));
 vi.mock("../src/console/index.tsx", () => ({
@@ -64,7 +65,7 @@ describe("the app origin", () => {
     );
     const declared = await browser.once(`${APP}/mcp`, post("x", { "content-length": "99999999" }));
     expect(declared.status).toBe(413);
-    expect((await declared.json()).error.code).toBe("limit");
+    expect(await declared.json()).toMatchObject({ error: { code: "limit" } });
   });
 
   it("receives and sends archives", async () => {
@@ -89,7 +90,7 @@ describe("the app origin", () => {
     };
     const download = await browser.once(`${APP}/transfer/down_1`);
     expect(download.status).toBe(404);
-    expect((await download.json()).error).toEqual({
+    expect((await jsonOf<{ error: unknown }>(download)).error).toEqual({
       code: "not_found",
       message: "This link has expired. Ask for a new one.",
     });
@@ -137,7 +138,7 @@ describe("the app origin", () => {
       throw Object.assign(new Error("connection reset"), { detail: "row: private words" });
     };
     const response = await browser.once(`${APP}/transfer/${token}?key=hunter2`);
-    const { error } = await response.json();
+    const { error } = await jsonOf<{ error: { message: string; reference: string } }>(response);
     expect(response.status).toBe(500);
     expect(error.message).not.toContain("connection reset");
     const logged = log.mock.calls.flat().join(" ");
@@ -277,7 +278,8 @@ describe("opening a private site", () => {
     });
     expect(image.status).toBe(401);
     const data = await browser.once(`${test.origin("trip")}/_sites/data/stops`);
-    expect([data.status, (await data.json()).error.code]).toEqual([401, "unauthorized"]);
+    expect(data.status).toBe(401);
+    expect(await data.json()).toMatchObject({ error: { code: "unauthorized" } });
   });
 
   it("does not sign a browser in with a code it did not ask for", async () => {
@@ -350,7 +352,8 @@ describe("who sees what", () => {
     const ann = new Browser(test);
     ann.signInToConsole("ann");
     await ann.open(`${test.origin("trip")}/_sites/signin`);
-    expect((await (await ann.once(`${test.origin("trip")}/_sites/me`)).json()).role).toBe("viewer");
+    const known = await ann.once(`${test.origin("trip")}/_sites/me`);
+    expect(await known.json()).toMatchObject({ role: "viewer" });
   });
 
   it("opens an organization site to anyone signed in, and tells a public one nothing more", async () => {
@@ -411,7 +414,8 @@ describe("who sees what", () => {
     expect(test.sessions.size).toBe(1);
     await browser.once(`${site}/_sites/signout`, post("", { origin: site }));
     expect(test.sessions.size).toBe(0);
-    expect((await (await browser.once(`${site}/_sites/me`)).json()).signedIn).toBe(false);
+    const me = await browser.once(`${site}/_sites/me`);
+    expect(await me.json()).toMatchObject({ signedIn: false });
   });
 
   it("takes reports with a capped reason, and not from other origins", async () => {

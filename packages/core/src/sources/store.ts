@@ -1,6 +1,6 @@
 import { LIMITS, type Source } from "@agent-sites/format";
 import { attribute } from "../actors.ts";
-import type { DataContext, SystemActor, Write } from "../contracts.ts";
+import type { DataContext, DocumentData, SystemActor, Write } from "../contracts.ts";
 import { all, chunks, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import type { Context } from "../platform.ts";
@@ -51,12 +51,14 @@ export async function store(
     : [];
 
   // The fetch time of a snapshot is not news.
-  const content = (data: Record<string, unknown>) =>
+  const content = (data: DocumentData) =>
     canonicalJson(source.mode === "snapshot" ? data.value : data);
   const upserts: Write[] = [...documents]
     .filter(([id, data]) => {
       const before = stored.get(id);
-      return typeof before !== "string" || content(JSON.parse(before)) !== content(data);
+      return (
+        typeof before !== "string" || content(JSON.parse(before) as DocumentData) !== content(data)
+      );
     })
     .map(([id, data]) => ({ op: "upsert", collection, id, data }));
   const deletes: Write[] = own

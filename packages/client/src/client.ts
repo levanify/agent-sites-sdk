@@ -97,7 +97,7 @@ export class SiteDataError extends Error {
 const POLL_MS = 4_000;
 const SLOWEST_POLL_MS = 60_000;
 
-async function call(path: string, init?: RequestInit) {
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/_sites/${path}`, init);
@@ -105,10 +105,11 @@ async function call(path: string, init?: RequestInit) {
     throw new SiteDataError("offline", "Could not reach the server.");
   }
   const body = await response.json().catch(() => null);
-  if (response.ok && body) return body;
+  if (response.ok && body) return body as T;
+  const { error } = (body ?? {}) as { error?: { code?: string; message?: string } };
   throw new SiteDataError(
-    body?.error?.code ?? "internal",
-    body?.error?.message ?? `The server answered ${response.status}.`,
+    error?.code ?? "internal",
+    error?.message ?? `The server answered ${response.status}.`,
   );
 }
 
@@ -117,7 +118,7 @@ const watchers = new Map<string, Set<() => void>>();
 
 /** All of the writes happen, in order, or none do. Deletes give null. */
 export async function batch(writes: Write[]): Promise<(Document | null)[]> {
-  const { documents } = await call("data", {
+  const { documents } = await call<{ documents: (Document | null)[] }>("data", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ writes }),
@@ -131,11 +132,11 @@ let whoami: Promise<Me> | undefined;
 
 /** Who is looking at the page. Asked once per page load. */
 export function me(): Promise<Me> {
-  whoami ??= call("me").catch((error) => {
+  whoami ??= call<Me>("me").catch((error) => {
     whoami = undefined;
     throw error;
   });
-  return whoami as Promise<Me>;
+  return whoami;
 }
 
 export function collection<T extends object = Record<string, unknown>>(
@@ -176,7 +177,7 @@ export function collection<T extends object = Record<string, unknown>>(
         let problem: SiteDataError | undefined;
         try {
           // The number is read first: a change in between shows up as a new number next time.
-          const { revision } = await call(`${path}?revision`);
+          const { revision } = await call<{ revision: number }>(`${path}?revision`);
           if (revision !== shown) page = await list(query);
           shown = revision;
           failures = 0;

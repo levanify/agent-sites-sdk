@@ -3,6 +3,7 @@
  * from a stranger, note included, and the paths in it from any server. So nothing in it is written
  * or deleted except by `replaceFiles`, which stays inside the folder and off files that are not ours.
  */
+
 import { createHash } from "node:crypto";
 import {
   lstat,
@@ -19,6 +20,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { pathProblem } from "@agent-sites/format";
 import type { Files } from "./archive.ts";
 import { CliError, UsageError } from "./errors.ts";
+import { isObject, parseObject } from "./json.ts";
 
 /** Written by `pull`, `push` and `create`. Never uploaded. */
 const LINK = ".agent-sites.json";
@@ -80,20 +82,13 @@ export async function readLink(folder: string): Promise<Link | null> {
   if (text === null) return null;
   const damaged = (why: string) =>
     new CliError("failed", `${join(folder, LINK)} ${why}. Pull the site into a new folder.`);
-  let link: Record<string, unknown>;
-  try {
-    link = { ...JSON.parse(text) };
-  } catch {
-    throw damaged("is damaged");
-  }
-  const { server, site, slug, version, files } = link;
+  const { server, site, slug, version, files } = parseObject(text) ?? {};
   if (
     typeof server !== "string" ||
     typeof site !== "string" ||
     typeof slug !== "string" ||
     typeof version !== "number" ||
-    typeof files !== "object" ||
-    files === null
+    !isObject(files)
   )
     throw damaged("is damaged");
   for (const path of Object.keys(files)) {
@@ -101,7 +96,13 @@ export async function readLink(folder: string): Promise<Link | null> {
     if (problem) throw damaged(`lists "${path}", which ${problem}`);
   }
   // A hash that is not one matches no file, so its file counts as changed.
-  return { server, site, slug, version, files: new Map(Object.entries(files)) };
+  return {
+    server,
+    site,
+    slug,
+    version,
+    files: new Map(Object.entries(files as Record<string, string>)),
+  };
 }
 
 export async function needLink(folder: string): Promise<Link> {

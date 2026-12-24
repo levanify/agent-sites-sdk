@@ -17,7 +17,7 @@ export default {
     if (pathname === "/blob") {
       if (request.method === "PUT")
         await blobs.put(name, new Uint8Array(await request.arrayBuffer()));
-      if (request.method === "DELETE") await blobs.delete(await request.json());
+      if (request.method === "DELETE") await blobs.delete((await request.json()) as string[]);
       const bytes = request.method === "GET" ? await blobs.get(name) : new Uint8Array();
       return new Response(bytes as BodyInit | null, { status: bytes ? 200 : 404 });
     }

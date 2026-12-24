@@ -33,7 +33,10 @@ test("the role of an ECS task is fetched once, reused, and replaced before it ex
   let served = 0;
   let lifetimeMs = 60 * 60_000;
   const server = createServer((request, response) => {
-    if (request.headers.authorization !== "task-token") return response.writeHead(403).end();
+    if (request.headers.authorization !== "task-token") {
+      response.writeHead(403).end();
+      return;
+    }
     served++;
     response.end(
       JSON.stringify({

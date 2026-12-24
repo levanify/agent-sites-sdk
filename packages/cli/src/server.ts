@@ -1,6 +1,7 @@
 /** One Agent Sites server, through what it offers everyone: MCP tools, transfer links, import. */
 import packageJson from "../package.json" with { type: "json" };
 import { CliError, type FailureCode } from "./errors.ts";
+import { parseObject } from "./json.ts";
 
 const PROTOCOL = "2026-07-28";
 const TOOL_MS = 120_000;
@@ -88,7 +89,7 @@ export class Server {
     const text = await response.text();
     const streamed = response.headers.get("content-type")?.startsWith("text/event-stream");
     // One request has one answer, so a stream holds a single message with data.
-    const message = parse(streamed ? (text.match(/^data: ?(\{.*)$/m)?.[1] ?? "") : text) as {
+    const message = parseObject(streamed ? (text.match(/^data: ?(\{.*)$/m)?.[1] ?? "") : text) as {
       result?: ToolResult<T>;
       error?: { message: string };
     } | null;
@@ -109,7 +110,7 @@ export class Server {
       headers: { "content-type": "application/gzip" },
       body: archive as BodyInit,
     });
-    return response.json();
+    return (await response.json()) as { version: number };
   }
 
   async download(site: string, includeData: boolean): Promise<Uint8Array> {
@@ -133,7 +134,7 @@ export class Server {
       headers: { ...this.#auth(), "content-type": "application/gzip" },
       body: archive as BodyInit,
     });
-    return response.json();
+    return (await response.json()) as Imported;
   }
 
   #auth() {
@@ -166,7 +167,7 @@ export class Server {
         `${this.origin} did not accept the API key. Make a new one at ${this.origin}/connect, then run: agent-sites login ${this.origin}`,
       );
     if (response.ok) return response;
-    const body = parse(await response.text()) as {
+    const body = parseObject(await response.text()) as {
       error?: { code?: string; message?: string; currentVersion?: number };
     } | null;
     throw new CliError(
@@ -183,14 +184,6 @@ const failureCode = (code?: string): FailureCode => (code === "conflict" ? "conf
 function toolError(text: string): CliError {
   const [, code, message = text] =
     /^Error \((\w+)\): ([\s\S]*?)(?:\nNext step: |$)/.exec(text) ?? [];
-  const details = parse(/\nDetails: (\{.*\})$/.exec(text)?.[1] ?? "");
-  return new CliError(failureCode(code), message, (details as Record<string, unknown>) ?? {});
-}
-
-function parse(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
+  const details = parseObject(/\nDetails: (\{.*\})$/.exec(text)?.[1] ?? "") ?? {};
+  return new CliError(failureCode(code), message, details);
 }

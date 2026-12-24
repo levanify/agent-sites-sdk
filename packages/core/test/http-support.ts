@@ -219,11 +219,13 @@ export type TestApp = Awaited<ReturnType<typeof testApp>>;
 export class Browser {
   readonly cookies = new Map<string, Map<string, string>>();
   readonly visited: string[] = [];
-  constructor(
-    readonly test: Pick<TestApp, "app" | "config">,
-    /** What the target would put in x-forwarded-for. */
-    readonly address?: string,
-  ) {}
+  readonly test: Pick<TestApp, "app" | "config">;
+  readonly address: string | undefined;
+  /** `address` is what the target would put in x-forwarded-for. */
+  constructor(test: Pick<TestApp, "app" | "config">, address?: string) {
+    this.test = test;
+    this.address = address;
+  }
 
   async once(url: string, init: RequestInit = {}): Promise<Response> {
     const { host } = new URL(url);

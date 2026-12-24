@@ -1,8 +1,10 @@
 /** Which server to talk to, and the key for it. A key is only ever used with its own server. */
+
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { CliError, UsageError } from "./errors.ts";
+import { isObject, parseObject } from "./json.ts";
 
 interface Config {
   /** Used when nothing else names a server: the last one signed in to. */
@@ -33,12 +35,14 @@ async function readConfig(): Promise<Config> {
   } catch {
     return { keys: {} };
   }
-  try {
-    const { current, keys } = JSON.parse(text);
-    return { current, keys: { ...keys } };
-  } catch {
+  const { current, keys = {} } = parseObject(text) ?? { keys: null };
+  if (
+    !isObject(keys) ||
+    !Object.values(keys).every((key) => typeof key === "string") ||
+    !["string", "undefined"].includes(typeof current)
+  )
     throw new CliError("failed", `${configPath()} is damaged. Delete it and sign in again.`);
-  }
+  return { current, keys } as Config;
 }
 
 export async function saveKey(origin: string, key: string): Promise<string> {

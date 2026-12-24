@@ -1,7 +1,7 @@
 /** What each command does. They return what to show; cli.ts does the showing. */
 import { readFile, writeFile } from "node:fs/promises";
 import { basename, extname, join, resolve } from "node:path";
-import { MANIFEST_PATH, parseManifest } from "@agent-sites/format";
+import { type ArchivedDocument, MANIFEST_PATH, parseManifest } from "@agent-sites/format";
 import {
   type Archive,
   asExport,
@@ -558,7 +558,7 @@ export function compare(source: Archive, copy: Archive) {
   const documents = ({ data }: Archive, collection: string) =>
     digest(
       jsonLines(data.get(collection)).map((line) => {
-        const { origin: _, outside = true, ...document } = JSON.parse(line);
+        const { origin: _, outside = true, ...document } = JSON.parse(line) as ArchivedDocument;
         return canonical({ ...document, outside });
       }),
     );

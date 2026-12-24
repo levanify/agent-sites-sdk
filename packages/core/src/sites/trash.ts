@@ -32,7 +32,7 @@ export async function moveToTrash({ ports }: Context, actor: Actor, siteId: stri
   const at = ports.now().toISOString();
   await ports.control.batch([
     sql`UPDATE sites SET trashed_at = ${at}, updated_at = ${at} WHERE id = ${siteId}`,
-    logged(siteId, at, attribute(actor, "owner"), "site.trashed"),
+    logged(siteId, at, attribute(actor, "owner"), "site.trashed", {}),
   ]);
 }
 
@@ -60,7 +60,7 @@ export function createTrash(
           guard(sql`EXISTS (SELECT 1 FROM sites WHERE id = ${siteId}
             AND owner_id = ${personOf(actor)} AND trashed_at > ${cutoff(ports)})`),
           sql`UPDATE sites SET trashed_at = NULL, updated_at = ${at} WHERE id = ${siteId}`,
-          logged(siteId, at, attribute(actor, "owner"), "site.restored"),
+          logged(siteId, at, attribute(actor, "owner"), "site.restored", {}),
         ],
         gone,
       );

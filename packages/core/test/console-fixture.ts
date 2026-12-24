@@ -197,14 +197,24 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
     activity: async (_actor, id) => {
       find(id, "editor");
       return [
-        { at: ago(120), by: byCodex, action: "version.committed", detail: { version: 9 } },
+        {
+          at: ago(120),
+          by: byCodex,
+          action: "version.committed",
+          detail: { version: 9, files: 13 },
+        },
         {
           at: ago(300),
           by: byLong,
           action: "visibility.changed",
           detail: { from: "private", to: "public" },
         },
-        { at: ago(400), by: byLong, action: "version.published", detail: { version: 7 } },
+        {
+          at: ago(400),
+          by: byLong,
+          action: "version.published",
+          detail: { version: 7, previous: 6 },
+        },
         {
           at: ago(500),
           by: byLong,
@@ -226,7 +236,7 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
           at: ago(180),
           by: visitor,
           action: "reported",
-          detail: { reason: "This page asks for my bank password." },
+          detail: { reason: "This page asks for my bank password.", path: "/" },
           site: { id: "site_x", name: "Account check", slug: "account-check" },
         },
       ];
