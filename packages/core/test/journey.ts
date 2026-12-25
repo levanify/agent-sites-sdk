@@ -48,24 +48,16 @@ export function journey(name: string, prepare: () => Promise<ServerProcess>) {
     });
 
     test("the owner key signs in, a wrong one does not", async () => {
-      const signIn = (key: string) =>
-        person.post(`${app}/signin`, { key, name: "Ann", email: "ann@example.com", return: "/" });
+      const signIn = (key: string) => person.post(`${app}/access/signin`, { key, return: "/" });
       expect((await signIn("wrong")).status).toBe(403);
       const home = await signIn(settings.ownerKey);
       expect(home.status).toBe(200);
-      expect(await home.text()).toContain("Ann");
+      expect(await home.text()).toContain("Sign out");
     });
 
     test("an agent with a key builds and publishes a site", async () => {
-      const page = await person.post(`${app}/connect`, [
-        ["do", "create-key"],
-        ["name", "Journey"],
-        ["where", "all"],
-        ["scope", "read"],
-        ["scope", "write"],
-        ["scope", "publish"],
-      ]);
-      key = /\bask_[a-z0-9]+/.exec(await page.text())?.[0] ?? "";
+      const page = await person.get(`${app}/connect`);
+      key = /\bme_[\w-]+/.exec(await page.text())?.[0] ?? "";
       expect(key).not.toBe("");
 
       const open = { read: "anyone", create: "anyone" };
@@ -100,7 +92,7 @@ export function journey(name: string, prepare: () => Promise<ServerProcess>) {
       });
       expect(cached.status).toBe(304);
       const stranger = await createBrowser().get(`${site.url}/`);
-      expect(stranger.url).toContain(`${app}/signin`);
+      expect(stranger.url).toContain(`${app}/access/signin`);
     });
 
     test("the page reads and writes documents", async () => {
@@ -297,11 +289,11 @@ function createBrowser() {
   return {
     cookies,
     get: (url: string, headers: Record<string, string> = {}) => visit(url, { headers }),
-    post: (url: string, form: Record<string, string> | string[][]) =>
+    post: (url: string, form: Record<string, string>) =>
       visit(url, {
         method: "POST",
         headers: { origin: new URL(url).origin },
-        body: new URLSearchParams(form as Record<string, string>),
+        body: new URLSearchParams(form),
       }),
   };
 }

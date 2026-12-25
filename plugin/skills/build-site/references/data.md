@@ -13,7 +13,7 @@ Fill it with `write_data`, up to 100 writes a call. Give each document an `id` w
 
 ## Who may do what: three common sites
 
-**A shared trip list.** Private. Everyone added to the site plans together.
+**A shared trip list.** Private. Everyone it is shared with plans together.
 
 ```json site.json
 {

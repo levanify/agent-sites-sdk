@@ -1,24 +1,13 @@
-import { attribute, requireMember, requirePerson, requireScope } from "../actors.ts";
-import type { Actor, SitesService, SiteWithRole } from "../contracts.ts";
-import { all, guard, guarded, sql } from "../db/sql.ts";
+import type { Principal } from "@agent-access/client";
+import { attribute, requireScope, roleIn } from "../actors.ts";
+import type { Actor, Role, SitesService } from "../contracts.ts";
+import { guard, guarded, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
 import type { Context } from "../platform.ts";
-import {
-  asMember,
-  consoleUrl,
-  findRow,
-  fromRow,
-  mayTouch,
-  membership,
-  open,
-  personOf,
-  type SiteRow,
-  selectSites,
-  withRole,
-} from "./access.ts";
+import { findSite, open, sitesOf, withRole } from "./access.ts";
 import { createActivity, logged } from "./activity.ts";
-import { createMembers } from "./members.ts";
+import { createShares } from "./shares.ts";
 import { checkSlug, slugsFor } from "./slug.ts";
 import { createTrash } from "./trash.ts";
 import { createVersions } from "./versions.ts";
@@ -38,20 +27,43 @@ function checkName(name: string): string {
   return trimmed;
 }
 
+/** Whose a new site is: of the organization it is made in, or of its maker alone. */
+function homeFor(actor: Actor, chosen: string | null | undefined) {
+  if (actor.kind !== "user" && actor.kind !== "agent")
+    throw new SiteError("unauthorized", "Sign in to make a site.");
+  const { userId, identity } = actor;
+  const ids = identity.organizations.map(({ id }) => id);
+  if (actor.kind === "user" && chosen === undefined && ids.length > 1)
+    throw new SiteError(
+      "invalid",
+      `Say which organization the site belongs to: ${identity.organizations.map(({ name }) => name).join(", ")}.`,
+    );
+  const organization =
+    actor.kind === "agent" ? actor.organization : chosen === undefined ? (ids[0] ?? null) : chosen;
+  if (organization !== null && !ids.includes(organization))
+    throw new SiteError("not_found", "You are not in that organization. Choose one of yours.");
+  const owner: Principal =
+    organization === null ? `person:${userId}` : `member:${organization}:${userId}`;
+  return { organization, owner };
+}
+
+type Home = ReturnType<typeof homeFor>;
+
 export function createSites(context: Context): SitesService {
-  const { ports, config } = context;
+  const { ports } = context;
   const { control } = ports;
 
-  async function insert(actor: Actor, userId: string, name: string, slug: string) {
+  async function insert(actor: Actor, home: Home, name: string, slug: string) {
     const id = newId("site");
     const at = ports.now().toISOString();
     await guarded(
       control,
       [
         slugIsFree(slug),
-        sql`INSERT INTO sites (id, slug, name, owner_id, visibility, draft_version, created_at, updated_at)
-          VALUES (${id}, ${slug}, ${name}, ${userId}, 'private', 0, ${at}, ${at})`,
-        sql`INSERT INTO members (site_id, user_id, role, added_at) VALUES (${id}, ${userId}, 'owner', ${at})`,
+        sql`INSERT INTO sites (id, slug, name, organization, draft_version, created_at, updated_at)
+          VALUES (${id}, ${slug}, ${name}, ${home.organization}, 0, ${at}, ${at})`,
+        sql`INSERT INTO shares (site_id, principal, role, added_at)
+          VALUES (${id}, ${home.owner}, 'owner', ${at})`,
         logged(id, at, attribute(actor, "owner"), "site.created", { name, slug }),
       ],
       () => slugTaken(slug),
@@ -60,21 +72,17 @@ export function createSites(context: Context): SitesService {
   }
 
   const { version, readFile, ...versions } = createVersions(context);
-  const { approvedHosts, ...members } = createMembers(context);
+  const { approvedHosts, ...shares } = createShares(context);
   const { record, ...activity } = createActivity(context);
 
   return {
     ...versions,
-    ...members,
+    ...shares,
     ...activity,
     ...createTrash(context),
 
     unchecked: {
-      async find(idOrSlug) {
-        const row = await findRow(control, idOrSlug);
-        return row && fromRow(row);
-      },
-      membership: (siteId, userId) => membership(control, siteId, userId),
+      find: (idOrSlug) => findSite(control, idOrSlug),
       version,
       readFile,
       approvedHosts,
@@ -83,20 +91,9 @@ export function createSites(context: Context): SitesService {
 
     async list(actor) {
       requireScope(actor, "read");
-      const userId = personOf(actor);
-      if (!userId) return [];
-      const rows = await all<SiteRow & { role: SiteWithRole["role"] }>(
-        control,
-        selectSites(
-          sql`JOIN members ON members.site_id = sites.id
-            WHERE members.user_id = ${userId} AND sites.trashed_at IS NULL
-            ORDER BY sites.updated_at DESC, sites.id`,
-          ", members.role",
-        ),
-      );
-      return rows
-        .filter((row) => mayTouch(actor, row.id))
-        .map((row) => withRole(config, row, asMember(row.role)));
+      const sites = await sitesOf(control, actor, sql`sites.trashed_at IS NULL`);
+      sites.sort((a, b) => (a.updatedAt > b.updatedAt ? -1 : 1));
+      return Promise.all(sites.map((site) => withRole(context, site, roleIn(site, actor) as Role)));
     },
 
     async get(actor, idOrSlug, minimum) {
@@ -106,20 +103,13 @@ export function createSites(context: Context): SitesService {
 
     async create(actor, input) {
       requireScope(actor, "write");
-      const userId = personOf(actor);
-      if (!userId) throw new SiteError("unauthorized", "Sign in to create a site.");
-      requireMember(actor, "make sites");
-      if (actor.kind === "agent" && actor.siteIds)
-        throw new SiteError(
-          "forbidden",
-          `This connection is limited to certain sites, so it cannot make new ones. Ask the person to connect again without that limit at ${config.appOrigin}`,
-        );
+      const home = homeFor(actor, input.organization);
       const name = checkName(input.name);
       if (input.slug !== undefined)
-        return open(context, actor, await insert(actor, userId, name, checkSlug(input.slug)));
+        return open(context, actor, await insert(actor, home, name, checkSlug(input.slug)));
       for (const slug of slugsFor(name))
         try {
-          return await open(context, actor, await insert(actor, userId, name, slug));
+          return await open(context, actor, await insert(actor, home, name, slug));
         } catch (error) {
           if (!(error instanceof SiteError && error.code === "conflict")) throw error;
         }
@@ -143,20 +133,6 @@ export function createSites(context: Context): SitesService {
         ],
         () => slugTaken(slug),
       );
-      return open(context, actor, site.id);
-    },
-
-    async setVisibility(actor, siteId, visibility) {
-      requirePerson(actor, "change who can open a site", consoleUrl(config, siteId));
-      const site = await open(context, actor, siteId, "owner");
-      const at = ports.now().toISOString();
-      await control.batch([
-        sql`UPDATE sites SET visibility = ${visibility}, updated_at = ${at} WHERE id = ${site.id}`,
-        logged(site.id, at, attribute(actor, site.role), "visibility.changed", {
-          from: site.visibility,
-          to: visibility,
-        }),
-      ]);
       return open(context, actor, site.id);
     },
   };

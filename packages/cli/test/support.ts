@@ -5,13 +5,14 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import type { Scope, UserActor } from "../../core/src/contracts.ts";
 import { createPlatform, type Platform } from "../../core/src/platform.ts";
+import { actor, crowd } from "../../core/test/crowd.ts";
 import { testConfig, testPorts } from "../../core/test/support.ts";
 
 export interface TestServer {
   origin: string;
   platform: Platform;
   owner: UserActor;
-  key(scopes?: Scope[]): Promise<string>;
+  key(scopes?: Scope[]): string;
   /** Every request, as "METHOD path authorization". */
   seen: string[];
   /** Does the next request with this method, then drops the connection instead of answering. */
@@ -48,32 +49,14 @@ export async function startServer(): Promise<TestServer> {
   const origin = `http://${host}`;
   const ports = await testPorts();
   ports.clock = new Date();
-  platform = createPlatform(ports, { ...testConfig, appOrigin: origin, sitesHost: host });
-
-  const signedIn = await platform.fetch(
-    new Request(`${origin}/signin`, {
-      method: "POST",
-      headers: { origin, "x-forwarded-for": "203.0.113.1" },
-      body: new URLSearchParams({
-        ...{ key: "test-owner-key", name: "Olive Owner", email: "olive@example.com" },
-      }),
-    }),
-  );
-  const cookie = signedIn.headers
-    .getSetCookie()
-    .map((line) => line.split(";")[0])
-    .join("; ");
-  const owner = await platform.services.auth.currentUser(
-    new Request(origin, { headers: { cookie } }),
-  );
-  if (!owner) throw new Error(`Could not sign in: ${signedIn.status}`);
+  const config = { ...testConfig, appOrigin: origin, sitesHost: host };
+  const { people, ann } = crowd(config);
+  platform = createPlatform(ports, config, people);
+  const owner = await actor(people, ann.id);
 
   return {
     ...{ origin, platform, owner, seen },
-    async key(scopes = ["read", "write", "publish"]) {
-      const input = { name: "Laptop", scopes, siteIds: null };
-      return (await platform.services.auth.createApiKey(owner, input)).key;
-    },
+    key: (scopes = ["read", "write", "publish"]) => people.allow(owner.userId, { scopes }),
     loseReplyTo(method) {
       losing = method;
     },

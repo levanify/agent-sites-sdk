@@ -25,7 +25,7 @@ test("a collection without rules is open to editors only", () => {
 test("access is described per kind of person, most open first", () => {
   const access = { read: "anyone", create: "viewer", update: "viewer" };
   expect(describeAccess(parsed({ collections: { stops: { access } } }))).toEqual([
-    "stops: anyone who can open the site can read; people added to the site can add and change; only editors can delete.",
+    "stops: anyone who can open the site can read; people the site is shared with can add and change; only editors can delete.",
   ]);
 });
 

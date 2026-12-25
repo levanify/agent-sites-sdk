@@ -33,7 +33,7 @@ const create = (id?: string) => ({ op: "create", collection: "stops", id, data: 
 async function member(userId: string, role: "editor" | "viewer") {
   test.addMember(site, userId, role);
   const browser = new Browser(test);
-  browser.signInToConsole(userId);
+  browser.signInToConsole(test.cookieOf(userId));
   await browser.open(`${origin}/_sites/signin`);
   return browser;
 }

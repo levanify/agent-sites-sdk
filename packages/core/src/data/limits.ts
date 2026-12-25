@@ -20,7 +20,7 @@ export async function limitStrangers(ports: Ports, ctx: DataContext, add: number
   if (!allowed)
     throw new SiteError(
       "too_many",
-      `Too many changes at once by people who were not added to the site: at most ${WRITES.person} a minute each. Nothing was stored. Try again in a minute.`,
+      `Too many changes at once by people the site is not shared with: at most ${WRITES.person} a minute each. Nothing was stored. Try again in a minute.`,
       { retryAfterSeconds: 60 },
     );
 }

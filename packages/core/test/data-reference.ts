@@ -75,7 +75,7 @@ export async function compareWithReference(
   const ctx: DataContext = {
     siteId: `site_${crypto.randomUUID()}`,
     manifest: manifestWith(COLLECTION),
-    actor: { kind: "user", userId: "u", name: "U", email: "u@example.com", guest: false },
+    actor: { kind: "visitor", visitorId: "v" },
     membership: "editor",
   };
 

@@ -1,35 +1,34 @@
-/** The real HTTP layer over small fake services, for http*.test.ts and the client library's tests. */
+/**
+ * The real HTTP layer, sessions and people over small fake services, for http*.test.ts and the client
+ * library's tests.
+ */
+import type { Principal, Share } from "@agent-access/client";
+import { pretendPeople } from "@agent-access/client/testing";
 import { Manifest } from "@agent-sites/format";
 import { attribute } from "../src/actors.ts";
-import type {
-  AuthService,
-  DataContext,
-  DataService,
-  Document,
-  Role,
-  Services,
-  Site,
-  SitesService,
-  SourcesService,
-  TransferService,
-  UncheckedSites,
-  UserActor,
-  Version,
-  Write,
+import {
+  type DataContext,
+  type DataService,
+  type Document,
+  type Role,
+  SCOPES,
+  type Services,
+  type Site,
+  type SitesService,
+  type SourcesService,
+  type TransferService,
+  type UncheckedSites,
+  type Version,
+  type Visibility,
+  type Write,
 } from "../src/contracts.ts";
 import { limitStrangers } from "../src/data/limits.ts";
 import { SiteError } from "../src/errors.ts";
 import { createApp } from "../src/http/index.ts";
+import type { Context } from "../src/platform.ts";
 import type { Config } from "../src/ports.ts";
+import { createSessions } from "../src/sessions.ts";
 import { fake, testConfig, testPorts } from "./support.ts";
-
-export const person = (userId: string): UserActor => ({
-  kind: "user",
-  userId,
-  name: userId[0]?.toUpperCase() + userId.slice(1),
-  email: `${userId}@example.com`,
-  guest: userId.startsWith("guest"),
-});
 
 export const httpsConfig: Config = {
   ...testConfig,
@@ -40,17 +39,27 @@ export const httpsConfig: Config = {
 export async function testApp(config: Config = httpsConfig) {
   const ports = await testPorts();
   const sites = new Map<string, Site>();
-  const members = new Map<string, Role>();
+  const people = pretendPeople({
+    origin: config.appOrigin,
+    resource: `${config.appOrigin}/mcp`,
+    scopes: SCOPES,
+  });
+  const acme = people.organization("Acme");
+  const known = new Map<string, ReturnType<typeof people.person>>();
+  /** Somebody at Acme, made when first named. */
+  const personOf = (name: string) => {
+    const person =
+      known.get(name) ?? people.person((name[0] as string).toUpperCase() + name.slice(1), acme);
+    known.set(name, person);
+    return person;
+  };
   const versions = new Map<string, Version>();
   const contents = new Map<string, Uint8Array>();
   const approved = new Set<string>();
   const recorded: unknown[][] = [];
-  const codes = new Map<string, string>();
-  const sessions = new Map<string, string>();
   const documents = new Map<string, Document & { authorId: string }>();
   const contexts: DataContext[] = [];
   let revision = 0;
-  let tokens = 0;
   let made = 0;
 
   const found = <T>(value: T | undefined): T => {
@@ -58,41 +67,11 @@ export async function testApp(config: Config = httpsConfig) {
     return value;
   };
   const actorId = (ctx: DataContext) => attribute(ctx.actor, ctx.membership).id;
-  const services: Services = {
-    auth: fake<AuthService>({
-      handle: async () => null,
-      currentUser: async (request: Request) => {
-        const id = /console=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
-        return id ? person(id) : null;
-      },
-      currentAgent: async () => null,
-      challenge: () =>
-        new Response(null, { status: 401, headers: { "www-authenticate": "Bearer" } }),
-      createSiteCode: async (userId: string, siteId: string) => {
-        const code = `code${++tokens}`;
-        codes.set(code, `${siteId} ${userId}`);
-        return code;
-      },
-      redeemSiteCode: async (siteId: string, code: string) => {
-        const [boundTo, userId] = codes.get(code)?.split(" ") ?? [];
-        codes.delete(code);
-        if (boundTo !== siteId || !userId) return null;
-        const token = `session${++tokens}`;
-        sessions.set(token, `${siteId} ${userId}`);
-        return { token, user: person(userId) };
-      },
-      siteUser: async (siteId: string, token: string) => {
-        const [boundTo, userId] = sessions.get(token)?.split(" ") ?? [];
-        return boundTo === siteId && userId ? person(userId) : null;
-      },
-      endSiteSession: async (_: string, token: string) => void sessions.delete(token),
-    }),
+  const services = {
     sites: fake<SitesService>({
       unchecked: fake<UncheckedSites>({
         find: async (key: string) =>
           [...sites.values()].find((site) => site.id === key || site.slug === key) ?? null,
-        membership: async (siteId: string, userId: string) =>
-          members.get(`${siteId} ${userId}`) ?? null,
         version: async (siteId, number) => found(versions.get(`${siteId} ${number}`)),
         readFile: async (_, entry) => found(contents.get(entry.hash)),
         approvedHosts: async () => [...approved],
@@ -161,29 +140,38 @@ export async function testApp(config: Config = httpsConfig) {
       },
       importSite: async (_, body, input) => ({
         ...{ id: "site_new", slug: "new", name: input.name ?? `${body.length} bytes` },
-        ...{ ownerId: "ann", role: "owner", membership: "owner", visibility: "private" },
+        ...{ organization: acme, shares: [], role: "owner", visibility: "private" },
         ...{ draftVersion: 1, liveVersion: null, createdAt: "", updatedAt: "", lastChange: null },
         ...{ url: "", draftUrl: "" },
       }),
     }),
-  };
+  } as Services;
 
-  const app = createApp({ ports, config, services });
+  const context: Context = { ports, config, people, services };
+  services.sessions = createSessions(context);
+  const app = createApp(context);
   const { protocol } = new URL(config.appOrigin);
 
   return {
-    ...{ config, ports, services, app, sites, members, approved, recorded, sessions, contexts },
+    ...{ config, ports, people, acme, personOf, app, sites, approved, recorded, contexts },
+    services: context.services,
     origin: (host: string) => `${protocol}//${host}.${config.sitesHost}`,
-    /** Version 1 is live and version 2 the draft, both with these files. */
+    /** What a console session of theirs looks like to a browser. */
+    cookieOf: (name: string) => personOf(name).cookie,
+    /** Public unless said otherwise. Version 1 is live and version 2 the draft, both with these files. */
     addSite(
       slug: string,
-      options: Partial<Site> = {},
+      { visibility = "public", ...options }: Partial<Site> & { visibility?: Visibility } = {},
       files: Record<string, string> = {},
       manifest = {},
     ) {
+      const shares: Share[] = [{ principal: personOf("owner").in(acme), role: "owner" }];
+      if (visibility === "public") shares.push({ principal: "everyone", role: "viewer" });
+      if (visibility === "organization")
+        shares.push({ principal: `organization:${acme}`, role: "viewer" });
       const site: Site = {
-        ...{ id: `site_${slug}`, slug, name: `The ${slug} site`, ownerId: "owner" },
-        ...{ visibility: "public", draftVersion: 2, liveVersion: 1, createdAt: "", updatedAt: "" },
+        ...{ id: `site_${slug}`, slug, name: `The ${slug} site`, organization: acme, shares },
+        ...{ draftVersion: 2, liveVersion: 1, createdAt: "", updatedAt: "" },
         ...options,
       };
       sites.set(site.id, site);
@@ -199,7 +187,12 @@ export async function testApp(config: Config = httpsConfig) {
       }
       for (const number of [1, 2])
         versions.set(`${site.id} ${number}`, {
-          ...{ number, message: "", by: attribute(person("owner"), "owner"), createdAt: "" },
+          ...{
+            number,
+            message: "",
+            by: { origin: "member" as const, id: "user:owner", label: "Owner" },
+            createdAt: "",
+          },
           files: tree,
           manifest: Manifest.parse({
             ...{ format: 1, name: number === 1 ? "live" : "draft", collections: { stops: {} } },
@@ -208,8 +201,14 @@ export async function testApp(config: Config = httpsConfig) {
         });
       return site;
     },
-    addMember: (site: Site, userId: string, role: Role) =>
-      members.set(`${site.id} ${userId}`, role),
+    addMember(site: Site, name: string, role: Role) {
+      this.removeMember(site, name);
+      site.shares.push({ principal: personOf(name).in(acme), role });
+    },
+    removeMember(site: Site, name: string) {
+      const principal: Principal = personOf(name).in(acme);
+      site.shares = site.shares.filter((share) => share.principal !== principal);
+    },
   };
 }
 
@@ -246,14 +245,19 @@ export class Browser {
 
   async open(url: string, init: RequestInit = {}): Promise<Response> {
     let response = await this.once(url, init);
-    for (let hops = 0; response.status === 303; hops++) {
+    // Nobody signs in at the made-up Agent Access: that page is where it ends.
+    const ends = () => new URL(this.visited.at(-1) as string).pathname === "/access/signin";
+    for (let hops = 0; response.status === 303 && !ends(); hops++) {
       if (hops > 8) throw new Error(`Too many redirects: ${this.visited.slice(-4).join(" -> ")}`);
-      response = await this.once(response.headers.get("location") as string);
+      const from = this.visited.at(-1);
+      response = await this.once(new URL(response.headers.get("location") ?? "", from).href);
     }
     return response;
   }
 
-  signInToConsole(userId: string) {
-    this.cookies.set(new URL(this.test.config.appOrigin).host, new Map([["console", userId]]));
+  /** With a cookie from `cookieOf`. */
+  signInToConsole(cookie: string) {
+    const [name = "", value = ""] = cookie.split("=");
+    this.cookies.set(new URL(this.test.config.appOrigin).host, new Map([[name, value]]));
   }
 }

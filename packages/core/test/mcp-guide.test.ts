@@ -5,7 +5,7 @@ import { GUIDE, INSTRUCTIONS } from "../src/mcp/guide.ts";
 import { STARTERS } from "../src/mcp/starters.ts";
 import { mapRows, mapSnapshot } from "../src/sources/map.ts";
 import { scheduleProblem } from "../src/sources/schedule.ts";
-import { setup } from "./mcp-support.ts";
+import { ann, setup } from "./mcp-support.ts";
 
 const everything = Object.values(GUIDE).join("\n");
 const fences = (text: string, label: string) =>
@@ -60,13 +60,7 @@ test("instructions fit, and both starters are complete and small", async () => {
 
 test("get_guide starts with how to start", async () => {
   const { connect } = await setup();
-  const { ok } = await connect({
-    kind: "user",
-    userId: "u",
-    name: "Ann",
-    email: "a@example.com",
-    guest: false,
-  });
+  const { ok } = await connect(ann);
   expect((await ok("get_guide")).data).toEqual({ topic: "start", markdown: GUIDE.start });
   expect((await ok("get_guide", { topic: "sources" })).text).toBe(GUIDE.sources);
 });

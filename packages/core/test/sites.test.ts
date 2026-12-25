@@ -1,9 +1,12 @@
 import { LIMITS, Manifest } from "@agent-sites/format";
 import { describe, expect, test, vi } from "vitest";
+import { asAgent } from "../src/actors.ts";
 import type { SiteWithRole } from "../src/contracts.ts";
 import { all, sql } from "../src/db/sql.ts";
+import { isPublic } from "../src/sites/access.ts";
 import { purgeTrash } from "../src/sites/index.ts";
-import { agentOf, ann, bob, eve, manifest, setup } from "./sites-support.ts";
+import { actor } from "./crowd.ts";
+import { acme, agentOf, ann, bob, eve, gus, manifest, member, setup } from "./sites-support.ts";
 
 const ids = (sites: SiteWithRole[]) => sites.map((site) => site.id);
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
@@ -31,52 +34,139 @@ describe("who can open a site", () => {
     expect((await sites.get(bob, site.slug)).role).toBe("viewer");
   });
 
-  test("organization and public sites open for strangers but are not theirs", async () => {
-    const { sites, newSite } = await setup();
+  test("a public site is open to everybody, and its project still to nobody else", async () => {
+    const { context, sites, newSite, open } = await setup();
     const site = await newSite();
-    const visitor = { kind: "visitor", visitorId: "v1" } as const;
-    await sites.setVisibility(ann, site.id, "organization");
-    expect((await sites.get(eve, site.id)).role).toBe("viewer");
-    await expect(sites.get(visitor, site.id)).rejects.toMatchObject({ code: "not_found" });
-    await sites.setVisibility(ann, site.id, "public");
-    expect((await sites.get(visitor, site.id)).role).toBe("viewer");
-    await expect(sites.get(eve, site.id, "editor")).rejects.toMatchObject({ code: "not_found" });
-    expect(await sites.list(eve)).toEqual([]);
-    expect(await sites.unchecked.membership(site.id, eve.userId)).toBeNull();
-    expect(await sites.unchecked.membership(site.id, ann.userId)).toBe("owner");
-    await sites.setVisibility(ann, site.id, "private");
-    await expect(sites.get(eve, site.id)).rejects.toMatchObject({ code: "not_found" });
+    const visible = async () => (await sites.get(ann, site.id)).visibility;
+    expect(await visible()).toBe("private");
+    await sites.share(ann, site.id, { principal: `organization:${acme}`, role: "viewer" });
+    expect(await visible()).toBe("organization");
+    await open(site.id);
+    expect(await visible()).toBe("public");
+    for (const stranger of [gus, { kind: "visitor", visitorId: "v1" }] as const)
+      await expect(sites.get(stranger, site.id)).rejects.toMatchObject({ code: "not_found" });
+    expect(await sites.list(gus)).toEqual([]);
+    const found = await sites.unchecked.find(site.id);
+    expect(found && (await isPublic(context.people, found))).toBe(true);
   });
 
-  test("an agent has its person's role, its scopes and its list of sites, and no more", async () => {
+  test("a site is public only while its organization allows that", async () => {
+    const { context, people, sites, newSite, open } = await setup();
+    const { id } = await newSite();
+    people.setRules(acme, { sharePublicly: false });
+    await expect(open(id)).rejects.toMatchObject({ code: "forbidden" });
+    people.setRules(acme, { sharePublicly: true });
+    await open(id);
+    people.setRules(acme, { sharePublicly: false });
+    const found = await sites.unchecked.find(id);
+    expect(found && (await isPublic(context.people, found))).toBe(false);
+    expect((await sites.get(ann, id)).visibility).toBe("private");
+  });
+
+  test("a site can be shared with a person, a group and an organization", async () => {
+    const { people, sites, newSite } = await setup();
+    const { id } = await newSite();
+    const roles = async () =>
+      Promise.all(
+        [bob, eve, gus].map(async ({ userId }) =>
+          sites.get(await actor(people, userId), id).then(
+            ({ role }) => role,
+            () => null,
+          ),
+        ),
+      );
+    await sites.share(ann, id, { principal: member(bob), role: "viewer" });
+    expect(await roles()).toEqual(["viewer", null, null]);
+    const group = people.group("Designers", acme, eve.userId);
+    await sites.share(ann, id, { principal: group, role: "editor" });
+    expect(await roles()).toEqual(["viewer", "editor", null]);
+    // The strongest of several counts.
+    await sites.share(ann, id, { principal: `organization:${acme}`, role: "editor" });
+    expect(await roles()).toEqual(["editor", "editor", null]);
+    expect(ids(await sites.list(bob))).toEqual([id]);
+
+    // Whoever leaves the organization loses all that came from it.
+    people.leave(eve.userId, acme);
+    expect(await roles()).toEqual(["editor", null, null]);
+    expect(await sites.list(await actor(people, eve.userId))).toEqual([]);
+  });
+
+  test("somebody with very many groups still sees everything", async () => {
+    const { people, sites, newSite } = await setup();
+    const { id } = await newSite();
+    for (let n = 0; n < 250; n++) people.group(`Group ${n}`, acme, bob.userId);
+    const last = people.group("Last", acme, bob.userId);
+    await sites.share(ann, id, { principal: last, role: "viewer" });
+    await sites.share(ann, id, { principal: member(bob), role: "editor" });
+    const list = await sites.list(await actor(people, bob.userId));
+    expect(list.map((site) => [site.id, site.role])).toEqual([[id, "editor"]]);
+  });
+
+  test("an agent has its person's role and its scopes, and no more", async () => {
     const { sites, newSite, share } = await setup();
-    const one = await newSite("One");
-    const two = await newSite("Two");
-    await share(one.id, bob, "viewer");
+    const { id } = await newSite();
+    await share(id, bob, "viewer");
     const change = { baseVersion: 1, changes: [{ path: "a.txt", content: "a" }], message: "" };
-
-    const limited = agentOf(ann, { siteIds: [one.id] });
-    expect(ids(await sites.list(limited))).toEqual([one.id]);
-    await expect(sites.get(limited, two.id)).rejects.toMatchObject({ code: "not_found" });
-    await expect(sites.create(limited, { name: "Three" })).rejects.toMatchObject({
-      code: "forbidden",
-    });
-    await sites.setVisibility(ann, two.id, "public");
-    await expect(sites.get(limited, two.id)).rejects.toMatchObject({ code: "not_found" });
-
-    await expect(sites.commit(agentOf(bob), one.id, change)).rejects.toMatchObject({
+    await expect(sites.commit(agentOf(bob), id, change)).rejects.toMatchObject({
       code: "not_found",
     });
     const reader = agentOf(ann, { scopes: ["read"] });
-    await expect(sites.commit(reader, one.id, change)).rejects.toMatchObject({
+    await expect(sites.commit(reader, id, change)).rejects.toMatchObject({
+      details: { missingScope: "write" },
+    });
+    await expect(sites.create(reader, { name: "x" })).rejects.toMatchObject({
       details: { missingScope: "write" },
     });
     const writer = agentOf(ann, { scopes: ["read", "write"] });
-    expect((await sites.commit(writer, one.id, change)).by.label).toBe("ann via Codex");
-    await expect(sites.publish(writer, one.id, 2)).rejects.toMatchObject({
-      details: { missingScope: "publish" },
-    });
-    await expect(sites.trash(writer, one.id)).rejects.toMatchObject({ code: "forbidden" });
+    expect((await sites.commit(writer, id, change)).by.label).toBe("ann via Codex");
+    for (const attempt of [
+      () => sites.publish(writer, id, 2),
+      () => sites.trash(writer, id),
+      () => sites.rename(writer, id, { slug: "elsewhere" }),
+    ])
+      await expect(attempt()).rejects.toMatchObject({ details: { missingScope: "publish" } });
+  });
+
+  test("an agent of one organization sees nothing of another, nor what is personal", async () => {
+    const { people, sites } = await setup();
+    const other = people.organization("Other");
+    people.join(ann.userId, other);
+    const now = await actor(people, ann.userId);
+    const [here, there, own] = [
+      await sites.create(now, { name: "Here", organization: acme }),
+      await sites.create(now, { name: "There", organization: other }),
+      await sites.create(now, { name: "Own", organization: null }),
+    ];
+    const agentIn = async (organization: string | null) => {
+      const token = people.allow(ann.userId, { organization });
+      const request = new Request("http://localhost:8787/mcp", {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      const identity = await people.agent(request);
+      if (identity instanceof Response) throw new Error("refused");
+      return asAgent(identity);
+    };
+    const inAcme = await agentIn(acme);
+    expect(ids(await sites.list(inAcme))).toEqual([here.id]);
+    for (const { id } of [there, own])
+      await expect(sites.get(inAcme, id)).rejects.toMatchObject({ code: "not_found" });
+    expect(await sites.create(inAcme, { name: "New" })).toMatchObject({ organization: acme });
+    const alone = await agentIn(null);
+    expect(ids(await sites.list(alone))).toEqual([own.id]);
+    expect(await sites.create(alone, { name: "Mine" })).toMatchObject({ organization: null });
+  });
+
+  test("whoever is in several organizations says whose site it is", async () => {
+    const { people, sites } = await setup();
+    const other = people.organization("Other");
+    people.join(ann.userId, other);
+    const now = await actor(people, ann.userId);
+    await expect(sites.create(now, { name: "x" })).rejects.toMatchObject({ code: "invalid" });
+    await expect(sites.create(now, { name: "x", organization: "org_nope" })).rejects.toThrow();
+    const own = await sites.create(now, { name: "x", organization: null });
+    expect(own.shares).toEqual([{ principal: `person:${ann.userId}`, role: "owner" }]);
+    const shared = await sites.create(now, { name: "y", organization: other });
+    expect(shared.shares).toEqual([{ principal: `member:${other}:${ann.userId}`, role: "owner" }]);
   });
 
   test("agents are sent to the console for what only people may do", async () => {
@@ -84,10 +174,9 @@ describe("who can open a site", () => {
     const { id } = await newSite();
     const agent = agentOf(ann);
     for (const attempt of [
-      sites.setVisibility(agent, id, "public"),
-      sites.members(agent, id),
-      sites.setMember(agent, id, eve.userId, "editor"),
-      sites.invite(agent, id, { email: "x@example.com", role: "viewer" }),
+      sites.share(agent, id, { principal: "everyone", role: "viewer" }),
+      sites.share(agent, id, { principal: member(eve), role: "editor" }),
+      sites.unshare(agent, id, member(ann)),
       sites.setHostApproval(agent, id, "tiles.example.com", true),
     ])
       await expect(attempt).rejects.toMatchObject({
@@ -183,7 +272,7 @@ describe("commit", () => {
     expect(entry && text(await sites.unchecked.readFile(id, entry))).toBe("<h1>$& all</h1>");
     expect(stored).toEqual([`${id}/${entry?.hash}`]);
     expect((await sites.get(ann, id)).lastChange).toEqual({
-      by: { origin: "agent", id: "user:u_ann", label: "ann via Codex" },
+      by: { origin: "agent", id: `user:${ann.userId}`, label: "ann via Codex" },
       at: version.createdAt,
     });
 
@@ -367,99 +456,57 @@ test("a server that stops while publishing never leaves a version live without i
   ]);
 });
 
-describe("members and invites", () => {
-  test("only the owner changes members, and the owner stays", async () => {
+describe("sharing", () => {
+  test("only an owner shares, and somebody always owns it", async () => {
     const { sites, newSite, share } = await setup();
     const { id } = await newSite();
     await share(id, bob, "editor");
-    expect(await sites.members(bob, id)).toMatchObject([
-      { userId: ann.userId, role: "owner" },
-      { userId: bob.userId, role: "editor", email: bob.email },
-    ]);
-    await expect(sites.setMember(bob, id, eve.userId, "viewer")).rejects.toMatchObject({
-      code: "not_found",
-    });
-    for (const role of ["editor", null] as const)
-      await expect(sites.setMember(ann, id, ann.userId, role)).rejects.toMatchObject({
-        code: "forbidden",
-      });
-    await expect(sites.setMember(ann, id, bob.userId, "owner")).rejects.toMatchObject({
-      code: "invalid",
-    });
-    await sites.setMember(ann, id, bob.userId, null);
+    const own = { principal: member(eve), role: "owner" } as const;
+    await expect(sites.share(bob, id, own)).rejects.toMatchObject({ code: "not_found" });
+    for (const attempt of [
+      () => sites.unshare(ann, id, member(ann)),
+      () => sites.share(ann, id, { principal: member(ann), role: "editor" }),
+    ])
+      await expect(attempt()).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      sites.share(ann, id, { principal: "everyone", role: "editor" }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    await sites.share(ann, id, own);
+    await sites.unshare(eve, id, member(ann));
+    await expect(sites.get(ann, id)).rejects.toMatchObject({ code: "not_found" });
+    await sites.unshare(eve, id, member(bob));
     await expect(sites.get(bob, id)).rejects.toMatchObject({ code: "not_found" });
   });
 
-  test("nobody is put on a site without accepting an invite", async () => {
-    const { sites, newSite, share } = await setup();
+  test("two owners who remove each other at once leave one", async () => {
+    const { sites, newSite } = await setup();
     const { id } = await newSite();
-    const refused = { code: "not_found", message: expect.stringContaining("invite them") };
-    for (const role of ["viewer", "editor", null] as const)
-      await expect(sites.setMember(ann, id, bob.userId, role)).rejects.toMatchObject(refused);
-    await sites.invite(ann, id, { email: bob.email, role: "editor" });
-    expect(await sites.unchecked.membership(id, bob.userId)).toBeNull();
-
-    await share(id, bob, "viewer");
-    await sites.setMember(ann, id, bob.userId, "editor");
-    expect(await sites.unchecked.membership(id, bob.userId)).toBe("editor");
-    // Removed while the owner still has the old list open.
-    await sites.setMember(ann, id, bob.userId, null);
-    await expect(sites.setMember(ann, id, bob.userId, "editor")).rejects.toMatchObject(refused);
-    expect(await sites.unchecked.membership(id, bob.userId)).toBeNull();
-  });
-
-  test("an invite works once, for seven days, for the invited address only", async () => {
-    const { sites, ports, later, newSite } = await setup();
-    const { id } = await newSite();
-    const invite = async (email: string, role: "editor" | "viewer" = "viewer") => {
-      const { url } = await sites.invite(ann, id, { email, role });
-      expect(url).toMatch(/^http:\/\/localhost:8787\/invites\/invite_/);
-      return url.split("/").at(-1) as string;
-    };
-    const token = await invite(" Bob@Example.com ", "editor");
-    const rows = await all(ports.control, sql`SELECT * FROM invites`);
-    expect(JSON.stringify(rows)).not.toContain(token);
-    expect(await sites.invitation(token)).toEqual({
-      siteName: "Beijing trip",
-      email: "bob@example.com",
-      role: "editor",
-    });
-    const wrong = await failure(sites.acceptInvite(eve, token));
-    expect(wrong.code).toBe("forbidden");
-    expect(wrong.message).toMatch(/for bob@example.com, but you are signed in as eve@example.com/);
-
+    await sites.share(ann, id, { principal: member(bob), role: "owner" });
     const both = await Promise.allSettled([
-      sites.acceptInvite({ ...bob, email: "BOB@example.com" }, token),
-      sites.acceptInvite(bob, token),
+      sites.unshare(ann, id, member(bob)),
+      sites.unshare(bob, id, member(ann)),
     ]);
-    expect(both.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
-    expect((await sites.get(bob, id)).role).toBe("editor");
-    expect(await sites.invitation(token)).toBeNull();
-
-    await sites.acceptInvite(bob, await invite(bob.email, "viewer"));
-    await sites.acceptInvite(ann, await invite(ann.email, "viewer"));
-    expect((await sites.get(bob, id)).role).toBe("editor");
-    expect((await sites.get(ann, id)).role).toBe("owner");
-
-    const late = await invite(eve.email);
-    later(7 * 24 * 60);
-    expect(await sites.invitation(late)).toBeNull();
-    await expect(sites.acceptInvite(eve, late)).rejects.toMatchObject({ code: "not_found" });
+    expect(both.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
   });
 
-  test("a new invite replaces the last one, and removing someone withdraws theirs", async () => {
-    const { sites, newSite, share } = await setup();
+  test("a guest from outside gets in with an invitation, while the organization allows it", async () => {
+    const { people, sites, newSite } = await setup();
     const { id } = await newSite();
-    await share(id, bob, "viewer");
-    const invite = async () =>
-      (await sites.invite(ann, id, { email: bob.email, role: "editor" })).url
-        .split("/")
-        .at(-1) as string;
-    const first = await invite();
-    const second = await invite();
-    expect(await sites.invitation(first)).toBeNull();
-    await sites.setMember(ann, id, bob.userId, null);
-    await expect(sites.acceptInvite(bob, second)).rejects.toMatchObject({ code: "not_found" });
+    const { listed } = await people.call("invite", {
+      ...{ person: ann.userId, organization: acme, email: gus.identity.person.email },
+      ...{ about: "Beijing trip", returnTo: `http://localhost:8787/sites/${id}` },
+    });
+    await sites.share(ann, id, { principal: listed.principal, role: "editor" });
+    const role = async () =>
+      sites.get(await actor(people, gus.userId), id).then(
+        (site) => site.role,
+        () => null,
+      );
+    expect(await role()).toBeNull();
+    people.accept(listed.principal, gus.userId);
+    expect(await role()).toBe("editor");
+    people.setRules(acme, { shareOutside: false });
+    expect(await role()).toBeNull();
   });
 });
 
@@ -519,8 +566,7 @@ describe("trash", () => {
       )) {
         const [columns] = await db.batch([{ sql: `PRAGMA table_info(${name})` }]);
         const names = columns?.rows.map((column) => String(column.name)) ?? [];
-        // Sign-ins to a site end by themselves.
-        if (!names.includes("site_id") || name.startsWith("auth_")) continue;
+        if (!names.includes("site_id")) continue;
         const where = `FROM ${name} WHERE site_id = '${id}'`;
         const values = names.map((column) => (column === "site_id" ? `'${id}'` : "'1'"));
         await db.batch([
@@ -577,7 +623,7 @@ describe("trash", () => {
     expect(await sites.unchecked.readFile(kept.id, entry)).toBeTruthy();
     expect((await data.query(notes(gone.id), "notes", {})).total).toBe(0);
     expect((await data.query(notes(kept.id), "notes", {})).total).toBe(1);
-    for (const table of ["members", "versions", "activity"])
+    for (const table of ["shares", "versions", "activity"])
       expect(
         await all(ports.control, {
           sql: `SELECT * FROM ${table} WHERE site_id = ?`,
@@ -589,36 +635,34 @@ describe("trash", () => {
 });
 
 test("activity is for editors", async () => {
-  const { sites, later, newSite, share } = await setup();
+  const { sites, later, newSite, share, open } = await setup();
   const site = await newSite();
+  await share(site.id, bob, "editor");
+  await sites.unshare(ann, site.id, member(bob));
   await share(site.id, bob, "viewer");
-  await sites.setMember(ann, site.id, bob.userId, "editor");
-  await sites.setMember(ann, site.id, bob.userId, "viewer");
   later(1);
-  await sites.setVisibility(ann, site.id, "public");
+  await open(site.id);
 
   const entries = await sites.activity(ann, site.id);
   expect(entries[0]).toMatchObject({
     at: "2027-01-15T08:01:00.000Z",
     by: { origin: "member", label: "ann" },
   });
-  expect(entries.map((entry) => entry.action)).toEqual(
-    expect.arrayContaining([
-      "site.created",
-      "version.committed",
-      "member.invited",
-      "member.joined",
-      "member.changed",
-      "visibility.changed",
-    ]),
-  );
+  expect(entries.map(({ action }) => action).sort()).toEqual([
+    ...["sharing.changed", "sharing.changed", "sharing.changed", "sharing.changed"],
+    ...["site.created", "version.committed"],
+  ]);
+  expect(entries[0]?.detail).toEqual({ principal: "everyone", name: "Everyone", role: "viewer" });
+  expect(entries.map(({ detail }) => detail)).toContainEqual({
+    ...{ principal: member(bob), name: "bob", role: null },
+  });
   await expect(sites.activity(bob, site.id)).rejects.toMatchObject({ code: "not_found" });
 });
 
-test("reports reach the server's admins, and not the people who run the site", async () => {
-  const { sites, later, newSite } = await setup();
+test("reports reach the admins of its organization, and not the people who run the site", async () => {
+  const { people, sites, later, newSite, open } = await setup();
   const site = await newSite();
-  await sites.setVisibility(ann, site.id, "public");
+  await open(site.id);
   const before = await sites.activity(ann, site.id);
   await sites.unchecked.record(site.id, { kind: "visitor", visitorId: "v" }, "reported", {
     reason: "spam",
@@ -630,7 +674,7 @@ test("reports reach the server's admins, and not the people who run the site", a
 
   const reports = await sites.reports(ann);
   expect(reports).toHaveLength(2);
-  expect(reports[0]?.by.id).toBe("user:u_eve");
+  expect(reports[0]?.by.id).toBe(`user:${eve.userId}`);
   expect(reports[1]).toEqual({
     at: "2027-01-15T08:00:00.000Z",
     by: { origin: "visitor", id: "visitor:v", label: "Visitor" },
@@ -639,6 +683,9 @@ test("reports reach the server's admins, and not the people who run the site", a
     site: { id: site.id, name: site.name, slug: site.slug },
   });
   await expect(sites.reports(bob)).rejects.toMatchObject({ code: "forbidden" });
+  // The admin of another organization hears nothing of it.
+  people.join(gus.userId, people.organization("Other"), "admin");
+  expect(await sites.reports(await actor(people, gus.userId))).toEqual([]);
 });
 
 test("a flood of reports about one site leaves the others in the admin's list", async () => {

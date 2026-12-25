@@ -70,7 +70,6 @@ export async function testPorts(
   const control = memorySql();
   const siteData = memorySql();
   await migrate(control, "control");
-  await migrate(control, "auth");
   await migrate(siteData, "site_data");
   const ports: TestPorts = {
     control,
@@ -90,5 +89,4 @@ export const testConfig: Config = {
   appOrigin: "http://localhost:8787",
   sitesHost: "localhost:8787",
   masterKey: "dGVzdC1tYXN0ZXIta2V5LTMyLWJ5dGVzLWxvbmctISE=",
-  ownerKey: "test-owner-key",
 };

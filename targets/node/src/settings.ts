@@ -4,9 +4,12 @@ import { join, resolve } from "node:path";
 import {
   type Config,
   ConfigError,
+  connectPeople,
   type Env,
   isLocalHost,
   need,
+  PEOPLE_SETTINGS,
+  type People,
   readConfig,
 } from "@agent-sites/core";
 import type { AzureAccount } from "./blobs/azure.ts";
@@ -18,39 +21,50 @@ export type BlobSettings =
 
 export interface Settings {
   config: Config;
+  people: People;
   port: number;
   trustProxy: boolean;
   dataDir: string;
   /** Postgres; SQLite in `dataDir` when absent. */
   databaseUrl?: string;
   blobs: BlobSettings;
-  /** Print the owner key at start: only for a server that only this machine can reach. */
-  showOwnerKey: boolean;
+  /** Made here because nothing says who the people are. For whoever starts the server. */
+  madeOwnerKey: string | null;
 }
 
 export function readSettings(env: Env): Settings {
   const production = env.NODE_ENV === "production";
   const port = readPort(env.PORT);
   const dataDir = resolve(env.DATA_DIR || "./.local");
-  const complete = production ? env : { ...developmentDefaults(port, dataDir, env), ...given(env) };
+  // On this machine nothing has to be set for a first try.
+  const defaults = { APP_ORIGIN: `http://localhost:${port}`, SITES_HOST: `localhost:${port}` };
+  const set: Env = { ...(production ? {} : defaults), ...given(env) };
+  const keys = !production && isLocal(set.APP_ORIGIN) ? localKeys(dataDir) : null;
+  const madeOwnerKey = keys && !PEOPLE_SETTINGS.some((name) => set[name]) ? keys.OWNER_KEY : null;
+  const complete: Env = {
+    ...(keys && { MASTER_KEY: keys.MASTER_KEY }),
+    ...(madeOwnerKey && { OWNER_KEY: madeOwnerKey }),
+    ...set,
+  };
   const config = readConfig(complete, { production });
   return {
     config,
+    people: connectPeople(complete, config),
     port,
     trustProxy: env.TRUST_PROXY === "1",
     dataDir,
     databaseUrl: env.DATABASE_URL || undefined,
     blobs: readBlobs(env),
-    showOwnerKey: !production && isLocalHost(new URL(config.appOrigin).hostname),
+    madeOwnerKey,
   };
 }
 
 const given = (env: Env): Env => Object.fromEntries(Object.entries(env).filter(([, v]) => v));
 
-/** Nothing to set for a first try. The keys are made once and kept, so sessions survive a restart. */
-function developmentDefaults(port: number, dataDir: string, env: Env): Env {
-  const defaults = { APP_ORIGIN: `http://localhost:${port}`, SITES_HOST: `localhost:${port}` };
-  if (env.MASTER_KEY && env.OWNER_KEY) return defaults;
+const isLocal = (origin = "") => URL.canParse(origin) && isLocalHost(new URL(origin).hostname);
+
+/** Made once and kept beside the data, so that secrets and sign-ins survive a restart. */
+function localKeys(dataDir: string): { MASTER_KEY: string; OWNER_KEY: string } {
   const file = join(dataDir, "keys.json");
   mkdirSync(dataDir, { recursive: true });
   const keys = {
@@ -59,11 +73,11 @@ function developmentDefaults(port: number, dataDir: string, env: Env): Env {
   };
   try {
     writeFileSync(file, JSON.stringify(keys, null, 2), { mode: 0o600, flag: "wx" });
+    return keys;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    return { ...defaults, ...(JSON.parse(readFileSync(file, "utf8")) as typeof keys) };
+    return JSON.parse(readFileSync(file, "utf8")) as typeof keys;
   }
-  return { ...defaults, ...keys };
 }
 
 function readPort(text = "8787"): number {

@@ -1,32 +1,10 @@
-/** The real sites, transfer, data and sources services, with a small fake for sign-in. */
-import type { Actor, AgentActor, Services, User, UserActor } from "../src/contracts.ts";
-import { createData } from "../src/data/index.ts";
-import type { Context } from "../src/platform.ts";
-import { createSites } from "../src/sites/index.ts";
-import { createTransfer } from "../src/sites/transfer.ts";
-import { createSources } from "../src/sources/index.ts";
+/** The real services, with people who are made up. */
+import type { UserActor } from "../src/contracts.ts";
+import { type Context, createPlatform } from "../src/platform.ts";
+import { ann, crowd, member } from "./crowd.ts";
 import { type TestPorts, testConfig, testPorts } from "./support.ts";
 
-export const person = (name: string): UserActor => ({
-  kind: "user",
-  userId: `u_${name}`,
-  name,
-  email: `${name}@example.com`,
-  guest: false,
-});
-export const ann = person("ann");
-export const bob = person("bob");
-export const eve = person("eve");
-
-export const agentOf = (user: UserActor, limits: Partial<AgentActor> = {}): AgentActor => ({
-  ...user,
-  kind: "agent",
-  clientId: "client_1",
-  clientName: "Codex",
-  scopes: ["read", "write", "publish"],
-  siteIds: null,
-  ...limits,
-});
+export { acme, agentOf, ann, bob, eve, gus, member } from "./crowd.ts";
 
 export const manifest = (extra: object = {}) =>
   JSON.stringify({ format: 1, name: "Trip", ...extra });
@@ -38,25 +16,10 @@ export const start = [
 
 export async function setup(given?: TestPorts) {
   const ports = given ?? (await testPorts());
-  const users: User[] = [ann, bob, eve].map((user) => ({
-    id: user.userId,
-    name: user.name,
-    email: user.email,
-    isAdmin: user === ann,
-    guest: user.guest,
-  }));
-  const context: Context = { ports, config: testConfig, services: {} as Services };
-  context.services = {
-    auth: {
-      user: async (id: string) => users.find((user) => user.id === id) ?? null,
-      currentActor: async (actor: Actor) => actor,
-    },
-  } as Services;
-  context.services.sources = createSources(context);
-  context.services.data = createData(context);
-  context.services.sites = createSites(context);
-  context.services.transfer = createTransfer(context);
-  const { sites, transfer } = context.services;
+  const { people } = crowd();
+  const { services } = createPlatform(ports, testConfig, people);
+  const context: Context = { ports, config: testConfig, people, services };
+  const { sites, transfer } = services;
   const later = (minutes: number) => {
     ports.clock = new Date(ports.clock.getTime() + minutes * 60_000);
   };
@@ -66,10 +29,10 @@ export async function setup(given?: TestPorts) {
     await sites.commit(ann, site.id, { baseVersion: 0, changes: start, message: "start" });
     return site;
   };
-  /** Invite someone, who accepts. */
-  const share = async (siteId: string, user: UserActor, role: "editor" | "viewer") => {
-    const { url } = await sites.invite(ann, siteId, { email: user.email, role });
-    await sites.acceptInvite(user, url.split("/").at(-1) as string);
-  };
-  return { context, ports, sites, transfer, later, newSite, share };
+  const share = (siteId: string, user: UserActor, role: "editor" | "viewer") =>
+    sites.share(ann, siteId, { principal: member(user), role });
+  /** To everyone on the internet. */
+  const open = (siteId: string) =>
+    sites.share(ann, siteId, { principal: "everyone", role: "viewer" });
+  return { context, people, ports, sites, transfer, later, newSite, share, open };
 }

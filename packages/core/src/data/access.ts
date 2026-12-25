@@ -51,7 +51,7 @@ export const undeclared = (collection: string) =>
 const NEEDS: Record<AccessLevel, string> = {
   anyone: "anyone who can open the site may",
   "signed-in": "only people who are signed in may. Sign in first",
-  viewer: "only people added to the site by name may. Ask the site's owner to be added",
+  viewer: "only people the site is shared with may. Ask the site's owner to share it",
   author: "only the person who created the document, or an editor, may",
   editor: "only editors and owners may. Ask the site's owner for the editor role",
 };

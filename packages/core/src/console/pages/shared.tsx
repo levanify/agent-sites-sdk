@@ -1,20 +1,15 @@
+import type { People } from "@agent-access/client";
 import type { Child } from "hono/jsx";
-import type {
-  Attribution,
-  Role,
-  Services,
-  SiteWithRole,
-  UserActor,
-  Visibility,
-} from "../../contracts.ts";
+import type { Attribution, Services, SiteWithRole, UserActor } from "../../contracts.ts";
 import { SiteError } from "../../errors.ts";
 import type { Config } from "../../ports.ts";
-import { Copy, htmlPage, type PageUser, type Tab } from "../layout.tsx";
+import type { PageUser } from "../layout.tsx";
 
 /** What every page is given. The person is known to be signed in. */
 export interface Visit {
   services: Services;
   config: Config;
+  people: People;
   now: Date;
   url: URL;
   user: UserActor;
@@ -22,16 +17,14 @@ export interface Visit {
   viewer: PageUser;
 }
 
-/** `form` is null for GET. A successful POST answers with `done`, or `once` for a new link or key. */
+/** `form` is null for GET. A successful POST answers with `done`. */
 export type PageHandler = (visit: Visit, form: FormData | null) => Promise<Response>;
 
 /** Messages after a redirect. The address carries only the key, so nobody can put words here. */
 const DONE = {
   published: "Published. Visitors see that version now.",
-  visibility: "Saved who can open this site.",
-  member: "Saved.",
-  removed: "Removed. They can no longer open this site as a member.",
-  "person-removed": "Removed from this server. Their sites are in your trash for 30 days.",
+  opened: "Everyone on the internet can open it now, once it is published.",
+  closed: "Only you can open it now.",
   allowed: "Allowed. The page can load from that host now.",
   blocked: "Removed. The page can no longer load from that host.",
   secret: "Secret saved. Refresh the source to use it now.",
@@ -42,8 +35,6 @@ const DONE = {
   trashed: "Moved to trash. You can restore it for 30 days.",
   restored: "Restored.",
   imported: "Imported. Check who can open it, then publish it.",
-  joined: "You have been added to this site.",
-  disconnected: "Disconnected. It can no longer reach your sites.",
 } as const;
 
 export const redirect = (location: string) =>
@@ -55,8 +46,6 @@ export const redirect = (location: string) =>
 export const done = (path: string, message: keyof typeof DONE) =>
   redirect(`${path}?done=${message}`);
 
-export const signIn = (returnTo: string) => `/signin?return=${encodeURIComponent(returnTo)}`;
-
 export function Flash({ url }: { url: URL }) {
   const key = url.searchParams.get("done") ?? "";
   if (!Object.hasOwn(DONE, key)) return null;
@@ -65,28 +54,6 @@ export function Flash({ url }: { url: URL }) {
       {DONE[key as keyof typeof DONE]}
     </p>
   );
-}
-
-/** Answers a form directly, without a redirect, so that a new link or key never sits in an address. */
-export function once(
-  visit: Visit,
-  props: { title: string; tab: Tab; text: string; label: string; back: string; children: Child },
-): Promise<Response> {
-  return htmlPage({
-    title: props.title,
-    user: visit.viewer,
-    tab: props.tab,
-    children: (
-      <div class="stack prose" data-once>
-        <h1>{props.title}</h1>
-        <Copy text={props.text} label={props.label} />
-        {props.children}
-        <a class="button main" href={props.back}>
-          Done
-        </a>
-      </div>
-    ),
-  });
 }
 
 export function Section({ id, title, children }: { id: string; title: string; children: Child }) {
@@ -154,11 +121,15 @@ export function Plate({ site, big }: { site: SiteWithRole; big?: boolean }) {
   );
 }
 
-export const OPEN_TO: Record<Visibility, string> = {
-  private: "Only people added to it",
-  organization: "Every member of this server",
-  public: "Anyone with the address",
-};
+/** Who can open it, in the words of whoever reads that. */
+export function openTo(site: SiteWithRole, { people, user }: Pick<Visit, "people" | "user">) {
+  if (site.visibility === "public") return "Everyone on the internet can open it.";
+  if (people.kind === "me" || site.organization === null) return "Only you can open it.";
+  if (site.visibility === "private") return "Only the people it is shared with can open it.";
+  // A guest is not in it, and does not know its name.
+  const home = user.identity.organizations.find(({ id }) => id === site.organization);
+  return `Everyone in ${home?.name ?? "its organization"} can open it.`;
+}
 
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 31_536_000],
@@ -207,12 +178,6 @@ export function oneOf<T extends string>(form: FormData, name: string, allowed: r
 
 export const unknownForm = () =>
   new SiteError("invalid", "This page did not understand that form. Go back and try again.");
-
-export const ROLES: Record<Role, string> = {
-  owner: "Owner: everything, including sharing and secrets",
-  editor: "Editor: change the site and its data",
-  viewer: "Viewer: open the site",
-};
 
 export const count = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString("en")} ${n === 1 ? one : many}`;

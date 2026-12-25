@@ -1,29 +1,22 @@
+import type { Identity } from "@agent-access/client";
 import { type Manifest, parseManifest } from "@agent-sites/format";
+import { asAgent, asUser } from "../src/actors.ts";
 import type { Actor, DataContext, DataService, Role, Scope } from "../src/contracts.ts";
 import { createData } from "../src/data/index.ts";
 import type { Context } from "../src/platform.ts";
 import type { Sql, Statement } from "../src/ports.ts";
 import { type TestPorts, testConfig, testPorts } from "./support.ts";
 
-export const user = (id: string): Actor => ({
-  kind: "user",
-  userId: id,
-  name: id,
-  email: `${id}@example.com`,
-  guest: false,
+const identity = (id: string): Identity => ({
+  person: { id, name: id, email: `${id}@example.com`, confirmed: true },
+  organizations: [],
+  principals: [`person:${id}`],
+  signedOutAt: null,
 });
+export const user = (id: string): Actor => asUser(identity(id));
 export const visitor = (id: string): Actor => ({ kind: "visitor", visitorId: id });
-export const agent = (id: string, scopes: Scope[]): Actor => ({
-  kind: "agent",
-  userId: id,
-  name: id,
-  email: `${id}@example.com`,
-  guest: false,
-  clientId: "c",
-  clientName: "Codex",
-  scopes,
-  siteIds: null,
-});
+export const agent = (id: string, scopes: Scope[]): Actor =>
+  asAgent({ ...identity(id), agent: { id: "c", name: "Codex" }, scopes, organization: null });
 
 export function manifest(collections: Record<string, unknown>): Manifest {
   const result = parseManifest(JSON.stringify({ format: 1, name: "Test", collections }));

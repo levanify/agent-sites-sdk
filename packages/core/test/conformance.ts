@@ -9,6 +9,7 @@ import { all, first, GuardFailed, guard, sql } from "../src/db/sql.ts";
 import { newId } from "../src/ids.ts";
 import { createPlatform } from "../src/platform.ts";
 import type { Ports, Sql } from "../src/ports.ts";
+import { actor as actorOf, crowd } from "./crowd.ts";
 import { compareWithReference } from "./data-reference.ts";
 import { testConfig } from "./support.ts";
 
@@ -257,25 +258,16 @@ function migrationRules(harness: () => Harness) {
 /** The services together, on this database and storage. */
 function platformRules(ports: () => Ports) {
   let services: Services;
-  beforeAll(() => {
-    services = createPlatform(ports(), testConfig).services;
+  let actor: UserActor;
+  beforeAll(async () => {
+    services = createPlatform(ports(), testConfig, people).services;
+    actor = await actorOf(people, ann.id);
   });
-  /** With an account: transfer links work only while whoever made them has one. */
-  async function person(): Promise<UserActor> {
-    const userId = newId("user");
-    const email = `${userId}@example.com`;
-    const at = new Date().toISOString();
-    await ports().control.batch([
-      sql`INSERT INTO auth_user (id, name, email, email_verified, created_at, updated_at)
-        VALUES (${userId}, 'Ann', ${email}, 1, ${at}, ${at})`,
-    ]);
-    return { kind: "user", userId, name: "Ann", email, guest: false };
-  }
+  const { people, ann } = crowd();
   const page = (text: string) => ({ path: "index.html", content: `<h1>${text}</h1>` });
   const manifest = JSON.stringify({ format: 1, name: "Trip", collections: { stops: {} } });
 
   async function newSite() {
-    const actor = await person();
     const { id: siteId } = await services.sites.create(actor, { name: "Trip" });
     const commit = (baseVersion: number, text: string) =>
       services.sites.commit(actor, siteId, {
@@ -285,7 +277,7 @@ function platformRules(ports: () => Ports) {
       });
     const version = await commit(0, "one");
     const ctx: DataContext = { siteId, manifest: version.manifest, actor, membership: "owner" };
-    return { actor, siteId, commit, ctx };
+    return { siteId, commit, ctx };
   }
 
   test.each([1, 2])("queries agree with a naive reference (seed %i)", (seed) =>
@@ -293,7 +285,7 @@ function platformRules(ports: () => Ports) {
   );
 
   test("of several commits to one version, one wins and the others learn the current version", async () => {
-    const { actor, siteId, commit } = await newSite();
+    const { siteId, commit } = await newSite();
     const attempts = await Promise.allSettled(["a", "b", "c", "d"].map((text) => commit(1, text)));
     const lost = attempts.flatMap((a) => (a.status === "rejected" ? [a.reason] : []));
     expect(lost).toHaveLength(3);
@@ -303,7 +295,7 @@ function platformRules(ports: () => Ports) {
   });
 
   test("publish, change, roll back: files follow the version, data does not", async () => {
-    const { actor, siteId, commit, ctx } = await newSite();
+    const { siteId, commit, ctx } = await newSite();
     await services.sites.publish(actor, siteId, 1);
     await commit(1, "two");
     expect((await services.sites.publish(actor, siteId, 2)).site.liveVersion).toBe(2);
@@ -339,7 +331,7 @@ function platformRules(ports: () => Ports) {
   });
 
   test("an export imports as a new site with the same files and documents", async () => {
-    const { actor, siteId, ctx } = await newSite();
+    const { siteId, ctx } = await newSite();
     const big = "é".repeat(100_000);
     await services.data.write(
       ctx,

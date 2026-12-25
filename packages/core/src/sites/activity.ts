@@ -1,4 +1,4 @@
-import { attribute, requireScope } from "../actors.ts";
+import { attribute, requireScope, roleIn } from "../actors.ts";
 import type {
   ActivityAction,
   ActivityDetails,
@@ -8,15 +8,16 @@ import type {
   SitesService,
   UncheckedSites,
 } from "../contracts.ts";
-import { all, sql } from "../db/sql.ts";
+import { all, chunks, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
 import type { Context } from "../platform.ts";
 import type { Statement } from "../ports.ts";
-import { membership, open, personOf } from "./access.ts";
+import { findSite, open } from "./access.ts";
 
-/** Whoever floods the reports of one site must not push the others off the admin's list. */
+/** Whoever floods the reports of one site must not push the others off the admins' list. */
 const REPORTS_PER_SITE = 5;
+const REPORTS = 200;
 
 /** As a statement, so an action and its log entry commit together. */
 export function logged<Action extends ActivityAction>(
@@ -35,6 +36,12 @@ interface ActivityRow {
   attribution: string;
   action: string;
   detail: string;
+}
+
+interface ReportRow extends ActivityRow {
+  site_id: string;
+  name: string;
+  slug: string;
 }
 
 const fromRow = (row: ActivityRow) => ({
@@ -62,27 +69,33 @@ export function createActivity(
     },
 
     async reports(actor) {
-      const user = await context.services.auth.user(actor.userId);
-      if (!user?.isAdmin)
-        throw new SiteError("forbidden", "Only an admin of this server can read reports.");
-      const rows = await all<ActivityRow & { site_id: string; name: string; slug: string }>(
-        control,
-        sql`SELECT recent.*, sites.name, sites.slug
-          FROM (SELECT id, site_id, at, attribution, action, detail,
-              ROW_NUMBER() OVER (PARTITION BY site_id ORDER BY at DESC, id DESC) AS place
-            FROM activity WHERE action = 'reported') recent
-          JOIN sites ON sites.id = recent.site_id WHERE recent.place <= ${REPORTS_PER_SITE}
-          ORDER BY recent.at DESC, recent.id DESC LIMIT 200`,
+      const mine = actor.identity.organizations.filter(({ role }) => role === "admin");
+      if (!mine.length)
+        throw new SiteError("forbidden", "Only an admin of an organization can read its reports.");
+      const found = await control.batch(
+        chunks(mine, 90).map((some) => ({
+          sql: `SELECT recent.*, sites.name, sites.slug
+            FROM (SELECT activity.*,
+                ROW_NUMBER() OVER (PARTITION BY site_id ORDER BY at DESC, id DESC) AS place
+              FROM activity WHERE action = 'reported') recent
+            JOIN sites ON sites.id = recent.site_id
+            WHERE recent.place <= ${REPORTS_PER_SITE}
+              AND sites.organization IN (${some.map(() => "?").join(", ")})
+            ORDER BY recent.at DESC, recent.id DESC LIMIT ${REPORTS}`,
+          params: some.map(({ id }) => id),
+        })),
       );
-      return rows.map((row) => ({
+      const rows = found.flatMap((result) => result.rows as unknown as ReportRow[]);
+      rows.sort((a, b) => (a.at > b.at ? -1 : 1));
+      return rows.slice(0, REPORTS).map((row) => ({
         ...(fromRow(row) as Omit<Report, "site">),
         site: { id: row.site_id, name: row.name, slug: row.slug },
       }));
     },
 
     async record(siteId, actor, action, detail) {
-      const userId = personOf(actor);
-      const role = userId ? await membership(control, siteId, userId) : null;
+      const site = await findSite(control, siteId);
+      const role = site && roleIn(site, actor);
       const at = context.ports.now().toISOString();
       await control.batch([logged(siteId, at, attribute(actor, role), action, detail)]);
     },

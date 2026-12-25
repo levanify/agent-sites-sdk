@@ -1,7 +1,6 @@
+import type { Connecting } from "@agent-access/client";
 import type { Child } from "hono/jsx";
 import { Copy } from "../layout.tsx";
-
-export const mcpUrl = (appOrigin: string) => `${appOrigin}/mcp`;
 
 /** Agents that run in someone else's cloud cannot reach a laptop or a plain http address. */
 export function isPublic(appOrigin: string): boolean {
@@ -18,13 +17,19 @@ export function isPublic(appOrigin: string): boolean {
 interface Agent {
   name: string;
   where: string;
-  /** Connects from its maker's cloud, so this server must be on the public internet. */
+  /**
+   * Connects from its maker's cloud, so this server must be on the public internet, and signs in by
+   * itself, so it has no place for a key.
+   */
   cloud?: boolean;
-  steps(url: string): Child[];
+  /** `key` is null where the agent signs in by itself. */
+  steps(url: string, key: string | null): Child[];
 }
 
 const json = (value: unknown) => JSON.stringify(value, null, 2);
-const ALLOW = "Your browser opens this server. Sign in and choose what the agent may do.";
+const ALLOW = "Your browser opens. Sign in and choose what the agent may do.";
+const bearer = (key: string) => `Bearer ${key}`;
+const headers = (key: string | null) => key && { headers: { Authorization: bearer(key) } };
 
 const AGENTS: Agent[] = [
   {
@@ -47,11 +52,11 @@ const AGENTS: Agent[] = [
   {
     name: "Claude Code",
     where: "Terminal and editor",
-    steps: (url) => [
+    steps: (url, key) => [
       <>
         <p>Run this in a terminal.</p>
         <Copy
-          text={`claude mcp add --transport http agent-sites ${url}`}
+          text={`claude mcp add --transport http agent-sites ${url}${key ? ` --header "Authorization: ${bearer(key)}"` : ""}`}
           label="the Claude Code command"
         />
         <small>
@@ -59,74 +64,92 @@ const AGENTS: Agent[] = [
           <code>add</code> to have it everywhere.
         </small>
       </>,
-      <p>
-        Start Claude Code, type <code>/mcp</code> and choose agent-sites. {ALLOW}
-      </p>,
+      key ? (
+        <p>Start Claude Code and ask it for a site.</p>
+      ) : (
+        <p>
+          Start Claude Code, type <code>/mcp</code> and choose agent-sites. {ALLOW}
+        </p>
+      ),
     ],
   },
   {
     name: "Codex",
     where: "App, terminal and editor",
-    steps: (url) => [
-      <>
-        <p>Run this in a terminal.</p>
-        <Copy text={`codex mcp add agent-sites --url ${url}`} label="the Codex command" />
-      </>,
-      <>
-        <p>Then sign in.</p>
-        <Copy text="codex mcp login agent-sites" label="the Codex sign-in command" />
-      </>,
-      <p>{ALLOW}</p>,
-    ],
+    steps: (url, key) =>
+      key
+        ? [
+            <>
+              <p>Put the key where Codex finds it, and run this in a terminal.</p>
+              <Copy
+                text={`export AGENT_SITES_KEY=${key}\ncodex mcp add agent-sites --url ${url} --bearer-token-env-var AGENT_SITES_KEY`}
+                label="the Codex commands"
+              />
+            </>,
+            <p>
+              Keep the first line in your shell's profile, because Codex needs it on every start.
+            </p>,
+          ]
+        : [
+            <>
+              <p>Run this in a terminal.</p>
+              <Copy text={`codex mcp add agent-sites --url ${url}`} label="the Codex command" />
+            </>,
+            <>
+              <p>Then sign in.</p>
+              <Copy text="codex mcp login agent-sites" label="the Codex sign-in command" />
+            </>,
+            <p>{ALLOW}</p>,
+          ],
   },
   {
     name: "Antigravity",
     where: "App, terminal and editor",
-    steps: (url) => [
+    steps: (url, key) => [
       <>
         <p>
           Add this to <code>~/.gemini/config/mcp_config.json</code>. If the file already lists
           servers, add only the agent-sites entry.
         </p>
         <Copy
-          text={json({ mcpServers: { "agent-sites": { serverUrl: url } } })}
+          text={json({ mcpServers: { "agent-sites": { serverUrl: url, ...headers(key) } } })}
           label="the Antigravity settings"
         />
       </>,
-      <p>Restart Antigravity. {ALLOW}</p>,
+      <p>Restart Antigravity. {!key && ALLOW}</p>,
     ],
   },
   {
     name: "Grok Build",
     where: "Formerly Cursor",
-    steps: (url) => [
+    steps: (url, key) => [
       <>
         <p>
           Add this to <code>.cursor/mcp.json</code> in your project, or in your home folder to have
           it everywhere.
         </p>
         <Copy
-          text={json({ mcpServers: { "agent-sites": { url } } })}
+          text={json({ mcpServers: { "agent-sites": { url, ...headers(key) } } })}
           label="the Grok Build settings"
         />
       </>,
-      <p>Open the MCP settings and connect agent-sites. {ALLOW}</p>,
+      <p>Open the MCP settings and connect agent-sites. {!key && ALLOW}</p>,
     ],
   },
   {
     name: "VS Code",
     where: "GitHub Copilot",
-    steps: (url) => [
+    steps: (url, key) => [
       <>
         <p>
           Add this to <code>.vscode/mcp.json</code> in your project.
         </p>
         <Copy
-          text={json({ servers: { "agent-sites": { type: "http", url } } })}
+          text={json({ servers: { "agent-sites": { type: "http", url, ...headers(key) } } })}
           label="the VS Code settings"
         />
       </>,
-      <p>Start the server from that file. {ALLOW}</p>,
+      <p>Start the server from that file. {!key && ALLOW}</p>,
     ],
   },
   {
@@ -154,20 +177,24 @@ const AGENTS: Agent[] = [
         <p>Add a custom connector by MCP server URL, with this address.</p>
         <Copy text={url} label="the address for Manus" />
       </>,
-      <p>
-        Sign in when Manus asks. If it asks for a key instead, <a href="/connect#keys">make one</a>.
-      </p>,
+      <p>{ALLOW}</p>,
     ],
   },
 ];
 
-/** One row per agent; opening it shows the steps with this server's real address. */
-export function AgentInstructions({ appOrigin }: { appOrigin: string }) {
-  const url = mcpUrl(appOrigin);
+/** One row per agent; opening it shows the steps with this server's real address and key. */
+export function AgentInstructions({
+  appOrigin,
+  connecting: { address, key },
+}: {
+  appOrigin: string;
+  connecting: Connecting;
+}) {
   const reachable = isPublic(appOrigin);
+  const agents = AGENTS.filter(({ cloud }) => !(cloud && key));
   return (
     <div class="agents">
-      {AGENTS.map(({ name, where, cloud, steps }) => (
+      {agents.map(({ name, where, cloud, steps }) => (
         <details name="agent">
           <summary>
             <strong>{name}</strong>
@@ -182,7 +209,7 @@ export function AgentInstructions({ appOrigin }: { appOrigin: string }) {
               </p>
             )}
             <ol class="steps">
-              {steps(url).map((step) => (
+              {steps(address, key).map((step) => (
                 <li>
                   <div class="stack">{step}</div>
                 </li>

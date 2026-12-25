@@ -11,16 +11,29 @@ const folder = resolve(
 );
 const origin = `http://localhost:${port}`;
 
-// Made once and kept, so sessions and stored secrets survive a restart.
-const keys = join(folder, "dev.vars");
 mkdirSync(folder, { recursive: true });
-if (!existsSync(keys))
-  writeFileSync(
-    keys,
-    `MASTER_KEY="${randomBytes(32).toString("base64")}"\nOWNER_KEY="${randomBytes(24).toString("hex")}"\n`,
-    { mode: 0o600 },
+const write = (file, text) => writeFileSync(join(folder, file), text, { mode: 0o600 });
+// Made once and kept, so sessions and stored secrets survive a restart.
+if (!existsSync(join(folder, "keys.json")))
+  write(
+    "keys.json",
+    JSON.stringify({
+      MASTER_KEY: randomBytes(32).toString("base64"),
+      OWNER_KEY: randomBytes(24).toString("hex"),
+    }),
   );
-const ownerKey = /^OWNER_KEY="?([^"\n]+)/m.exec(readFileSync(keys, "utf8"))?.[1];
+const { OWNER_KEY, ...keys } = JSON.parse(readFileSync(join(folder, "keys.json"), "utf8"));
+// What this command was started with says who the people are, or else it is one person with the key.
+const people = Object.entries(process.env).filter(([name]) =>
+  /^(AGENT_ACCESS|HOST_APP)_(URL|ID|SECRET)$/.test(name),
+);
+const vars = { ...keys, ...(people.length ? Object.fromEntries(people) : { OWNER_KEY }) };
+write(
+  "dev.vars",
+  Object.entries(vars)
+    .map(([name, value]) => `${name}="${value}"\n`)
+    .join(""),
+);
 
 const wrangler = spawn(
   "wrangler",
@@ -28,7 +41,7 @@ const wrangler = spawn(
     ...["dev", "--local", "--port", port, "--persist-to", join(folder, "state")],
     ...[
       "--env-file",
-      keys,
+      join(folder, "dev.vars"),
       "--var",
       `APP_ORIGIN:${origin}`,
       "--var",
@@ -43,7 +56,7 @@ const wrangler = spawn(
 wrangler.on("exit", (code) => process.exit(code ?? 0));
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => wrangler.kill(signal));
 
-console.log(`\nSign in at ${origin}/signin with the owner key:\n  ${ownerKey}\n`);
+if (!people.length) console.log(`\nSign in at ${origin} with the owner key:\n  ${OWNER_KEY}\n`);
 
 // Cron triggers do not fire locally.
 setInterval(() => fetch(`${origin}/cdn-cgi/local/scheduled`).catch(() => {}), 60_000);

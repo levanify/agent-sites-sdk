@@ -1,3 +1,5 @@
+import { AccessError } from "@agent-access/client";
+
 /** Every kind of expected failure, with the HTTP status it is answered with. */
 const STATUS = {
   invalid: 400,
@@ -30,4 +32,12 @@ export class SiteError extends Error {
   get status() {
     return STATUS[this.code];
   }
+}
+
+/** Agent Access has expected failures of its own, with the same names. Null for what is a bug. */
+export function expected(error: unknown): SiteError | null {
+  if (error instanceof SiteError) return error;
+  if (!(error instanceof AccessError)) return null;
+  const { code, message } = error;
+  return new SiteError(Object.hasOwn(STATUS, code) ? (code as ErrorCode) : "forbidden", message);
 }

@@ -5,6 +5,7 @@ import {
   McpServer,
   WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/server";
+import { asAgent } from "../actors.ts";
 import type { AgentActor } from "../contracts.ts";
 import type { Context } from "../platform.ts";
 import { INSTRUCTIONS } from "./guide.ts";
@@ -35,9 +36,9 @@ export async function handleMcp(context: Context, request: Request): Promise<Res
       }),
       origin,
     );
-  const agent = await context.services.auth.currentAgent(request);
-  const response = agent ? await serve(context, agent, request) : context.services.auth.challenge();
-  return withCors(response, origin);
+  const agent = await context.people.agent(request);
+  const refused = agent instanceof Response;
+  return withCors(refused ? agent : await serve(context, asAgent(agent), request), origin);
 }
 
 /**

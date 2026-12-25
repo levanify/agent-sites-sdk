@@ -11,7 +11,10 @@ afterAll(() => rm(folder, { recursive: true, force: true }));
 journey("The Worker, in wrangler dev", async () => {
   const ownerKey = "an-owner-key-for-this-test-only";
   const masterKey = btoa("a master key for this test only!");
-  await writeFile(join(folder, "dev.vars"), `MASTER_KEY=${masterKey}\nOWNER_KEY=${ownerKey}\n`);
+  await writeFile(
+    join(folder, "keys.json"),
+    JSON.stringify({ MASTER_KEY: masterKey, OWNER_KEY: ownerKey }),
+  );
   return {
     command: process.execPath,
     args: ["dev.mjs"],

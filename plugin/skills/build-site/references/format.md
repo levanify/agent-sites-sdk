@@ -35,17 +35,17 @@ There is no `$ref`: write the schema out where it is used. For a field that may 
 
 ## Access levels
 
-First someone must be able to open the site: a private site opens only for people added to it, an organization site for every member of this server (not for guests, who only got here through an invite to a site), a public site for everyone. Then the level decides, from most to least open:
+First someone must be able to open the site: it opens for the people, groups and organization it is shared with, and a public site for everyone. Then the level decides, from most to least open:
 
 | Level | Who |
 | --- | --- |
 | `anyone` | Whoever can open the site, signed in or not |
 | `signed-in` | Whoever can open the site and is signed in |
-| `viewer` | People added to the site by name, in any role |
+| `viewer` | People the site is shared with, in any role. Not those who only open it because it is public |
 | `author` | The person who created that document. For someone not signed in, that means the same browser. As a `create` rule it means `anyone` |
 | `editor` | Editors and owners |
 
-Editors and owners always pass. The host enforces the rules; hiding a button in the page does not protect anything. A person can make a site public later without looking at site.json, so choose rules that are still right then: `viewer` stays with the people who were added, `anyone` does not.
+Editors and owners always pass. The host enforces the rules; hiding a button in the page does not protect anything. A person can make a site public later without looking at site.json, so choose rules that are still right then: `viewer` stays with the people it is shared with, `anyone` does not.
 
 ## Changing it later
 

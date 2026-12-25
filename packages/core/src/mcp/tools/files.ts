@@ -2,15 +2,7 @@ import { z } from "zod";
 import type { FileChange, FileEntry, SiteWithRole, Version } from "../../contracts.ts";
 import { SiteError } from "../../errors.ts";
 import { find } from "../../search.ts";
-import {
-  type Call,
-  openSite,
-  READ,
-  type RegisterTool,
-  siteInput,
-  tool,
-  untrusted,
-} from "../tool.ts";
+import { type Call, openSite, READ, type RegisterTool, siteInput, tool } from "../tool.ts";
 
 /** Fits the result limits of every client we know of, together with the structured copy. */
 const MAX_CHARS = 60_000;
@@ -182,10 +174,6 @@ export const fileTools: RegisterTool[] = [
     }),
     output: z.object({
       version: z.number(),
-      warning: z
-        .string()
-        .nullable()
-        .describe("How to treat the files. Null on sites this person was added to."),
       files: z.array(
         z.object({
           path: z.string(),
@@ -241,16 +229,14 @@ export const fileTools: RegisterTool[] = [
         ),
         ...binary.map((file) => `=== ${file.path} (binary, ${file.size} bytes, not shown) ===`),
       ];
-      const { warning } = call;
       const text = [`Version ${version.number} of ${site.id}.`];
       if (!contents.length) text.push(offset ? "Nothing more at this offset." : "No match.");
-      else if (warning) text.push(untrusted(warning, contents.join("\n\n")));
       else text.push(...contents);
       if (next !== null)
         text.push(`There is more. Continue with offset ${next} and the same other arguments.`);
       return {
         text: text.join("\n\n"),
-        data: { version: version.number, warning, files, binary, next_offset: next },
+        data: { version: version.number, files, binary, next_offset: next },
       };
     },
   }),

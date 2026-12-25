@@ -90,13 +90,13 @@ const json = async (args: string[]) => {
   return { code, ...(JSON.parse(out) as Printed) };
 };
 const signIn = async (to = server) =>
-  expect(await cli(["login", to.origin], { input: `${await to.key()}\n` })).toMatchObject({
+  expect(await cli(["login", to.origin], { input: `${to.key()}\n` })).toMatchObject({
     code: 0,
   });
 
 describe("signing in", () => {
   test("keeps the key in a file only its owner can read, and never prints it", async () => {
-    const key = await server.key();
+    const key = server.key();
     // The address of the MCP endpoint is what people have at hand.
     const { code, out, err } = await cli(["login", `${server.origin}/mcp`], { input: key });
     expect(code).toBe(0);
@@ -130,7 +130,7 @@ describe("signing in", () => {
       }),
     });
     const before = other.seen.length;
-    const env = { AGENT_SITES_URL: server.origin, AGENT_SITES_KEY: await server.key() };
+    const env = { AGENT_SITES_URL: server.origin, AGENT_SITES_KEY: server.key() };
     expect((await cli(["push"], { env })).code).toBe(4);
     expect(other.seen.length).toBe(before);
   });
@@ -405,7 +405,7 @@ describe("in a folder that someone else prepared", () => {
   test("neither the saved key nor the one in the environment goes to a server it names", async () => {
     const other = await newServer();
     const before = other.seen.length;
-    const env = { AGENT_SITES_URL: server.origin, AGENT_SITES_KEY: await server.key() };
+    const env = { AGENT_SITES_URL: server.origin, AGENT_SITES_KEY: server.key() };
     const lookalike = `${server.origin.replace("http://", "http://x@")}@${new URL(other.origin).host}`;
     for (const address of [other.origin, `${other.origin}/`, lookalike])
       for (const options of [{}, { env }])

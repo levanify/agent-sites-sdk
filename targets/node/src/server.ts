@@ -37,6 +37,7 @@ export async function startServer(settings: Settings): Promise<RunningServer> {
       },
     },
     settings.config,
+    settings.people,
   );
 
   // The next tick is set only when this one is done, so they never overlap.
@@ -79,11 +80,10 @@ export async function startServer(settings: Settings): Promise<RunningServer> {
   };
 }
 
-/** Accounts, sites and documents share one database here. Safe to run from several servers at once. */
+/** Sites and documents share one database here. Safe to run from several servers at once. */
 export async function migrateAll(db: Sql): Promise<void> {
   await migrate(db, "control");
   await migrate(db, "site_data");
-  await migrate(db, "auth");
 }
 
 type Database = Sql & { close(): void | Promise<void> };

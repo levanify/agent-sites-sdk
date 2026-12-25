@@ -1,16 +1,16 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
-import type { OAuthScope } from "../contracts.ts";
 import type { SiteError } from "../errors.ts";
 import { STYLES } from "./styles.ts";
 
 export interface PageUser {
   name: string;
   email: string;
-  isAdmin?: boolean;
+  /** Of an organization, whose reports they read. */
+  isAdmin: boolean;
 }
 
-export type Tab = "sites" | "connect" | "people" | "trash" | "reports";
+export type Tab = "sites" | "connect" | "trash" | "reports";
 
 interface PageProps {
   title: string;
@@ -20,8 +20,10 @@ interface PageProps {
   nonce: string;
   /** Marks the navigation entry this page belongs to. */
   tab?: Tab;
-  /** One short column, for a single decision such as signing in or allowing an agent. */
+  /** One short column, for a page with one thing to do. */
   narrow?: boolean;
+  /** The page has an `<agent-share>`. */
+  shares?: boolean;
   children?: Child;
 }
 
@@ -58,8 +60,14 @@ dialog.addEventListener("close", () => {
   if (dialog.returnValue === "yes") waiting.form.requestSubmit(waiting);
   waiting = undefined;
 });
-// A page that answers a form directly shows something once. Reloading it must not send the form again.
-if (document.querySelector("[data-once]")) history.replaceState(null, "", location.href);
+// The page says who can open the site, and the share dialog has just changed that.
+document.addEventListener("change", async (event) => {
+  if (event.target.localName !== "agent-share") return;
+  const answer = await fetch(location.href);
+  const fresh = new DOMParser().parseFromString(await answer.text(), "text/html").querySelectorAll("[data-audience]");
+  if (!fresh.length) return location.reload();
+  document.querySelectorAll("[data-audience]").forEach((old, i) => old.replaceWith(fresh[i]));
+});
 `;
 
 const ICON =
@@ -68,8 +76,11 @@ const ICON =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2v20" stroke="#75877f" stroke-width="2.5"/><rect x="2" y="4" width="20" height="9" rx="2" fill="#0b5d45"/></svg>`,
   );
 
+/** The share dialog of Agent Access. */
+export const SHARE_SCRIPT = "/share.js";
+
 /** A complete HTML document. The caller renders it with `htmlPage`. */
-export function Page({ title, user, nonce, tab, narrow, children }: PageProps) {
+export function Page({ title, user, nonce, tab, narrow, shares, children }: PageProps) {
   return (
     <>
       {raw("<!doctype html>")}
@@ -114,22 +125,18 @@ export function Page({ title, user, nonce, tab, narrow, children }: PageProps) {
             </form>
           </dialog>
           <script nonce={nonce}>{raw(SCRIPT)}</script>
+          {shares && <script type="module" nonce={nonce} src={SHARE_SCRIPT} />}
         </body>
       </html>
     </>
   );
 }
 
-const ADMIN_LINKS: [Tab, string, string][] = [
-  ["people", "/people", "People"],
-  ["reports", "/reports", "Reports"],
-];
-
 function Navigation({ user, tab }: { user: PageUser; tab?: Tab }) {
   const links: [Tab, string, string][] = [
     ["sites", "/", "Sites"],
     ["connect", "/connect", "Agents"],
-    ...(user.isAdmin ? ADMIN_LINKS : []),
+    ...(user.isAdmin ? [["reports", "/reports", "Reports"] as [Tab, string, string]] : []),
     ["trash", "/trash", "Trash"],
   ];
   return (
@@ -141,8 +148,8 @@ function Navigation({ user, tab }: { user: PageUser; tab?: Tab }) {
           </a>
         ))}
       </nav>
-      <form class="account" method="post" action="/signout">
-        <small class="name" title={user.email}>
+      <form class="account" method="post" action="/access/signout">
+        <small class="name" title={user.email || undefined}>
           {user.name}
         </small>
         <button type="submit" class="text">
@@ -166,6 +173,8 @@ export function pageHeaders(): { nonce: string; headers: Record<string, string> 
         `script-src 'nonce-${nonce}'`,
         `style-src 'nonce-${nonce}'`,
         "img-src data:",
+        // The share dialog, and nothing on another server.
+        "connect-src 'self'",
         "form-action 'self'",
         "base-uri 'none'",
         "frame-ancestors 'none'",
@@ -263,35 +272,5 @@ export function Copy({ text, label }: { text: string; label: string }) {
         Copy
       </button>
     </div>
-  );
-}
-
-/** What each permission really allows, for whoever is asked to give it. */
-const PERMISSIONS: Record<OAuthScope, { label: string; hint: string }> = {
-  read: { label: "Read", hint: "See your sites, their files and their data." },
-  write: {
-    label: "Write",
-    hint: "Create sites, and change their files and data. File changes stay a draft until published.",
-  },
-  publish: {
-    label: "Publish",
-    hint: "Put a version live, so that visitors see it. Move a site to the trash.",
-  },
-  offline_access: {
-    label: "Stay connected",
-    hint: "Keep working without asking again, until you disconnect it.",
-  },
-};
-
-export function Permission({ scope, checked }: { scope: OAuthScope; checked: boolean }) {
-  const { label, hint } = PERMISSIONS[scope];
-  return (
-    <label class="choice">
-      <input type="checkbox" name="scope" value={scope} checked={checked} />
-      <span>
-        {label}
-        <small>{hint}</small>
-      </span>
-    </label>
   );
 }

@@ -1,19 +1,11 @@
-import { attribute, requireScope } from "../actors.ts";
+import { attribute, requireScope, roleIn } from "../actors.ts";
 import type { Actor, FileTree, SitesService } from "../contracts.ts";
 import { purgeSiteData } from "../data/index.ts";
-import { all, guard, guarded, sql } from "../db/sql.ts";
+import { all, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import type { Context } from "../platform.ts";
 import type { Ports } from "../ports.ts";
-import {
-  asMember,
-  mayTouch,
-  open,
-  personOf,
-  type SiteRow,
-  selectSites,
-  withRole,
-} from "./access.ts";
+import { open, sitesOf, withRole } from "./access.ts";
 import { logged } from "./activity.ts";
 import { blobKey } from "./versions.ts";
 
@@ -39,7 +31,14 @@ export async function moveToTrash({ ports }: Context, actor: Actor, siteId: stri
 export function createTrash(
   context: Context,
 ): Pick<SitesService, "trash" | "restore" | "listTrash"> {
-  const { ports, config } = context;
+  const { ports } = context;
+  const { control } = ports;
+
+  /** Only what they own, because only an owner can put it there and take it back. */
+  const trashOf = async (actor: Actor) =>
+    (await sitesOf(control, actor, sql`sites.trashed_at > ${cutoff(ports)}`)).filter(
+      (site) => roleIn(site, actor) === "owner",
+    );
 
   return {
     async trash(actor, siteId) {
@@ -50,35 +49,21 @@ export function createTrash(
 
     async restore(actor, siteId) {
       requireScope(actor, "publish");
-      const gone = () =>
-        new SiteError("not_found", `There is no site "${siteId}" in your trash to restore.`);
-      if (!mayTouch(actor, siteId)) throw gone();
+      if (!(await trashOf(actor)).some(({ id }) => id === siteId))
+        throw new SiteError("not_found", `There is no site "${siteId}" in your trash to restore.`);
       const at = ports.now().toISOString();
-      await guarded(
-        ports.control,
-        [
-          guard(sql`EXISTS (SELECT 1 FROM sites WHERE id = ${siteId}
-            AND owner_id = ${personOf(actor)} AND trashed_at > ${cutoff(ports)})`),
-          sql`UPDATE sites SET trashed_at = NULL, updated_at = ${at} WHERE id = ${siteId}`,
-          logged(siteId, at, attribute(actor, "owner"), "site.restored", {}),
-        ],
-        gone,
-      );
+      await control.batch([
+        sql`UPDATE sites SET trashed_at = NULL, updated_at = ${at} WHERE id = ${siteId}`,
+        logged(siteId, at, attribute(actor, "owner"), "site.restored", {}),
+      ]);
       return open(context, actor, siteId);
     },
 
     async listTrash(actor) {
       requireScope(actor, "read");
-      const rows = await all<SiteRow>(
-        ports.control,
-        selectSites(
-          sql`WHERE sites.owner_id = ${personOf(actor)} AND sites.trashed_at > ${cutoff(ports)}
-            ORDER BY sites.trashed_at DESC, sites.id`,
-        ),
-      );
-      return rows
-        .filter((row) => mayTouch(actor, row.id))
-        .map((row) => withRole(config, row, asMember("owner")));
+      const sites = await trashOf(actor);
+      sites.sort((a, b) => (a.updatedAt > b.updatedAt ? -1 : 1));
+      return Promise.all(sites.map((site) => withRole(context, site, "owner")));
     },
   };
 }
@@ -103,8 +88,8 @@ async function purge(ports: Ports, id: string): Promise<void> {
     await blobs.delete(keys.slice(i, i + DELETE_AT_ONCE));
   await purgeSiteData(ports.siteData(id), id);
   await control.batch([
-    sql`DELETE FROM members WHERE site_id = ${id}`,
-    sql`DELETE FROM invites WHERE site_id = ${id}`,
+    sql`DELETE FROM shares WHERE site_id = ${id}`,
+    sql`DELETE FROM site_sessions WHERE site_id = ${id}`,
     sql`DELETE FROM approved_hosts WHERE site_id = ${id}`,
     sql`DELETE FROM secrets WHERE site_id = ${id}`,
     sql`DELETE FROM sources WHERE site_id = ${id}`,

@@ -81,7 +81,7 @@ export function createSecrets(context: Context): SecretMethods & {
         // Scheduled sources that were stuck, perhaps on this secret, get another try right away.
         sql`UPDATE sources SET next_run_at = ${now} WHERE site_id = ${site.id}
             AND next_run_at IS NOT NULL AND state IN ('waiting', 'failed')`,
-        logged(site.id, now, attribute(actor, site.membership), "secret.saved", { name, host }),
+        logged(site.id, now, attribute(actor, site.role), "secret.saved", { name, host }),
       ]);
     },
 
@@ -93,7 +93,7 @@ export function createSecrets(context: Context): SecretMethods & {
         [
           guard(sql`EXISTS (SELECT 1 FROM secrets WHERE site_id = ${site.id} AND name = ${name})`),
           sql`DELETE FROM secrets WHERE site_id = ${site.id} AND name = ${name}`,
-          logged(site.id, at, attribute(actor, site.membership), "secret.deleted", { name }),
+          logged(site.id, at, attribute(actor, site.role), "secret.deleted", { name }),
         ],
         () => new SiteError("not_found", `There is no secret "${name}".`),
       );

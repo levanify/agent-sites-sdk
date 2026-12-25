@@ -67,7 +67,7 @@ test("a stop waits for the request under way, not for its connection to go idle"
     "Content-Type: application/x-www-form-urlencoded",
     "Content-Length: 5",
   ];
-  socket.write(`POST /signin HTTP/1.1\r\n${headers.join("\r\n")}\r\n\r\nkey`);
+  socket.write(`POST /access/signin HTTP/1.1\r\n${headers.join("\r\n")}\r\n\r\nkey`);
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(socket.readableLength).toBe(0);
   running.kill("SIGTERM");

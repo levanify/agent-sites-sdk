@@ -10,12 +10,14 @@
     "./guide": "./src/mcp/guide.ts",
     "./testing": "./test/conformance.ts"
   },
+  "scripts": {
+    "build": "node --experimental-strip-types build.ts"
+  },
   "dependencies": {
+    "@agent-access/client": "file:../../vendor/agent-access-client-0.1.0-8a683f8.tgz",
     "@agent-sites/client": "workspace:*",
     "@agent-sites/format": "workspace:*",
-    "@better-auth/oauth-provider": "1.7.31",
     "@modelcontextprotocol/server": "2.6.0",
-    "better-auth": "1.7.31",
     "croner": "11.2.0",
     "hono": "5.0.5",
     "modern-tar": "0.8.7",

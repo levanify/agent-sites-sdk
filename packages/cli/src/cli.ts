@@ -7,7 +7,7 @@ import { CliError, EXIT, UsageError } from "./errors.ts";
 
 const HELP = `agent-sites ${packageJson.version}: move sites between folders and any Agent Sites server
 
-  login <server>                 Save an API key, made on the server's Connect page
+  login <server>                 Save a key, from the server's Agents page
   list                           Sites you can open
   create <folder>                New site from a folder, or from a starter if it is empty
          [--name <name>] [--starter blank|tracker]

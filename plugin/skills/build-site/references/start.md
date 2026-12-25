@@ -20,7 +20,7 @@ A new site is private. Only a person can change that, in the console.
 
 ## A complete example
 
-A list of notes that everyone added to the site can read and add to.
+A list of notes that everyone the site is shared with can read and add to.
 
 ```json site.json
 {
