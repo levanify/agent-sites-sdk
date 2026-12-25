@@ -1,5 +1,5 @@
 /** Reads and checks settings from environment variables. Every target uses the same names. */
-import { type People, readPeople } from "@agent-access/client";
+import { type People, type Reaching, readPeople } from "@agent-access/client";
 import { SCOPES } from "./contracts.ts";
 import type { Config } from "./ports.ts";
 
@@ -49,13 +49,14 @@ export function readConfig(env: Env, options: { production: boolean }): Config {
 export const PEOPLE_SETTINGS = ["AGENT_ACCESS_URL", "HOST_APP_URL", "OWNER_KEY"] as const;
 
 /** Agent Access, the app this is part of, or one person with the owner key: exactly one of them. */
-export function connectPeople(env: Env, { appOrigin }: Config): People {
+export function connectPeople(env: Env, { appOrigin }: Config, reaching: Reaching = {}): People {
   try {
     return readPeople(env, {
       project: "agent-sites",
       origin: appOrigin,
       resource: `${appOrigin}/mcp`,
       scopes: SCOPES,
+      ...reaching,
     });
   } catch (error) {
     throw new ConfigError((error as Error).message);

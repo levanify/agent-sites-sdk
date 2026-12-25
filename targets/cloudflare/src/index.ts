@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
 import {
   ConfigError,
   connectPeople,
@@ -7,7 +7,6 @@ import {
   migrate,
   readConfig,
 } from "@agent-sites/core";
-import { answered } from "./people.ts";
 import { type Bindings, createPorts } from "./ports.ts";
 
 export { SiteData } from "./site-data.ts";
@@ -23,7 +22,7 @@ async function ready() {
   if (platform) return platform;
   const settings = env as unknown as Env;
   const config = readConfig(settings, { production: false });
-  const people = answered(connectPeople(settings, config));
+  const people = connectPeople(settings, config, { waitUntil });
   await migrate(ports.control, "control");
   platform ??= createPlatform(ports, config, people);
   return platform;

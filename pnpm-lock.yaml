@@ -47,8 +47,8 @@ importers:
   packages/core:
     dependencies:
       '@agent-access/client':
-        specifier: file:../../vendor/agent-access-client-0.1.0-8a683f8.tgz
-        version: file:vendor/agent-access-client-0.1.0-8a683f8.tgz
+        specifier: file:../../vendor/agent-access-client-0.1.0-730d183.tgz
+        version: file:vendor/agent-access-client-0.1.0-730d183.tgz
       '@agent-sites/client':
         specifier: workspace:*
         version: link:../client
@@ -123,8 +123,8 @@ importers:
 
 packages:
 
-  '@agent-access/client@file:vendor/agent-access-client-0.1.0-8a683f8.tgz':
-    resolution: {integrity: sha512-QNt6tQQTH9WJaMabCBMZ9VeNrd7PhEdLlsiHhHK5bpF2XDVzp44p3PVsRv9atzRlPve25WVsrIUbtyHesQLi8Q==, tarball: file:vendor/agent-access-client-0.1.0-8a683f8.tgz}
+  '@agent-access/client@file:vendor/agent-access-client-0.1.0-730d183.tgz':
+    resolution: {integrity: sha512-uo5r6YgBTIf7yfzlgI3dnT9ZK0krSno9WUk57mA+C7eSh7cWTizwct1d3uLze8+kQD+qGVotxQaThAKHqTVlHA==, tarball: file:vendor/agent-access-client-0.1.0-730d183.tgz}
     version: 0.1.0
 
   '@azure/abort-controller@2.2.0':
@@ -1595,7 +1595,7 @@ packages:
 
 snapshots:
 
-  '@agent-access/client@file:vendor/agent-access-client-0.1.0-8a683f8.tgz': {}
+  '@agent-access/client@file:vendor/agent-access-client-0.1.0-730d183.tgz': {}
 
   '@azure/abort-controller@2.2.0':
     dependencies:
