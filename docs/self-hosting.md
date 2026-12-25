@@ -184,7 +184,8 @@ real account yet.
 Agents page has the key for your agents. You can still open a site to everyone on the internet.
 
 **Several people.** Accounts, groups, organizations and agents are kept by Agent Access, a server of its own
-that can serve all your products. Sign in to it as its operator, open *Projects* and connect this server:
+that can serve all your products. [Set up Agent Access](../README.md#set-up-agent-access) has every step.
+In short: sign in to it as its operator, open *Projects* and connect this server:
 
 | | |
 | --- | --- |
