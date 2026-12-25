@@ -150,12 +150,10 @@ run "first_apply" {
 run "second_apply" {
   variables {
     certificate_name = "sites"
-    oidc = {
-      issuer             = "https://login.example.com"
-      client_id          = "client"
-      client_secret_name = "oidc-client-secret"
-      label              = "Example"
-      allowed_domains    = ["example.com", "example.org"]
+    agent_access = {
+      url         = "https://access.example.com"
+      id          = "sites"
+      secret_name = "agent-access-secret"
     }
   }
 
@@ -166,15 +164,13 @@ run "second_apply" {
 
   assert {
     condition = {
-      for item in azurerm_container_app.this.template[0].container[0].env : item.name => coalesce(item.secret_name, item.value) if startswith(item.name, "OIDC_")
+      for item in azurerm_container_app.this.template[0].container[0].env : item.name => coalesce(item.secret_name, item.value) if startswith(item.name, "AGENT_ACCESS_") || item.name == "OWNER_KEY"
       } == {
-      OIDC_ISSUER          = "https://login.example.com"
-      OIDC_CLIENT_ID       = "client"
-      OIDC_CLIENT_SECRET   = "oidc-client-secret"
-      OIDC_LABEL           = "Example"
-      OIDC_ALLOWED_DOMAINS = "example.com,example.org"
+      AGENT_ACCESS_URL    = "https://access.example.com"
+      AGENT_ACCESS_ID     = "sites"
+      AGENT_ACCESS_SECRET = "agent-access-secret"
     }
-    error_message = "Sign-in settings must reach the container, the secret by reference."
+    error_message = "Where Agent Access is must reach the container, the secret by reference and without the owner key."
   }
 }
 

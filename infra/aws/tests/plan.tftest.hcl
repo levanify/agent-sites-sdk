@@ -127,12 +127,10 @@ run "company_settings" {
     internal      = true
     allowed_cidrs = ["10.0.0.0/8"]
     kms_key_arn   = "arn:aws:kms:eu-west-1:123456789012:key/one"
-    oidc = {
-      issuer            = "https://login.example.com"
-      client_id         = "client"
-      client_secret_arn = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:oidc"
-      label             = "Example"
-      allowed_domains   = ["example.com", "example.org"]
+    agent_access = {
+      url        = "https://access.example.com"
+      id         = "sites"
+      secret_arn = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:access"
     }
   }
 
@@ -158,19 +156,19 @@ run "company_settings" {
 
   assert {
     condition = {
-      for item in jsondecode(aws_ecs_task_definition.this.container_definitions)[0].environment : item.name => item.value if startswith(item.name, "OIDC_")
+      for item in jsondecode(aws_ecs_task_definition.this.container_definitions)[0].environment : item.name => item.value if startswith(item.name, "AGENT_ACCESS_")
       } == {
-      OIDC_ISSUER          = "https://login.example.com"
-      OIDC_CLIENT_ID       = "client"
-      OIDC_LABEL           = "Example"
-      OIDC_ALLOWED_DOMAINS = "example.com,example.org"
+      AGENT_ACCESS_URL = "https://access.example.com"
+      AGENT_ACCESS_ID  = "sites"
     }
-    error_message = "Sign-in settings must reach the container, without the secret."
+    error_message = "Where Agent Access is must reach the container, without the secret."
   }
 
   assert {
-    condition     = contains(jsondecode(aws_ecs_task_definition.this.container_definitions)[0].secrets, { name = "OIDC_CLIENT_SECRET", valueFrom = var.oidc.client_secret_arn })
-    error_message = "The sign-in secret must come from Secrets Manager."
+    condition = { for item in jsondecode(aws_ecs_task_definition.this.container_definitions)[0].secrets : item.name => item.valueFrom if !contains(["MASTER_KEY", "PGPASSWORD"], item.name) } == {
+      AGENT_ACCESS_SECRET = var.agent_access.secret_arn
+    }
+    error_message = "The secret must come from Secrets Manager, and the owner key must be gone: the server accepts only one of them."
   }
 }
 

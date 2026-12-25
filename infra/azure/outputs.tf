@@ -1,5 +1,5 @@
 output "app_url" {
-  description = "The console. Sign in here first, with the owner key."
+  description = "The console. Sign in here first."
   value       = "https://${var.app_host}"
 }
 
@@ -30,12 +30,12 @@ output "dns_records" {
 }
 
 output "key_vault_name" {
-  description = "Holds the generated secrets, and the certificate and sign-in secret you add."
+  description = "Holds the generated secrets, and the certificate and Agent Access secret you add."
   value       = azurerm_key_vault.this.name
 }
 
 output "owner_key_command" {
-  description = "Prints the owner key."
+  description = "Prints the owner key. It is not used with agent_access."
   value       = "az keyvault secret show --vault-name ${azurerm_key_vault.this.name} --name owner-key --query value --output tsv"
 }
 

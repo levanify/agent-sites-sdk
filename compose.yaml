@@ -4,8 +4,8 @@
 # DATABASE_URL=postgres://postgres:agent-sites@postgres/postgres docker compose --profile postgres up
 #   The same with Postgres.
 #
-# For production, put NODE_ENV=production, APP_ORIGIN, SITES_HOST, MASTER_KEY and OWNER_KEY in `.env`
-# and a proxy that ends TLS in front.
+# For production, put NODE_ENV=production, APP_ORIGIN, SITES_HOST, MASTER_KEY and either OWNER_KEY or
+# AGENT_ACCESS_URL, AGENT_ACCESS_ID and AGENT_ACCESS_SECRET in `.env`, and a proxy that ends TLS in front.
 services:
   server:
     build: .

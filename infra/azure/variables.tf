@@ -43,14 +43,12 @@ variable "certificate_name" {
   default     = null
 }
 
-variable "oidc" {
-  description = "Company sign-in. Put the client secret in the key vault this module makes, then give its name there."
+variable "agent_access" {
+  description = "The Agent Access that knows your people and organizations. Without it, one person uses the server with the owner key. Put the secret in the key vault this module makes, then give its name there."
   type = object({
-    issuer             = string
-    client_id          = string
-    client_secret_name = string
-    label              = optional(string)
-    allowed_domains    = optional(list(string), [])
+    url         = string
+    id          = string
+    secret_name = string
   })
   default = null
 }
