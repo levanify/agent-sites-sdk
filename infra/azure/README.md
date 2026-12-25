@@ -53,7 +53,7 @@ az keyvault certificate import --name sites --file certificate.pfx \
 
 4. Add `certificate_name = "sites"` to `terraform.tfvars` and run `tofu apply` again.
 5. Run the command that `tofu output -raw owner_key_command` prints to get the owner key, and sign in
-   at `https://sites.example.com/signin`.
+   at `https://sites.example.com`.
 6. Print the master key with `master_key_command` and keep a copy outside Azure.
    `docs/self-hosting.md` says why.
 
@@ -75,23 +75,24 @@ The ones you may want, all in [`variables.tf`](variables.tf):
 | `internal` | `false` | Reachable only from this network and networks peered with it |
 | `network_cidr` | `10.80.0.0/24` | Change it before the first apply if it overlaps a network you will peer |
 | `allowed_cidrs` | everyone | Who may reach the server |
-| `oidc` | none | Company sign-in |
+| `agent_access` | none | [Agent Access](../../docs/self-hosting.md#people), for more than one person |
 | `replicas` | `2` | Number of containers |
 | `database_sku` | `B_Standard_B1ms` | |
 | `storage_replication` | `LRS` | `ZRS` keeps copies in several zones |
 
-Company sign-in, with the client secret stored by you so it never passes through this module:
+To use the server with other people, connect Agent Access. You store its secret, so it never passes
+through this module:
 
 ```sh
-az keyvault secret set --name oidc-client-secret --file client-secret.txt \
+az keyvault secret set --name agent-access-secret --file access-secret.txt \
   --vault-name "$(tofu output -raw key_vault_name)"
 ```
 
 ```hcl
-oidc = {
-  issuer             = "https://login.microsoftonline.com/<tenant id>/v2.0"
-  client_id          = "..."
-  client_secret_name = "oidc-client-secret"
+agent_access = {
+  url         = "https://access.example.com"
+  id          = "..."
+  secret_name = "agent-access-secret"
 }
 ```
 

@@ -4,12 +4,10 @@ import { atLeast } from "../../actors.ts";
 import type {
   ActivityEntry,
   CollectionStats,
-  Member,
   SecretSummary,
   SiteWithRole,
   SourceStatus,
   VersionSummary,
-  Visibility,
 } from "../../contracts.ts";
 import { SiteError } from "../../errors.ts";
 import { Field, htmlPage } from "../layout.tsx";
@@ -19,12 +17,9 @@ import {
   count,
   done,
   Flash,
-  OPEN_TO,
-  once,
-  oneOf,
+  openTo,
   type PageHandler,
   Plate,
-  ROLES,
   redirect,
   Section,
   text,
@@ -34,22 +29,6 @@ import {
   who,
 } from "./shared.tsx";
 
-const VISIBILITIES: Record<Visibility, { name: string; means: string }> = {
-  private: {
-    name: "Only people you add",
-    means: "They sign in to open it. Nobody else can.",
-  },
-  organization: {
-    name: "Every member of this server",
-    means:
-      "Also people who join later. Guests, who are here because of an invite to a site, open only the sites they were added to.",
-  },
-  public: {
-    name: "Anyone with the address",
-    means: "No sign-in. People can pass the address on, and you cannot tell who opened it.",
-  },
-};
-
 /** Everything the page shows, loaded for this person's role. Empty where the role may not look. */
 interface Loaded {
   site: SiteWithRole;
@@ -58,7 +37,6 @@ interface Loaded {
   /** Null for everyone but editors, as the draft itself is. */
   draft: Manifest | null;
   history: VersionSummary[];
-  members: Member[];
   approved: string[];
   stats: CollectionStats[];
   sources: SourceStatus[];
@@ -82,30 +60,28 @@ async function load({ services, user }: Visit, id: string): Promise<Loaded> {
     return {
       ...base,
       history: [],
-      members: [],
       approved: [],
       stats: [],
       sources: [],
       secrets: null,
       activity: [],
     };
-  const [history, members, approved, stats, status, secrets, activity] = await Promise.all([
+  const [history, approved, stats, status, secrets, activity] = await Promise.all([
     sites.history(user, site.id),
-    sites.members(user, site.id),
     sites.unchecked.approvedHosts(site.id),
     draft
       ? data.stats({
           siteId: site.id,
           manifest: draft,
           actor: user,
-          membership: site.membership,
+          membership: site.role,
         })
       : Promise.resolve([]),
     sources.status(user, site.id),
     site.role === "owner" ? sources.listSecrets(user, site.id) : null,
     sites.activity(user, site.id),
   ]);
-  return { ...base, history, members, approved, stats, sources: status, secrets, activity };
+  return { ...base, history, approved, stats, sources: status, secrets, activity };
 }
 
 export const sitePage =
@@ -120,13 +96,14 @@ export const sitePage =
       title: site.name,
       user: visit.viewer,
       tab: "sites",
+      shares: canShare(site, visit),
       children: (
         <>
           <Flash url={visit.url} />
           <div class="stack">
             <h1>{site.name}</h1>
             <Plate site={site} big />
-            <Opening site={site} />
+            <Opening site={site} visit={visit} />
           </div>
           {editor && <NeedsAttention {...props} />}
           {editor && (
@@ -161,7 +138,12 @@ interface Props {
   visit: Visit;
 }
 
-function Opening({ site }: { site: SiteWithRole }) {
+/** Replaced in place when the share dialog changes it. */
+const Audience = ({ site, visit }: { site: SiteWithRole; visit: Visit }) => (
+  <span data-audience>{openTo(site, visit)}</span>
+);
+
+function Opening({ site, visit }: { site: SiteWithRole; visit: Visit }) {
   const editor = site.role !== "viewer";
   if (site.liveVersion === null)
     return (
@@ -189,7 +171,7 @@ function Opening({ site }: { site: SiteWithRole }) {
         </a>
       )}
       <p>
-        <span class="live">Live.</span> {OPEN_TO[site.visibility]} can open it.
+        <span class="live">Live.</span> <Audience site={site} visit={visit} />
       </p>
     </div>
   );
@@ -317,128 +299,60 @@ const AccessList = ({ sentences }: { sentences: string[] }) => (
 
 // ---------------------------------------------------------------------------------------------
 
+/** With an owner key there is nobody else, and a site of one person alone stays with them. */
+const canShare = (site: SiteWithRole, { people }: Visit) =>
+  site.organization !== null && people.kind !== "me";
+
 function Sharing({ page, visit }: Props) {
-  const { site, live, draft, members } = page;
-  const owner = site.role === "owner";
+  const { site, live, draft } = page;
   const manifest = live ?? draft;
   const sentences = manifest ? describeAccess(manifest) : [];
   return (
     <Section id="sharing" title="Sharing">
-      {owner ? (
-        <form method="post" class="stack">
-          <fieldset>
-            <legend>Who can open it</legend>
-            {(Object.keys(VISIBILITIES) as Visibility[]).map((key) => (
-              <label class="choice">
-                <input
-                  type="radio"
-                  name="visibility"
-                  value={key}
-                  checked={key === site.visibility}
-                />
-                <span>
-                  {VISIBILITIES[key].name}
-                  <small>{VISIBILITIES[key].means}</small>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-          <button type="submit" name="do" value="visibility">
-            Save
-          </button>
-        </form>
-      ) : (
-        <p>{OPEN_TO[site.visibility]} can open it. Only the owner can change that.</p>
-      )}
-
+      <Sharers site={site} visit={visit} />
       <h3>What they can do with its data</h3>
       {sentences.length > 0 ? (
         <AccessList sentences={sentences} />
       ) : (
         <p>{manifest ? "This site stores no data." : "That is known once it is published."}</p>
       )}
-
-      {members.length > 0 && (
-        <>
-          <h3>People</h3>
-          <ul class="list">
-            {members.map((member) => (
-              <li>
-                <div>
-                  <p>
-                    {member.name}
-                    {member.userId === visit.user.userId && " (you)"}
-                  </p>
-                  <small>{member.email}</small>
-                </div>
-                {owner && member.role !== "owner" ? (
-                  <MemberControls member={member} />
-                ) : (
-                  <span>{ROLE_NAMES[member.role]}</span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {owner && (
-        <details>
-          <summary>Invite someone</summary>
-          <form method="post" class="stack inside">
-            <Field
-              label="Email"
-              name="email"
-              type="email"
-              required
-              autocomplete="off"
-              hint="You get a link to send yourself. It works only for this address."
-            />
-            <fieldset>
-              <legend>What they may do</legend>
-              {(["viewer", "editor"] as const).map((role) => (
-                <label class="choice">
-                  <input type="radio" name="role" value={role} checked={role === "viewer"} />
-                  {ROLES[role]}
-                </label>
-              ))}
-            </fieldset>
-            <button type="submit" name="do" value="invite" class="main">
-              Create invite link
-            </button>
-          </form>
-        </details>
-      )}
     </Section>
   );
 }
 
-const ROLE_NAMES = { owner: "Owner", editor: "Editor", viewer: "Viewer" };
-
-function MemberControls({ member }: { member: Member }) {
-  return (
-    <form method="post" class="row">
-      <input type="hidden" name="user" value={member.userId} />
-      <select name="role" aria-label={`Role of ${member.name}`} class="short">
-        {(["viewer", "editor"] as const).map((role) => (
-          <option value={role} selected={role === member.role}>
-            {ROLE_NAMES[role]}
-          </option>
-        ))}
-      </select>
-      <button type="submit" name="do" value="role" aria-label={`Save the role of ${member.name}`}>
-        Save
-      </button>
-      <button
-        type="submit"
-        name="do"
-        value="remove"
-        class="text"
-        aria-label={`Remove ${member.name}`}
-        data-confirm={`Remove ${member.name} from this site?`}
+function Sharers({ site, visit }: { site: SiteWithRole; visit: Visit }) {
+  const owner = site.role === "owner";
+  if (canShare(site, visit))
+    return (
+      <>
+        <p class="prose">
+          <Audience site={site} visit={visit} />{" "}
+          {owner
+            ? "Whoever can view opens the published site. Whoever can edit also changes it, and sees its drafts and all of its data."
+            : "Only an owner can change that."}
+        </p>
+        <agent-share src={`/sites/${site.id}/sharing`}>
+          {owner ? "Share" : "Who has access"}
+        </agent-share>
+      </>
+    );
+  if (site.organization === null)
+    return <p>This site is yours alone. It belongs to no organization, so it cannot be shared.</p>;
+  return site.visibility === "public" ? (
+    <>
+      <p>{openTo(site, visit)}</p>
+      <Act action="close">Open it only to me</Act>
+    </>
+  ) : (
+    <>
+      <p>{openTo(site, visit)}</p>
+      <Act
+        action="open"
+        confirm="Everyone on the internet will be able to open the published site, without signing in."
       >
-        Remove
-      </button>
-    </form>
+        Open it to everyone
+      </Act>
+    </>
   );
 }
 
@@ -736,13 +650,13 @@ function Hosts({ page }: Props) {
 
 const FIRST_ENTRIES = 8;
 
-function Activity({ page: { activity, members }, visit }: Props) {
+function Activity({ page: { activity }, visit }: Props) {
   const list = (entries: ActivityEntry[]) => (
     <ul class="log">
       {entries.map((entry) => (
         <li>
           <span>
-            <strong>{capital(who(entry.by, visit.user))}</strong> {describe(entry, members)}
+            <strong>{capital(who(entry.by, visit.user))}</strong> {describe(entry)}
           </span>
           <small>
             <When at={entry.at} now={visit.now} />
@@ -767,8 +681,7 @@ function Activity({ page: { activity, members }, visit }: Props) {
 }
 
 /** A new action does not compile until it has a sentence here. */
-function describe({ action, detail }: ActivityEntry, members: Member[]): string {
-  const person = (id: string) => members.find(({ userId }) => userId === id)?.name ?? "someone";
+function describe({ action, detail }: ActivityEntry): string {
   switch (action) {
     case "site.created":
       return "created the site";
@@ -780,22 +693,16 @@ function describe({ action, detail }: ActivityEntry, members: Member[]): string 
       return "moved it to trash";
     case "site.restored":
       return "restored it from trash";
-    case "site.taken_over":
-      return `removed ${detail.name} from this server, which moved the site to trash`;
-    case "visibility.changed":
-      return `opened it to: ${VISIBILITIES[detail.to].name.toLowerCase()}`;
     case "version.committed":
       return `made version ${detail.version}`;
     case "version.published":
       return `made version ${detail.version} live`;
-    case "member.invited":
-      return `invited ${detail.email} as ${detail.role}`;
-    case "member.joined":
-      return `joined as ${detail.role}`;
-    case "member.changed":
-      return `made ${person(detail.userId)} ${detail.role}`;
-    case "member.removed":
-      return `removed ${detail.name ?? person(detail.userId)}`;
+    case "sharing.changed":
+      if (detail.principal === "everyone")
+        return detail.role ? "opened it to everyone on the internet" : "closed it to the internet";
+      return detail.role
+        ? `gave ${detail.name} the role ${detail.role}`
+        : `took access away from ${detail.name}`;
     case "host.approved":
       return `allowed ${detail.host}`;
     case "host.withdrawn":
@@ -897,42 +804,12 @@ async function change(visit: Visit, id: string, form: FormData): Promise<Respons
       await sites.publish(user, id, version);
       return done(here, "published");
     }
-    case "visibility":
-      await sites.setVisibility(
-        user,
-        id,
-        oneOf(form, "visibility", Object.keys(VISIBILITIES) as Visibility[]),
-      );
-      return done(here, "visibility");
-    case "invite": {
-      const email = text(form, "email", "an email address");
-      const role = oneOf(form, "role", ["viewer", "editor"]);
-      const { url } = await sites.invite(user, id, { email, role });
-      return once(visit, {
-        title: "Invite link",
-        tab: "sites",
-        text: url,
-        label: "the invite link",
-        back: here,
-        children: (
-          <p>
-            Send this to {email} yourself: this server sends no email. It works once, for 7 days,
-            and is not shown again.
-          </p>
-        ),
-      });
-    }
-    case "role":
-      await sites.setMember(
-        user,
-        id,
-        text(form, "user", "the person"),
-        oneOf(form, "role", ["viewer", "editor"]),
-      );
-      return done(here, "member");
-    case "remove":
-      await sites.setMember(user, id, text(form, "user", "the person"), null);
-      return done(here, "removed");
+    case "open":
+      await sites.share(user, id, { principal: "everyone", role: "viewer" });
+      return done(here, "opened");
+    case "close":
+      await sites.unshare(user, id, "everyone");
+      return done(here, "closed");
     case "allow-host":
       await sites.setHostApproval(user, id, text(form, "host", "the host"), true);
       return done(here, "allowed");

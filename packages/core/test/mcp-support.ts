@@ -1,26 +1,15 @@
-/** The real services with a fake sign-in, reached through the official MCP client. */
+/** The real services with people who are made up, reached through the official MCP client. */
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import type { Actor, AgentActor, Scope, Services, UserActor } from "../src/contracts.ts";
-import { createData } from "../src/data/index.ts";
+import type { Actor, Scope, UserActor } from "../src/contracts.ts";
 import { handleMcp } from "../src/mcp/index.ts";
-import type { Context } from "../src/platform.ts";
+import { type Context, createPlatform } from "../src/platform.ts";
 import type { Config } from "../src/ports.ts";
-import { createSites } from "../src/sites/index.ts";
-import { createTransfer } from "../src/sites/transfer.ts";
-import { createSources } from "../src/sources/index.ts";
+import { ann, crowd } from "./crowd.ts";
 import { testConfig, testPorts } from "./support.ts";
 
-export type Era = "legacy" | "modern";
+export { acme, ann, bob, member } from "./crowd.ts";
 
-const person = (name: string): UserActor => ({
-  kind: "user",
-  userId: `u_${name}`,
-  name,
-  email: `${name}@example.com`,
-  guest: false,
-});
-export const ann = person("ann");
-export const bob = person("bob");
+export type Era = "legacy" | "modern";
 
 export interface ToolResult {
   text: string;
@@ -31,20 +20,9 @@ export interface ToolResult {
 
 export async function setup(config: Config = testConfig) {
   const ports = await testPorts();
-  const agents = new Map<string, AgentActor>();
-  const context: Context = { ports, config, services: {} as Services };
-  context.services.auth = {
-    currentAgent: async (request: Request) =>
-      agents.get(request.headers.get("authorization")?.replace("Bearer ", "") ?? "") ?? null,
-    challenge: () =>
-      new Response("{}", { status: 401, headers: { "WWW-Authenticate": "Bearer realm=test" } }),
-    user: async () => null,
-    currentActor: async (actor: Actor) => actor,
-  } as unknown as Services["auth"];
-  context.services.sites = createSites(context);
-  context.services.data = createData(context);
-  context.services.sources = createSources(context);
-  context.services.transfer = createTransfer(context);
+  const { people } = crowd(config);
+  const { services } = createPlatform(ports, config, people);
+  const context: Context = { ports, config, people, services };
 
   const responses: Response[] = [];
   const mcpUrl = `${config.appOrigin}/mcp`;
@@ -54,18 +32,10 @@ export async function setup(config: Config = testConfig) {
   /** An agent of `user`, connected. */
   async function connect(
     user: UserActor,
-    options: { era?: Era; scopes?: Scope[]; name?: string } = {},
+    options: { era?: Era; scopes?: Scope[]; name?: string; organization?: string | null } = {},
   ) {
-    const { era = "modern", scopes = ["read", "write", "publish"], name = "Codex" } = options;
-    const token = `token-${agents.size}`;
-    agents.set(token, {
-      ...user,
-      kind: "agent",
-      clientId: token,
-      clientName: name,
-      scopes,
-      siteIds: null,
-    });
+    const { era = "modern", name = "Codex", ...limits } = options;
+    const token = people.allow(user.userId, { name, ...limits });
     const client = new Client(
       { name: "test", version: "1" },
       { versionNegotiation: { mode: era === "modern" ? { pin: "2026-07-28" } : "legacy" } },
@@ -93,7 +63,7 @@ export async function setup(config: Config = testConfig) {
       if (result.isError) throw new Error(result.text);
       return result;
     };
-    return { client, call, ok };
+    return { client, call, ok, token };
   }
 
   /** What a visitor types into the published page. */
@@ -110,5 +80,5 @@ export async function setup(config: Config = testConfig) {
       data.map((each) => ({ op: "create" as const, collection, data: { ...each } })),
     );
   };
-  return { context, ports, send, connect, responses, visitorWrites };
+  return { context, people, ports, send, connect, responses, visitorWrites };
 }

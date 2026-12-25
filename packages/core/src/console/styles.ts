@@ -153,13 +153,14 @@ button.text:hover { box-shadow: none; text-decoration-thickness: 2px; }
 .field > label, legend { font-weight: 600; padding: 0; }
 input:not([type=checkbox], [type=radio]), select { width: 100%; min-height: 2.75rem; padding: 0.5rem 0.75rem; border: 1px solid var(--edge); border-radius: 0.375rem; background: var(--raised); color: var(--ink); font: 1rem/1.2 var(--text); }
 input[type=checkbox], input[type=radio] { width: 1.25rem; height: 1.25rem; margin: 0.125rem 0 0; accent-color: var(--live); }
-select.short { width: auto; }
+agent-share { --agent-share-accent: var(--plate); --agent-share-accent-ink: var(--plate-ink); }
+agent-share::part(button) { min-height: 2.75rem; }
+/* Until its script has run, and without it. */
+agent-share:not(:defined) { display: none; }
 .choice { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); gap: 0.75rem; padding: 0.5rem 0; }
 .choice small { display: block; }
 form.stack { gap: 1.125rem; }
-fieldset.only-chosen { display: none; }
-form:has(input[value=chosen]:checked) fieldset.only-chosen { display: block; }
-@supports not selector(:has(*)) { fieldset.only-chosen { display: block; } }
+
 
 details > summary { cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; gap: 0.625rem; font-weight: 600; list-style: none; }
 details > summary::-webkit-details-marker { display: none; }

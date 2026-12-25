@@ -25,15 +25,13 @@ async function main() {
   process.on("SIGINT", stop);
 }
 
-function announce({ config, databaseUrl, blobs, showOwnerKey, dataDir }: Settings) {
+function announce({ config, databaseUrl, blobs, madeOwnerKey, dataDir }: Settings) {
   const database = databaseUrl ? "Postgres" : `SQLite in ${dataDir}`;
   console.log(`Agent Sites is running at ${config.appOrigin}`);
   console.log(`Sites are served at ${config.appOrigin.split("//")[0]}//{name}.${config.sitesHost}`);
   console.log(`Data: ${database}. Files: ${blobs.kind}.`);
-  if (!showOwnerKey) return;
-  console.log(
-    `\nSign in at ${config.appOrigin}/signin with the owner key:\n  ${config.ownerKey}\n`,
-  );
+  if (madeOwnerKey)
+    console.log(`\nSign in at ${config.appOrigin} with the owner key:\n  ${madeOwnerKey}\n`);
 }
 
 main().catch((error) => {

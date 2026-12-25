@@ -11,7 +11,7 @@ import {
   type Manifest,
 } from "@agent-sites/format";
 import { z } from "zod";
-import { requireMember, requireScope } from "../actors.ts";
+import { asUser, requireScope } from "../actors.ts";
 import type {
   AgentActor,
   DataContext,
@@ -23,6 +23,7 @@ import { first, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { hashBytes, hashToken, newToken } from "../ids.ts";
 import type { Context } from "../platform.ts";
+import { keep, recall } from "../standing.ts";
 import { open } from "./access.ts";
 import { type Archive, type ArchiveEntry, openArchive, writeArchive } from "./archive.ts";
 import { checkFiles, checkMessage, readManifest } from "./check.ts";
@@ -36,6 +37,8 @@ const PART_BYTES = 4 * 1024 * 1024;
 const HELD_BYTES = LIMITS.fileBytes;
 
 type Person = AgentActor | UserActor;
+/** The agent a link was made by, stored without the person it acts for. */
+type Agent = Pick<AgentActor, "clientId" | "clientName" | "scopes" | "organization">;
 type UploadInput = Parameters<TransferService["createUpload"]>[2];
 interface DownloadInput {
   version: number;
@@ -58,6 +61,13 @@ const Line = z.object({
   outside: z.boolean().optional(),
   source: z.string().max(63).optional(),
 }) satisfies z.ZodType<ArchivedDocument>;
+
+interface LinkRow {
+  site_id: string;
+  person: string;
+  agent: string | null;
+  input: string;
+}
 
 const parseJson = (text: string): unknown => {
   try {
@@ -94,7 +104,7 @@ async function* documentsOf(archive: Archive, collection: string) {
 const isManifest = (place: ArchivePlace) => place.kind === "file" && place.path === MANIFEST_PATH;
 
 export function createTransfer(context: Context): TransferService {
-  const { ports, config, services } = context;
+  const { ports, config, people, services } = context;
   const { control } = ports;
 
   async function createLink(
@@ -104,12 +114,22 @@ export function createTransfer(context: Context): TransferService {
     input: UploadInput | DownloadInput,
   ) {
     const token = newToken(kind);
+    const agent: Agent | null =
+      actor.kind === "agent"
+        ? {
+            clientId: actor.clientId,
+            clientName: actor.clientName,
+            scopes: actor.scopes,
+            organization: actor.organization,
+          }
+        : null;
     const now = ports.now();
     const expiresAt = new Date(now.getTime() + LINK_MINUTES * 60 * 1000).toISOString();
     await control.batch([
       sql`DELETE FROM transfers WHERE expires_at <= ${now.toISOString()}`,
-      sql`INSERT INTO transfers (token_hash, site_id, kind, actor, input, expires_at)
-        VALUES (${await hashToken(token)}, ${siteId}, ${kind}, ${JSON.stringify(actor)},
+      sql`INSERT INTO transfers (token_hash, site_id, kind, person, agent, input, expires_at)
+        VALUES (${await hashToken(token)}, ${siteId}, ${kind},
+          ${keep(people, actor.identity, now)}, ${agent && JSON.stringify(agent)},
           ${JSON.stringify(input)}, ${expiresAt})`,
     ]);
     return { url: `${config.appOrigin}/transfer/${token}`, expiresAt };
@@ -122,28 +142,30 @@ export function createTransfer(context: Context): TransferService {
     );
 
   async function findLink<Input>(kind: "upload" | "download", hash: string) {
-    const row = await first<{ site_id: string; actor: string; input: string }>(
+    const row = await first<LinkRow>(
       control,
-      sql`SELECT site_id, actor, input FROM transfers WHERE token_hash = ${hash}
+      sql`SELECT site_id, person, agent, input FROM transfers WHERE token_hash = ${hash}
         AND kind = ${kind} AND used_at IS NULL AND expires_at > ${ports.now().toISOString()}`,
     );
     if (!row) throw badLink();
     return {
       siteId: row.site_id,
-      actor: JSON.parse(row.actor) as Person,
+      person: row.person,
+      agent: row.agent === null ? null : (JSON.parse(row.agent) as Agent),
       input: JSON.parse(row.input) as Input,
     };
   }
 
-  /** What whoever made the link may do now, which can be less than when they made it. */
-  async function whoMade(link: { actor: Person }): Promise<Person> {
-    const actor = await services.auth.currentActor(link.actor);
-    if (!actor)
+  /** Whoever made the link, with what they may do now, which can be less than when they made it. */
+  async function whoMade({ person, agent }: Pick<LinkRow, "person"> & { agent: Agent | null }) {
+    const identity = await recall(people, person, ports.now());
+    if (!identity)
       throw new SiteError(
         "forbidden",
-        "The connection that made this link was removed, so the link no longer works. Connect again, then ask for a new one.",
+        "Whoever made this link signed out or was removed, so it no longer works. Ask for a new one.",
       );
-    return actor;
+    const user = asUser(identity);
+    return agent ? ({ ...user, ...agent, kind: "agent" } satisfies AgentActor) : user;
   }
 
   /** Viewers get what visitors get: the live version, without data or site.json. */
@@ -250,7 +272,7 @@ export function createTransfer(context: Context): TransferService {
       requireScope(uploader, "write");
       await open(context, uploader, siteId, "editor");
       const body = await readBody();
-      const actor = await whoMade(link); // A slow upload may have outlived the connection.
+      const actor = await whoMade(link); // They may have been removed during a slow upload.
       // One statement both checks and claims, so of two uploads at once only one gets the link.
       const now = ports.now().toISOString();
       const [claim] = await control.batch([
@@ -304,7 +326,7 @@ export function createTransfer(context: Context): TransferService {
         siteId: site.id,
         manifest: version.manifest,
         actor,
-        membership: site.membership,
+        membership: site.role,
       };
       // From what is stored, not from site.json: it may have stopped declaring some.
       const collections = input.includeData
@@ -326,7 +348,6 @@ export function createTransfer(context: Context): TransferService {
 
     async importSite(actor, body, input) {
       requireScope(actor, "write");
-      requireMember(actor, "import sites");
       const archive = await openArchive(body);
 
       // Everything that can be checked is checked before the site exists.
@@ -368,6 +389,7 @@ export function createTransfer(context: Context): TransferService {
 
       const site = await services.sites.create(actor, {
         name: input.name ?? origin?.name ?? manifest.name,
+        organization: input.organization,
       });
       try {
         const ctx: DataContext = { siteId: site.id, manifest, actor, membership: "owner" };

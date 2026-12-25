@@ -1,7 +1,10 @@
 import { LIMITS } from "@agent-sites/format";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { roleIn } from "../src/actors.ts";
+import { all, sql } from "../src/db/sql.ts";
 import { SiteError } from "../src/errors.ts";
-import { Browser, httpsConfig, person, type TestApp, testApp } from "./http-support.ts";
+import { actor } from "./crowd.ts";
+import { Browser, httpsConfig, type TestApp, testApp } from "./http-support.ts";
 import { jsonOf } from "./support.ts";
 
 vi.mock("../src/mcp/index.ts", () => ({ handleMcp: async () => new Response("mcp") }));
@@ -59,7 +62,7 @@ describe("the app origin", () => {
     const form = await browser.once(`${APP}/settings`, post(stream(3)));
     expect(form.status).toBe(413);
     expect((await browser.once(`${APP}/import`, post(stream(3)))).status).toBe(413);
-    browser.signInToConsole("ann");
+    browser.signInToConsole(test.cookieOf("ann"));
     expect(await (await browser.once(`${APP}/import`, post(stream(3)))).text()).toBe(
       String(3 * 1024 * 1024),
     );
@@ -100,35 +103,48 @@ describe("the app origin", () => {
   it("imports a site for a key holder only", async () => {
     const url = `${APP}/transfer/import?name=Copy`;
     const refused = await browser.once(url, post("abc"));
-    expect([refused.status, refused.headers.get("www-authenticate")]).toEqual([401, "Bearer"]);
-    test.services.auth.currentAgent = async () => ({
-      ...person("ann"),
-      kind: "agent",
-      clientId: "k",
-      clientName: "CLI",
-      scopes: ["write"],
-      siteIds: null,
-    });
-    const made = await browser.once(url, post("abc"));
+    expect([refused.status, refused.headers.get("www-authenticate")]).toEqual([
+      401,
+      expect.stringContaining("Bearer"),
+    ]);
+    const token = test.people.allow(test.personOf("ann").id, { scopes: ["write"] });
+    const made = await browser.once(url, post("abc", { authorization: `Bearer ${token}` }));
     expect([made.status, await made.json()]).toEqual([
       201,
       expect.objectContaining({ id: "site_new", name: "Copy" }),
     ]);
   });
 
-  it("answers programs in JSON on every OAuth endpoint, even when the server fails", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    test.services.auth.handle = async () => {
-      throw new Error("the database is down");
+  it("answers the share dialog, for owners and nobody it is not shared with", async () => {
+    const site = test.addSite("trip", { visibility: "private" });
+    test.addMember(site, "ann", "owner");
+    test.addMember(site, "bob", "viewer");
+    test.services.sites.get = async (actor) => {
+      const role = roleIn(site, actor);
+      if (!role) throw new SiteError("not_found", "There is no such site.");
+      return { ...site, role, visibility: "private", url: "", draftUrl: "", lastChange: null };
     };
-    for (const path of ["/oauth2/token", "/oauth2/register", "/oauth2/revoke"]) {
-      const response = await browser.once(APP + path, post("grant_type=refresh_token"));
-      expect([path, response.status, response.headers.get("content-type")]).toEqual([
-        path,
-        500,
-        "application/json; charset=utf-8",
-      ]);
+    test.services.sites.share = async (_, __, share) => void site.shares.push(share);
+    const url = `${APP}/sites/${site.id}/sharing`;
+    const add = (origin: string) =>
+      post(JSON.stringify({ principal: `organization:${test.acme}`, role: "editor" }), {
+        ...{ origin, "content-type": "application/json" },
+      });
+    expect((await browser.once(url)).status).toBe(401);
+    for (const [name, seen, change] of [
+      ["eve", 404, 404],
+      ["bob", 200, 403],
+      ["ann", 200, 200],
+    ] as const) {
+      browser.signInToConsole(test.cookieOf(name));
+      expect([name, (await browser.once(url)).status]).toEqual([name, seen]);
+      expect([name, (await browser.once(url, add(APP))).status]).toEqual([name, change]);
     }
+    expect(site.shares.at(-1)?.principal).toBe(`organization:${test.acme}`);
+    // A page that an agent wrote is on the same registrable domain, and still another origin.
+    browser.signInToConsole(test.cookieOf("ann"));
+    expect((await browser.once(url, add(test.origin("trip")))).status).toBe(403);
+    expect((await browser.once(url, { method: "PUT" })).status).toBe(405);
   });
 
   it("hides unexpected errors behind a reference, and logs no token", async () => {
@@ -157,11 +173,11 @@ describe("opening a private site", () => {
 
     const signedOut = await browser.open(url);
     expect(browser.visited.at(-1)).toMatch(
-      /^https:\/\/app\.example\.com\/signin\?return=%2Fopen%2Ftrip%3F/,
+      /^https:\/\/app\.example\.com\/access\/signin\?return=%2Fopen%2Ftrip%3F/,
     );
     expect(await signedOut.text()).not.toContain("Day 2");
 
-    browser.signInToConsole("ann");
+    browser.signInToConsole(test.cookieOf("ann"));
     expect(await (await browser.open(url)).text()).toBe("Day 2");
     expect(browser.visited.at(-1)).toBe(url);
     const jar = browser.cookies.get("trip.example-sites.com");
@@ -177,7 +193,7 @@ describe("opening a private site", () => {
   it("sets a session cookie that scripts and sibling sites cannot touch", async () => {
     const site = test.addSite("trip", { visibility: "private" });
     test.addMember(site, "ann", "viewer");
-    browser.signInToConsole("ann");
+    browser.signInToConsole(test.cookieOf("ann"));
     const fetch = vi.spyOn(test.app, "fetch");
     await browser.open(`${test.origin("trip")}/`);
     const cookies = (await Promise.all(fetch.mock.results.map((r) => r.value as Promise<Response>)))
@@ -196,7 +212,7 @@ describe("opening a private site", () => {
     });
     browser = new Browser(test);
     test.addMember(test.addSite("trip", { visibility: "private" }), "ann", "viewer");
-    browser.signInToConsole("ann");
+    browser.signInToConsole(test.cookieOf("ann"));
     expect((await browser.open("http://trip.localhost:8787/")).status).toBe(200);
     expect(browser.cookies.get("trip.localhost:8787")?.has("site_session")).toBe(true);
   });
@@ -204,14 +220,14 @@ describe("opening a private site", () => {
   it("refuses strangers, and drops a removed member at once", async () => {
     const site = test.addSite("trip", { visibility: "private" });
     test.addMember(site, "ann", "viewer");
-    browser.signInToConsole("bob");
+    browser.signInToConsole(test.cookieOf("bob"));
     expect((await browser.open(`${test.origin("trip")}/`)).status).toBe(404);
     expect(browser.visited.at(-1)).toContain(`${APP}/open/`);
 
     const ann = new Browser(test);
-    ann.signInToConsole("ann");
+    ann.signInToConsole(test.cookieOf("ann"));
     expect((await ann.open(`${test.origin("trip")}/`)).status).toBe(200);
-    test.members.clear();
+    test.removeMember(site, "ann");
     expect((await ann.open(`${test.origin("trip")}/`)).status).toBe(403);
     expect((await ann.once(`${test.origin("trip")}/_sites/data/stops`)).status).toBe(403);
   });
@@ -221,7 +237,7 @@ describe("opening a private site", () => {
     test.addSite("unpublished", { visibility: "private", liveVersion: null });
     const answer = async (slug: string, path: string, init: RequestInit = {}, user?: string) => {
       const visitor = new Browser(test);
-      if (user) visitor.signInToConsole(user);
+      if (user) visitor.signInToConsole(test.cookieOf(user));
       const headers = new Headers(init.headers);
       if (init.method === "POST") headers.set("origin", test.origin(slug));
       const url = `${test.origin(slug)}${path}`;
@@ -265,7 +281,7 @@ describe("opening a private site", () => {
           expect(await answer(`unpublished${draft}`, path, init, user), what).toBe(none);
         }
 
-    browser.signInToConsole("bob");
+    browser.signInToConsole(test.cookieOf("bob"));
     const refused = await browser.open(`${test.origin("nope")}/`);
     expect(refused.status).toBe(404);
     expect(await refused.text()).toContain("does not exist, or it has not been shared with you");
@@ -285,7 +301,8 @@ describe("opening a private site", () => {
   it("does not sign a browser in with a code it did not ask for", async () => {
     const site = test.addSite("trip", { visibility: "private" });
     test.addMember(site, "mallory", "viewer");
-    const code = await test.services.auth.createSiteCode("mallory", site.id);
+    const mallory = await actor(test.people, test.personOf("mallory").id);
+    const code = await test.services.sessions.createCode(mallory, site.id);
     const victim = await browser.once(
       `${test.origin("trip")}/_sites/session?code=${code}&state=state_guess&return=/`,
     );
@@ -296,7 +313,7 @@ describe("opening a private site", () => {
   it("never lets `return` leave the origin", async () => {
     const site = test.addSite("trip", { visibility: "private" });
     test.addMember(site, "ann", "viewer");
-    browser.signInToConsole("ann");
+    browser.signInToConsole(test.cookieOf("ann"));
     const hostile = [
       "//evil.example",
       "/\\evil.example",
@@ -333,7 +350,7 @@ describe("who sees what", () => {
 
   it("asks before telling a public site who a stranger is", async () => {
     const site = test.addSite("trip");
-    browser.signInToConsole("bob");
+    browser.signInToConsole(test.cookieOf("bob"));
     const asked = await browser.open(`${test.origin("trip")}/_sites/signin?return=/`);
     const address = browser.visited.at(-1) as string;
     expect(asked.status).toBe(200);
@@ -350,7 +367,7 @@ describe("who sees what", () => {
     // Members are known to the site already.
     test.addMember(site, "ann", "viewer");
     const ann = new Browser(test);
-    ann.signInToConsole("ann");
+    ann.signInToConsole(test.cookieOf("ann"));
     await ann.open(`${test.origin("trip")}/_sites/signin`);
     const known = await ann.once(`${test.origin("trip")}/_sites/me`);
     expect(await known.json()).toMatchObject({ role: "viewer" });
@@ -358,7 +375,7 @@ describe("who sees what", () => {
 
   it("opens an organization site to anyone signed in, and tells a public one nothing more", async () => {
     test.addSite("wiki", { visibility: "organization" });
-    browser.signInToConsole("bob");
+    browser.signInToConsole(test.cookieOf("bob"));
     expect((await browser.open(`${test.origin("wiki")}/`)).status).toBe(200);
     const page = await browser.once(`${test.origin("wiki")}/`);
     expect(page.headers.get("cache-control")).toBe("private, no-cache");
@@ -367,14 +384,50 @@ describe("who sees what", () => {
     expect(page.headers.get("cross-origin-resource-policy")).toBe("same-origin");
   });
 
-  it("keeps guests of the server out of an organization site they were not added to", async () => {
+  it("keeps people from outside its organization out of an organization site", async () => {
     const site = test.addSite("wiki", { visibility: "organization" });
-    test.services.auth.siteUser = async () => ({ ...person("gus"), guest: true });
-    const open = () =>
-      browser.once(`${test.origin("wiki")}/`, { headers: { cookie: "__Host-site_session=s" } });
-    expect((await open()).status).toBe(403);
-    test.addMember(site, "gus", "viewer");
-    expect((await open()).status).toBe(200);
+    const gus = test.personOf("gus");
+    test.people.leave(gus.id, test.acme);
+    browser.signInToConsole(gus.cookie);
+    const url = `${test.origin("wiki")}/`;
+    expect((await browser.open(url)).status).toBe(404);
+    site.shares.push({ principal: `person:${gus.id}`, role: "viewer" });
+    expect((await browser.open(url)).status).toBe(200);
+  });
+
+  it("closes a public site the moment its organization stops allowing that", async () => {
+    test.addSite("trip");
+    const url = `${test.origin("trip")}/`;
+    expect((await browser.once(url)).status).toBe(200);
+    test.people.setRules(test.acme, { sharePublicly: false });
+    expect((await browser.once(url)).status).toBe(303);
+    expect((await browser.once(`${url}_sites/data/stops`)).status).toBe(401);
+  });
+
+  it("ends an open site when somebody leaves, is removed or signs out everywhere", async () => {
+    const site = test.addSite("trip", { visibility: "private" });
+    const url = `${test.origin("trip")}/`;
+    for (const [name, end] of [
+      ["ann", (id: string) => test.people.leave(id, test.acme)],
+      ["bob", (id: string) => test.people.remove(id)],
+    ] as const) {
+      test.addMember(site, name, "viewer");
+      browser = new Browser(test);
+      browser.signInToConsole(test.cookieOf(name));
+      expect((await browser.open(url)).status).toBe(200);
+      end(test.personOf(name).id);
+      expect((await browser.once(`${url}_sites/data/stops`)).ok).toBe(false);
+      expect((await browser.once(url)).status).not.toBe(200);
+    }
+    test.addMember(site, "eve", "viewer");
+    browser = new Browser(test);
+    browser.signInToConsole(test.cookieOf("eve"));
+    expect((await browser.open(url)).status).toBe(200);
+    const identity = await test.people.identity(test.personOf("eve").id);
+    vi.spyOn(test.people, "identity").mockResolvedValue(
+      identity && { ...identity, signedOutAt: "2027-01-15T09:00:00.000Z" },
+    );
+    expect((await browser.once(url)).status).toBe(303);
   });
 
   it("serves the draft to editors only, on its own origin and session", async () => {
@@ -383,7 +436,7 @@ describe("who sees what", () => {
     test.addMember(site, "ann", "viewer");
     const draft = test.origin("trip--draft");
     const eve = new Browser(test);
-    eve.signInToConsole("eve");
+    eve.signInToConsole(test.cookieOf("eve"));
     const response = await eve.open(`${draft}/`);
     expect([response.status, response.headers.get("x-robots-tag")]).toEqual([200, "noindex"]);
     expect(eve.cookies.has("trip.example-sites.com")).toBe(false);
@@ -394,7 +447,7 @@ describe("who sees what", () => {
     ]);
 
     const ann = new Browser(test);
-    ann.signInToConsole("ann");
+    ann.signInToConsole(test.cookieOf("ann"));
     expect((await ann.open(`${draft}/`)).status).toBe(404);
     test.addMember(site, "eve", "viewer");
     expect((await eve.open(`${draft}/`)).status).toBe(403);
@@ -402,7 +455,7 @@ describe("who sees what", () => {
 
   it("signs out only by a POST from the site itself", async () => {
     test.addMember(test.addSite("trip"), "ann", "viewer");
-    browser.signInToConsole("ann");
+    browser.signInToConsole(test.cookieOf("ann"));
     const site = test.origin("trip");
     await browser.open(`${site}/_sites/signin`);
     expect((await browser.once(`${site}/_sites/signout`)).status).toBe(405);
@@ -411,9 +464,11 @@ describe("who sees what", () => {
       post("", { origin: "https://evil.example" }),
     );
     expect(forged.status).toBe(403);
-    expect(test.sessions.size).toBe(1);
+    expect(await (await browser.once(`${site}/_sites/me`)).json()).toMatchObject({
+      signedIn: true,
+    });
     await browser.once(`${site}/_sites/signout`, post("", { origin: site }));
-    expect(test.sessions.size).toBe(0);
+    expect(await all(test.ports.control, sql`SELECT * FROM site_sessions`)).toEqual([]);
     const me = await browser.once(`${site}/_sites/me`);
     expect(await me.json()).toMatchObject({ signedIn: false });
   });

@@ -3,7 +3,7 @@
  *
  *   targets/node/node_modules/.bin/tsx packages/core/test/console-preview.ts
  *
- * Set the cookie `scenario` to `empty`, `member` or `signed-out` to see those. Give a folder as the
+ * Set the cookie `scenario` to `empty`, `member`, `me` or `signed-out` to see those. Give a folder as the
  * argument to save screenshots there instead of serving.
  */
 import { mkdir } from "node:fs/promises";
@@ -37,11 +37,12 @@ const SHOTS: [name: string, path: string, scenario: Scenario, open?: string][] =
   ["site-viewer", "/sites/site_viewer", "full"],
   ["data", "/sites/site_trip/data/stops", "full"],
   ["connect", "/connect", "full", "ChatGPT"],
-  ["people", "/people", "full"],
+  ["connect-key", "/connect", "me", "Codex"],
+  ["site-alone", "/sites/site_trip", "me"],
   ["reports", "/reports", "full"],
   ["trash", "/trash", "full"],
   ["import", "/import", "full"],
-  ["invite", "/invites/good", "signed-out"],
+  ["door", "/", "signed-out"],
   ["error", "/sites/nothing", "full"],
 ];
 

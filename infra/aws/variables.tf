@@ -86,14 +86,12 @@ variable "assign_public_ip" {
   default     = false
 }
 
-variable "oidc" {
-  description = "Company sign-in. Put the client secret in Secrets Manager yourself and give its ARN, so it never passes through this module."
+variable "agent_access" {
+  description = "The Agent Access that knows your people and organizations. Without it, one person uses the server with the owner key. Put the secret in Secrets Manager yourself and give its ARN, so it never passes through this module."
   type = object({
-    issuer            = string
-    client_id         = string
-    client_secret_arn = string
-    label             = optional(string)
-    allowed_domains   = optional(list(string), [])
+    url        = string
+    id         = string
+    secret_arn = string
   })
   default = null
 }

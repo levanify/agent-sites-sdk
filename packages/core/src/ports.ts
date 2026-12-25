@@ -44,7 +44,7 @@ export interface Blobs {
 export type Outbound = (request: Request) => Promise<Response>;
 
 export interface Ports {
-  /** Accounts, sites, versions, jobs, activity. */
+  /** Sites, shares, versions, jobs, activity. */
   control: Sql;
   /** Documents of one site. A Durable Object per site on Cloudflare, the same database elsewhere. */
   siteData(siteId: string): Sql;
@@ -61,16 +61,6 @@ export interface Config {
   /** Sites are served from `{slug}.{sitesHost}`; include the port in development. Use a different
    * registrable domain from the console in production. */
   sitesHost: string;
-  /** At least 32 random bytes, base64. Signs sessions and encrypts secrets. */
+  /** At least 32 random bytes, base64. Encrypts secrets. */
   masterKey: string;
-  /** Signs the holder in as the server's owner. Needed for first sign-in. */
-  ownerKey: string;
-  /** Any OpenID Connect provider: Entra ID, Okta, Google, Cognito, Keycloak. */
-  oidc?: {
-    issuer: string;
-    clientId: string;
-    clientSecret: string;
-    label?: string;
-    allowedDomains?: string[];
-  };
 }

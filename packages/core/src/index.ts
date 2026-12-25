@@ -1,3 +1,4 @@
+export type { People } from "@agent-access/client";
 export * from "./config.ts";
 export * from "./contracts.ts";
 export { migrate } from "./db/schema.ts";

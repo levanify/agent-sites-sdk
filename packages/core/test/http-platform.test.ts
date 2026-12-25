@@ -1,7 +1,10 @@
 /** The same paths as http.test.ts, with every real service behind them. */
+
+import type { Pretend } from "@agent-access/client/testing";
 import { beforeEach, expect, it } from "vitest";
 import type { UserActor } from "../src/contracts.ts";
 import { createPlatform, type Platform } from "../src/platform.ts";
+import { actor as actorOf, crowd } from "./crowd.ts";
 import { Browser, httpsConfig } from "./http-support.ts";
 import { type TestPorts, testPorts } from "./support.ts";
 
@@ -23,28 +26,18 @@ let ports: TestPorts;
 let platform: Platform;
 let owner: Browser;
 let actor: UserActor;
+let people: Pretend;
 const newBrowser = (address?: string) =>
   new Browser({ app: { fetch: platform.fetch }, config: httpsConfig }, address);
 
 beforeEach(async () => {
   ports = await testPorts();
-  // The sign-in library reads the real clock.
-  ports.clock = new Date();
-  platform = createPlatform(ports, httpsConfig);
+  const world = crowd(httpsConfig);
+  people = world.people;
+  platform = createPlatform(ports, httpsConfig, people);
   owner = newBrowser();
-  const form = { key: httpsConfig.ownerKey, name: "Olga", email: "olga@example.com", return: "/" };
-  const signedIn = await owner.open(`${APP}/signin`, {
-    method: "POST",
-    body: new URLSearchParams(form),
-    headers: { origin: APP },
-  });
-  expect(signedIn.status).toBe(200);
-  const cookie = [...(owner.cookies.get("app.example.com") ?? [])]
-    .map(([name, value]) => `${name}=${value}`)
-    .join("; ");
-  const user = await platform.services.auth.currentUser(new Request(APP, { headers: { cookie } }));
-  if (!user) throw new Error("The owner is not signed in");
-  actor = user;
+  owner.signInToConsole(world.ann.cookie);
+  actor = await actorOf(people, world.ann.id);
 });
 
 async function publish(slug: string, home = "<h1>Live</h1>") {
@@ -77,14 +70,14 @@ it("opens a private site and its draft through the console session, until access
   expect(await (await owner.open(`${draft}/`)).text()).toBe("<h1>Draft</h1>");
   expect(await (await owner.once(`${site.origin}/_sites/me`)).json()).toEqual({
     signedIn: true,
-    name: "Olga",
+    name: "ann",
     role: "owner",
   });
   expect((await owner.once(`${site.origin}/days`)).status).toBe(308);
 
   const stranger = newBrowser();
   expect(await (await stranger.open(`${site.origin}/`)).text()).not.toContain("Live");
-  expect(new URL(stranger.visited.at(-1) as string).pathname).toBe("/signin");
+  expect(new URL(stranger.visited.at(-1) as string).pathname).toBe("/access/signin");
 
   await platform.services.sites.trash(actor, site.id);
   expect((await owner.open(`${site.origin}/`)).status).toBe(404);
@@ -92,7 +85,10 @@ it("opens a private site and its draft through the console session, until access
 
 it("lets visitors of a public site write under its rules and limits, and report it", async () => {
   const site = await publish("trip");
-  await platform.services.sites.setVisibility(actor, site.id, "public");
+  await platform.services.sites.share(actor, site.id, {
+    principal: "everyone",
+    role: "viewer",
+  });
   const data = `${site.origin}/_sites/data`;
   const create = (id?: string) => ({ op: "create", collection: "stops", id, data: { day: 2 } });
   const ann = newBrowser("203.0.113.1");
@@ -130,7 +126,7 @@ it("lets visitors of a public site write under its rules and limits, and report 
 
 it("moves a site out and in again over the transfer links", async () => {
   const site = await publish("trip");
-  const { auth, transfer } = platform.services;
+  const { transfer } = platform.services;
   const link = await transfer.createDownload(actor, site.id, { includeData: false });
   const archive = new Uint8Array(await (await newBrowser().once(link.url)).arrayBuffer());
 
@@ -146,11 +142,7 @@ it("moves a site out and in again over the transfer links", async () => {
   });
   expect((await newBrowser().once(upload.url, put)).ok).toBe(false);
 
-  const { key } = await auth.createApiKey(actor, {
-    name: "CLI",
-    scopes: ["read", "write"],
-    siteIds: null,
-  });
+  const key = people.allow(actor.userId, { name: "CLI", scopes: ["read", "write"] });
   const url = `${APP}/transfer/import?name=Copy`;
   expect((await newBrowser().once(url, { method: "POST", body: archive })).status).toBe(401);
   const imported = await newBrowser().once(url, {

@@ -8,7 +8,7 @@ import { packTar, type TarEntry, unpackTar } from "modern-tar";
 import { describe, expect, test, vi } from "vitest";
 import type { TransferService } from "../src/contracts.ts";
 import { all, sql } from "../src/db/sql.ts";
-import { agentOf, ann, bob, eve, manifest, setup, start } from "./sites-support.ts";
+import { acme, agentOf, ann, bob, eve, manifest, member, setup, start } from "./sites-support.ts";
 
 const tokenOf = ({ url }: { url: string }) => {
   expect(url).toMatch(/^http:\/\/localhost:8787\/transfer\//);
@@ -98,7 +98,7 @@ describe("upload links", () => {
   });
 
   test("losing access, or never having it, makes links useless", async () => {
-    const { sites, transfer, site, share } = await withUpload();
+    const { people, transfer, site, share } = await withUpload();
     const input = { baseVersion: 1, mode: "merge", message: "" } as const;
     const upload = (actor: Parameters<TransferService["createUpload"]>[0]) =>
       transfer.createUpload(actor, site.id, input);
@@ -107,7 +107,7 @@ describe("upload links", () => {
     const down = tokenOf(
       await transfer.createDownload(agentOf(bob), site.id, { includeData: true }),
     );
-    await sites.setMember(ann, site.id, bob.userId, "viewer");
+    await share(site.id, bob, "viewer");
     await expect(transfer.receiveUpload(up, () => tgz(entry("a.txt")))).rejects.toMatchObject({
       code: "not_found",
     });
@@ -116,6 +116,13 @@ describe("upload links", () => {
       code: "not_found",
     });
     await expect(upload(eve)).rejects.toMatchObject({ code: "not_found" });
+    // The link knows who made it, and asks what they may do now.
+    await share(site.id, bob, "editor");
+    const again = tokenOf(await upload(bob));
+    people.leave(bob.userId, acme);
+    await expect(transfer.receiveUpload(again, () => tgz(entry("a.txt")))).rejects.toMatchObject({
+      code: "not_found",
+    });
     await expect(upload(agentOf(ann, { scopes: ["read"] }))).rejects.toMatchObject({
       code: "forbidden",
     });
@@ -361,7 +368,7 @@ describe("export and import", () => {
     const copy = await transfer.importSite(agentOf(bob), original, {});
     expect(copy).toMatchObject({
       name: "Đà Nẵng",
-      ownerId: bob.userId,
+      shares: [{ principal: member(bob), role: "owner" }],
       visibility: "private",
       draftVersion: 1,
       liveVersion: null,
@@ -537,7 +544,7 @@ describe("export and import", () => {
     await refuse(await tgz(info, site, entry("data/stops.2.jsonl", line)), /is missing/);
     await refuse(await tgz(entry("archive.json", '{"format":2}'), site), /format 1/);
     await expect(
-      transfer.importSite(agentOf(ann, { siteIds: ["site_x"] }), await tgz(info, site), {}),
+      transfer.importSite(agentOf(ann, { scopes: ["read"] }), await tgz(info, site), {}),
     ).rejects.toMatchObject({ code: "forbidden" });
     expect([...(await sites.list(ann)), ...(await sites.listTrash(ann))]).toEqual([]);
   });

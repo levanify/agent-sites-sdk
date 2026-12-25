@@ -19,13 +19,13 @@ const stops = collection("stops");
 | `await stops.remove(id, { rev }?)` | nothing |
 | `stops.watch(query, onPage, onError?)` | `{ stop() }`. Calls `onPage` with the same result as `list`, now and after every change |
 | `await batch(writes)` | several writes, in any collections. All happen or none do. At most 100 |
-| `await me()` | `{ signedIn, name, role }`. `role` is `owner`, `editor`, `viewer`, or null for someone not added to the site |
+| `await me()` | `{ signedIn, name, role }`. `role` is `owner`, `editor`, `viewer`, or null for someone the site is not shared with |
 
 A write in `batch` looks like `{ op: "create" | "update" | "replace" | "upsert" | "delete", collection, id, data, rev }`.
 
 ## Documents
 
-`{ id, rev, data, createdAt, updatedAt, by: { origin, label }, mine }`. Your fields are in `data`. `mine` is true when the person looking created it: use it to show edit and delete buttons for `author` rules. `by.label` is the name of the last writer, or null for readers not added to the site.
+`{ id, rev, data, createdAt, updatedAt, by: { origin, label }, mine }`. Your fields are in `data`. `mine` is true when the person looking created it: use it to show edit and delete buttons for `author` rules. `by.label` is the name of the last writer, or null for readers the site is not shared with.
 
 `rev` goes up with every change. Pass the one you showed when you save, and the write fails with `conflict` instead of overwriting someone else's change.
 

@@ -31,18 +31,22 @@ server fits all.
 
 ```
  Claude, Codex, Antigravity, ...         people in a browser
-        | MCP + OAuth or key                |              |
+        | MCP + token or key                |              |
         v                                   v              v
-   app origin: /mcp /oauth /transfer   app origin: console   {slug}.sites host: pages, /_sites/*
+   app origin: /mcp /transfer          app origin: console   {slug}.sites host: pages, /_sites/*
         \_______________________________|__________________/
                                   packages/core
-                 auth | sites | data | sources | transfer
-                                   ports
+                    sites | data | sources | transfer
+                    people                    ports
               control Sql | per-site Sql | Blobs | Outbound | tick
               /                                                  \
    targets/cloudflare                                      targets/node
    D1, a Durable Object per site, R2, Cron       SQLite or Postgres; disk, S3 or Azure Blob; timer
 ```
+
+`people` is the client of Agent Access. It answers who a request comes from. Behind it is an Agent Access
+server, an app of your own, or one owner key; the core cannot tell and does not ask, except to hide
+sharing when there is only one person.
 
 All behaviour lives in `packages/core`. A target only stores bytes, runs SQL, sends a request or
 supplies a tick. `packages/core/test/conformance.ts` runs against every target.
@@ -63,8 +67,7 @@ something too large, 429 `too_many` for something too often.
 
 A server brings its databases up to date when it starts, by running the steps in `db/schema.ts` it has
 not run yet. Steps are only ever added. Files, manifests, documents and exports are never rewritten,
-so today's code reads what every earlier version stored. The tests hold a database and an export of
-version 1 and put them through the current code.
+so today's code reads what every earlier version stored.
 
 ## Versions and publishing
 
@@ -78,23 +81,37 @@ not roll back.
 
 ## Who can do what
 
-People have a role on a site: owner, editor or viewer. A site is private, open to every member
-of the server (`organization`), or public.
+Agent Access keeps the people, groups, organizations, agents and keys, and tells the server who somebody
+is and which **principals** they have: texts such as a person, a group or a whole organization. The server
+keeps **shares**: this site, that principal, this role. It stores ids, and names only where history shows
+them. It has no accounts, no invitations and no tokens of its own.
 
-People who got in with the owner key, OpenID Connect or a sign-in link from the admin are members.
-Someone whose account came from an invite to a site is a guest: they open the sites they were added
-to and public ones, and cannot make sites, import them or invite others. A sign-in link from the
-admin makes a guest a member. The admin can remove anyone, which ends all their access at once and
-moves their sites to the admin's trash, private. The admin can restore them for 30 days.
+A role on a site is owner, editor or viewer. `roleIn` in `actors.ts` is the one place that works it out.
+A site belongs to an organization, or to one person alone.
 
-Nobody is put on a site without agreeing: joining takes an invite that the person accepts. What an
-agent reads on a site its person has not joined is marked as untrusted, errors included.
+There is one place to share, for the project and for its published pages:
 
-An agent acts for one person with a token that person granted. It never has more than that person's
-role, narrowed by its scopes (`read`, `write`, `publish`) and, for API keys, a list of sites.
+| Shared with | They can |
+| --- | --- |
+| Somebody as owner | Everything below, share it, change its address, trash and restore it |
+| Somebody as editor | Change files and data, see drafts, publish |
+| Somebody as viewer, or everybody in the organization | Open the published pages, and see the site in their list |
+| Everyone on the internet | Open the published pages, without signing in |
 
-Some actions are for people only, in the console, whatever an agent's scopes: change visibility, add
-people, enter a secret, approve an outside host, trash permanently. An agent that needs one gets an
+"Everyone" can only view, and never opens the project itself: in the console and for agents such a site does
+not exist unless it is also shared with them. Whether the organization allows public sites is asked each
+time one is opened, not only when it is shared. Forbidding it closes those that were open.
+
+What was learned about a person is used for a minute. After that a removal reaches the console, the
+sites that are open in a browser, and the person's agents. A session on a site and a link to upload or
+download therefore store who made them, and ask again each time they are used.
+
+An agent acts for one person, in one organization, with a token or key from Agent Access. It never has more
+than that person's role there, narrowed by its scopes (`read`, `write`, `publish`). It sees nothing
+of the person's other organizations or of what is theirs alone.
+
+Some actions are for people only, in the console, whatever an agent's scopes: share a site, open it
+to everyone, enter a secret, approve an outside host, trash permanently. An agent that needs one gets an
 error with a console link to pass on. An agent tricked by text on a page therefore cannot open a
 site to the world or point a secret somewhere new.
 
@@ -174,7 +191,8 @@ Runs are therefore at least once; storing the same result twice is harmless.
 ## MCP
 
 One stateless endpoint, `{app}/mcp`, serving protocol 2026-07-28 and older clients from the same URL.
-OAuth 2.1 with client ID metadata documents and dynamic registration, or an API key as a bearer token.
+Signing in is OAuth 2.1 at Agent Access, which `/.well-known/oauth-protected-resource` points to. A key from
+there works as a bearer token too.
 
 | Tool                | Kind        | Does                                                                                |
 | ------------------- | ----------- | ----------------------------------------------------------------------------------- |
@@ -199,11 +217,11 @@ Agents' data tools use the draft manifest, so an agent can fill a collection bef
 ## Console
 
 Server-rendered pages on the app origin: sites; one site (open, share, versions, data, sources and
-secrets, outside hosts, activity); connections and API keys; people; "connect an agent" with
-instructions for each. Every form post is same-origin checked.
+secrets, outside hosts, activity); "Agents", with instructions for each. The share dialog is the one
+from the client of Agent Access. Its page there, for people, groups and connections, is a link away. Every
+form post is same-origin checked.
 
 ## What version 1 leaves out
 
-Agent-written server code, custom domains, live push (pages poll), several organizations on one
-server, billing, SAML and SCIM, malware scanning of public sites, webhooks, an in-chat preview.
-A hosted service for the public needs organizations and abuse handling first.
+Agent-written server code, custom domains, live push (pages poll), billing, malware
+scanning of public sites, webhooks, an in-chat preview. A hosted service for the public needs abuse handling first.

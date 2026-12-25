@@ -1,5 +1,5 @@
 output "app_url" {
-  description = "The console. Sign in here first, with the owner key."
+  description = "The console. Sign in here first."
   value       = "https://${var.app_host}"
 }
 
@@ -32,7 +32,7 @@ output "dns_records" {
 }
 
 output "owner_key_command" {
-  description = "Prints the owner key."
+  description = "Prints the owner key. It is not used with agent_access."
   value       = "aws secretsmanager get-secret-value --secret-id ${aws_secretsmanager_secret.this["owner-key"].arn} --query SecretString --output text"
 }
 

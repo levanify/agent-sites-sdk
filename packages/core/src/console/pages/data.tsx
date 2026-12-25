@@ -27,7 +27,7 @@ export const dataPage =
       throw new SiteError("not_found", `The newest version of ${site.name} has no such data.`);
     const cursor = url.searchParams.get("cursor") ?? undefined;
     const page = await services.data.query(
-      { siteId: site.id, manifest, actor: user, membership: site.membership },
+      { siteId: site.id, manifest, actor: user, membership: site.role },
       collection,
       { orderBy: "createdAt", direction: "desc", limit: PAGE_SIZE, cursor },
     );

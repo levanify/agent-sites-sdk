@@ -1,8 +1,13 @@
 /** Every HTTP request enters here. The host name decides: the app, one site, or nothing. */
+import { answerSharing } from "@agent-access/client";
 import { LIMITS } from "@agent-sites/format";
+import { asAgent, asUser } from "../actors.ts";
 import { handleConsole } from "../console/index.tsx";
+import { ROLES } from "../contracts.ts";
+import { SiteError } from "../errors.ts";
 import { handleMcp } from "../mcp/index.ts";
 import type { Context } from "../platform.ts";
+import { consoleUrl } from "../sites/access.ts";
 import { handleOpen } from "./open.ts";
 import { failure, json, limitBody, methodNotAllowed, notFoundPage } from "./respond.ts";
 import { handleSite } from "./site.ts";
@@ -16,7 +21,7 @@ const BODY = {
 };
 
 /** Addresses that answer in JSON whatever happens. Everything else answers people with a page. */
-const FOR_PROGRAMS = /^\/(mcp|transfer|oauth2\/(token|register|revoke)|\.well-known)(\/|$)/;
+const FOR_PROGRAMS = /^\/(mcp|transfer|\.well-known)(\/|$)|^\/sites\/[^/]+\/sharing$/;
 
 export function createApp(context: Context): { fetch(request: Request): Promise<Response> } {
   const { config } = context;
@@ -41,18 +46,18 @@ export function createApp(context: Context): { fetch(request: Request): Promise<
 }
 
 async function handleApp(context: Context, incoming: Request): Promise<Response> {
-  const { auth } = context.services;
+  const { people } = context;
   const { pathname, searchParams } = new URL(incoming.url);
   const transfer = /^\/transfer\/([^/]+)$/.exec(pathname)?.[1];
   // The console's upload form. Strangers get the small limit, so they cannot make us read archives.
   const carriesArchive =
-    transfer !== undefined || (pathname === "/import" && (await auth.currentUser(incoming)));
+    transfer !== undefined || (pathname === "/import" && (await people.who(incoming)));
   const request = limitBody(
     incoming,
     carriesArchive ? LIMITS.archiveBytes : pathname === "/mcp" ? BODY.mcp : BODY.other,
   );
 
-  const handled = await auth.handle(request);
+  const handled = await people.handle(request);
   if (handled) return handled;
   if (pathname === "/mcp") return handleMcp(context, request);
   if (transfer === "import") return importSite(context, request, searchParams.get("name"));
@@ -63,6 +68,11 @@ async function handleApp(context: Context, incoming: Request): Promise<Response>
     return request.method === "GET" || request.method === "POST"
       ? handleOpen(context, request, siteId)
       : methodNotAllowed("GET", "POST");
+  const shared = /^\/sites\/([^/]+)\/sharing$/.exec(pathname)?.[1];
+  if (shared)
+    return ["GET", "POST", "DELETE"].includes(request.method)
+      ? handleSharing(context, request, shared)
+      : methodNotAllowed("GET", "POST", "DELETE");
   return handleConsole(context, request);
 }
 
@@ -92,14 +102,40 @@ async function handleTransfer(
   }
 }
 
+/** What the share dialog of the console talks to. */
+async function handleSharing(
+  { config, people, services }: Context,
+  request: Request,
+  siteId: string,
+): Promise<Response> {
+  const identity = await people.who(request);
+  if (!identity) throw new SiteError("unauthorized", "Reload the page to sign in.");
+  const user = asUser(identity);
+  const site = await services.sites.get(user, siteId);
+  if (!site.organization)
+    throw new SiteError("forbidden", "This site is yours alone, so it cannot be shared.");
+  return answerSharing(people, request, identity, {
+    name: site.name,
+    url: consoleUrl(config, site.id),
+    organization: site.organization,
+    roles: site.role === "owner" ? ROLES : [],
+    list: async () => site.shares,
+    put: (share) => services.sites.share(user, site.id, share),
+    remove: (principal) => services.sites.unshare(user, site.id, principal),
+  });
+}
+
 async function importSite(
-  { services }: Context,
+  { people, services }: Context,
   request: Request,
   name: string | null,
 ): Promise<Response> {
   if (request.method !== "POST") return methodNotAllowed("POST");
-  const agent = await services.auth.currentAgent(request);
-  if (!agent) return services.auth.challenge();
+  const agent = await people.agent(request);
+  if (agent instanceof Response) return agent;
   const archive = await readBytes(request);
-  return json(await services.transfer.importSite(agent, archive, name ? { name } : {}), 201);
+  return json(
+    await services.transfer.importSite(asAgent(agent), archive, name ? { name } : {}),
+    201,
+  );
 }

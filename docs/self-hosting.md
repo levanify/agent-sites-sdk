@@ -1,7 +1,7 @@
 # Running your own server
 
-One server holds sites for a person, a family or a company. It is the same server everywhere; pick
-where it runs.
+One server holds sites for one person, or for the people of one or many organizations. It is the same
+server everywhere; pick where it runs.
 
 | | Good for | Data | Files |
 | --- | --- | --- | --- |
@@ -67,10 +67,11 @@ in `wrangler.jsonc`; the AWS and Azure modules set all of these for you.
 | `APP_ORIGIN` | yes | Address of the console: `https://sites.example.com` |
 | `SITES_HOST` | yes | Host sites are served under: `example-sites.com` |
 | `MASTER_KEY` | yes | `openssl rand -base64 32`. [Keep a copy](#the-two-keys) |
-| `OWNER_KEY` | yes | `openssl rand -hex 24`. Signs you in as the server's owner |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | no | [Company sign-in](#company-sign-in). All three or none |
-| `OIDC_LABEL` | no | Name on the sign-in button |
-| `OIDC_ALLOWED_DOMAINS` | no | Email domains that may sign in, separated by commas. Empty means any |
+| `AGENT_ACCESS_URL`, `AGENT_ACCESS_ID`, `AGENT_ACCESS_SECRET` | one of the three | For several people: [Agent Access](#people) knows who they are |
+| `OWNER_KEY` | | For you alone: `openssl rand -hex 24`. You sign in with it |
+| `HOST_APP_URL`, `HOST_APP_SECRET` | | For the people of an app of your own that this server is part of |
+
+Set exactly one of those three. On `localhost` you can set none, and the server makes an owner key.
 
 For the container only:
 
@@ -110,7 +111,7 @@ APP_ORIGIN=https://sites.example.com
 SITES_HOST=example-sites.com
 TRUST_PROXY=1
 MASTER_KEY=$(openssl rand -base64 32)
-OWNER_KEY=$(openssl rand -hex 24)
+OWNER_KEY=$(openssl rand -hex 24)    # or the three AGENT_ACCESS_ settings, see People
 EOF
 chmod 600 .env
 docker compose up --detach
@@ -153,10 +154,13 @@ In `wrangler.jsonc`, put in the `database_id`, your two hosts under `vars`, and 
 ```sh
 openssl rand -base64 32                           # save this somewhere safe: the master key
 pnpm exec wrangler secret put MASTER_KEY          # paste it
-openssl rand -hex 24                              # the owner key
+openssl rand -hex 24                              # the owner key, for you alone
 pnpm exec wrangler secret put OWNER_KEY
 pnpm run deploy
 ```
+
+For [several people](#people), put `AGENT_ACCESS_URL` and `AGENT_ACCESS_ID` under `vars`, and set the secret
+`AGENT_ACCESS_SECRET` instead of `OWNER_KEY`.
 
 Cloudflare's free certificate covers `*.example-sites.com` but not a deeper wildcard such as
 `*.sites.example.net`, so use a whole domain for sites.
@@ -174,84 +178,46 @@ PostgreSQL Flexible Server and Blob Storage. Its README has the steps.
 Both modules are validated and planned in tests with made-up cloud answers. Neither has been applied to a
 real account yet.
 
-## First sign-in
+## People
 
-Open `https://sites.example.com/signin` and use the owner key. The first time, it asks for your name and
-email: use your work address. You are now the server's owner. Add people on the console's People page, then
-connect an agent with the instructions on the Agents page.
+**You alone.** With an owner key, you are the only person. Open the console and sign in with the key. The
+Agents page has the key for your agents. You can still open a site to everyone on the internet.
 
-## Company sign-in
+**Several people.** Accounts, groups, organizations and agents are kept by Agent Access, a server of its own
+that can serve all your products. [Set up Agent Access](../README.md#set-up-agent-access) has every step.
+In short: sign in to it as its operator, open *Projects* and connect this server:
 
-Without it, the owner makes a one-use sign-in link for each person. With it, people sign in through any
-OpenID Connect provider. Register a web application there with this redirect address:
+| | |
+| --- | --- |
+| Address | `https://sites.example.com` |
+| Sign-in address | `https://sites.example.com/access/callback` |
+| MCP address | `https://sites.example.com/mcp` |
 
-```
-https://sites.example.com/callback/oidc
-```
+It shows the three `AGENT_ACCESS_` settings once. Put them here in place of `OWNER_KEY` and restart. How
+people sign in, who may join and what an organization allows is set there, and so are keys for scripts.
 
-The provider must say that the email address is verified; others are refused. **Anyone the provider
-lets through becomes a member and can open sites shared with every member**, so limit who that is,
-at the provider or with `OIDC_ALLOWED_DOMAINS`.
+A site belongs to the organization it was made in, and people share it from its page in the console: with a
+person, a group, everyone in the organization, somebody outside by email, or everyone on the internet. An
+organization can forbid the last two, and then sites that were already public close at once.
 
-**Microsoft Entra ID**
+**Changing later.** What you made with an owner key belongs to nobody at Agent Access. [Export the
+sites](#moving-a-site) before you change, and import them after.
 
-```sh
-OIDC_ISSUER=https://login.microsoftonline.com/<tenant id>/v2.0
-OIDC_CLIENT_ID=<application (client) id>
-OIDC_CLIENT_SECRET=<client secret value>
-OIDC_LABEL=Microsoft
-```
-
-Entra does not send a verified email unless asked. In the app registration, open **Manifest** and make
-`optionalClaims.idToken` include both claims:
-
-```json
-"idToken": [{ "name": "email" }, { "name": "xms_edov" }]
-```
-
-Each person needs an email address in Entra, on a domain your tenant has verified. To choose who can sign
-in, turn on **Assignment required** for the enterprise application. Never use the `common` tenant.
-
-**Okta**
-
-```sh
-OIDC_ISSUER=https://example.okta.com
-OIDC_CLIENT_ID=<client id>
-OIDC_CLIENT_SECRET=<client secret>
-OIDC_LABEL=Okta
-```
-
-Create an *OIDC - Web Application* with the authorization code grant, and assign the people or groups who
-may use it. If you use a custom authorization server, the issuer is its own address, such as
-`https://example.okta.com/oauth2/default`.
-
-**Google Workspace**
-
-```sh
-OIDC_ISSUER=https://accounts.google.com
-OIDC_CLIENT_ID=<client id>.apps.googleusercontent.com
-OIDC_CLIENT_SECRET=<client secret>
-OIDC_LABEL=Google
-OIDC_ALLOWED_DOMAINS=example.com
-```
-
-Set the consent screen's audience to *Internal*, and set `OIDC_ALLOWED_DOMAINS` as well. Without either,
-anyone with a Google account could sign in.
+Whoever is removed, or signs out everywhere, is out within a minute, also on sites that are open in their
+browser and through their agents.
 
 ## The two keys
 
-**Master key.** It encrypts the secrets that people enter for data sources, and signs sessions. It is in no
-backup of the database. Keep a copy in a password manager, apart from the backups.
+**Master key.** It encrypts the secrets that people enter for data sources. It is in no backup of the
+database. Keep a copy in a password manager, apart from the backups.
 
 If you lose it, sites, files, data and people are all still there. The stored source secrets cannot be read
 again, by anyone: each has to be entered again in the console, and until then sources that use one fail.
-Everybody has to sign in to the console again. The same happens if you change it, so change it only if it
-has leaked.
+The same happens if you change it, so change it only if it has leaked.
 
-**Owner key.** Whoever holds it can sign in as the server's owner. It is needed for the first sign-in and
-as a way back in. If you lose it, set a new one and restart; nothing else changes. If it leaked, also look at
-the connections and keys in the console and revoke anything you did not make. Whoever used it stays signed in to the
-console for up to 30 days unless you change the master key too, which costs what is described above.
+**Owner key**, if you use one. Whoever holds it is you. If you lose it, set a new one and restart; nothing else
+changes. If it leaked, do the same: that ends every session in the console and the key of your agents.
+Sites that are open in a browser stay open there for up to 7 days.
 
 ## Backups
 
@@ -295,7 +261,7 @@ keep deleted files as long. A restore always makes a *new* database server. The 
 beside the old one, stop the containers, copy the data across with `pg_dump` and `pg_restore`, start them
 again. Practise this once before you depend on it.
 
-**Cloudflare.** There is no backup of a whole server. D1 (people, sites, versions) can be
+**Cloudflare.** There is no backup of a whole server. D1 (sites, who they are shared with, versions) can be
 [rolled back](https://developers.cloudflare.com/d1/reference/time-travel/) up to 30 days on the paid plan.
 The documents of each site, in Durable Objects, cannot be rolled back by any command here yet. Export the
 sites you cannot lose.

@@ -16,22 +16,40 @@ const production = {
   OWNER_KEY: "0123456789abcdef01234567",
 };
 
+const access = {
+  AGENT_ACCESS_URL: "https://access.example.com",
+  AGENT_ACCESS_ID: "sites",
+  AGENT_ACCESS_SECRET: "secret-for-this-test-only-0123456789",
+};
+
 test("with nothing set it runs on localhost, and keeps the keys it makes", async () => {
   const first = readSettings({ DATA_DIR });
   expect(first).toMatchObject({
     port: 8787,
     databaseUrl: undefined,
     blobs: { kind: "files" },
-    showOwnerKey: true,
+    madeOwnerKey: expect.stringMatching(/^[0-9a-f]{48}$/),
+    people: { kind: "me" },
     config: { appOrigin: "http://localhost:8787", sitesHost: "localhost:8787" },
   });
-  expect(readSettings({ DATA_DIR }).config).toEqual(first.config);
+  const { config, madeOwnerKey } = readSettings({ DATA_DIR });
+  expect({ config, madeOwnerKey }).toEqual({
+    config: first.config,
+    madeOwnerKey: first.madeOwnerKey,
+  });
   expect(await readdir(DATA_DIR)).toEqual(["keys.json"]);
   expect(readSettings({ DATA_DIR, PORT: "9000" }).config.sitesHost).toBe("localhost:9000");
 });
 
-test("production accepts a complete configuration and never prints the owner key", () => {
-  expect(readSettings(production)).toMatchObject({ showOwnerKey: false, trustProxy: false });
+test("with Agent Access set, this machine needs no owner key and makes none", () => {
+  expect(readSettings({ DATA_DIR, ...access })).toMatchObject({
+    madeOwnerKey: null,
+    people: { kind: "access" },
+  });
+});
+
+test("production accepts a complete configuration and never prints an owner key", () => {
+  expect(readSettings(production)).toMatchObject({ madeOwnerKey: null, trustProxy: false });
   expect(readSettings({ ...production, SITES_HOST: "sites.sites.example.com" })).toBeTruthy();
 });
 
@@ -46,9 +64,18 @@ test.each([
   ["plain http", { APP_ORIGIN: "http://sites.example.com" }, /https/],
   ["no master key", { MASTER_KEY: "" }, /Set MASTER_KEY .*openssl/],
   ["a short master key", { MASTER_KEY: "c2hvcnQ=" }, /at least 32 random bytes/],
-  ["no owner key", { OWNER_KEY: undefined }, /Set OWNER_KEY/],
-  ["a guessable owner key", { OWNER_KEY: "admin" }, /at least 24/],
-  ["half an identity provider", { OIDC_ISSUER: "https://login.example" }, /OIDC_CLIENT_ID/],
+  ["nobody to ask who people are", { OWNER_KEY: undefined }, /Set OWNER_KEY.*AGENT_ACCESS/],
+  ["a guessable owner key", { OWNER_KEY: "admin" }, /at least 16/],
+  [
+    "half an Agent Access",
+    { OWNER_KEY: undefined, AGENT_ACCESS_URL: "https://access.example.com" },
+    /AGENT_ACCESS_ID/,
+  ],
+  [
+    "two answers to who people are",
+    { ...access, OWNER_KEY: "0123456789abcdef01234567" },
+    /only one/,
+  ],
   ["S3 without a bucket", { BLOBS: "s3" }, /Set S3_BUCKET/],
   ["S3 without a region", { BLOBS: "s3", S3_BUCKET: "b" }, /Set S3_REGION/],
   ["Azure without an account", { BLOBS: "azure" }, /AZURE_STORAGE_ACCOUNT_URL/],
@@ -61,5 +88,6 @@ test.each([
 test("a public address is held to production rules even without NODE_ENV", () => {
   const { NODE_ENV: _, ...env } = production;
   expect(() => readSettings({ ...env, SITES_HOST: "example.com" })).toThrow(/parent of/);
-  expect(readSettings(env).showOwnerKey).toBe(false);
+  expect(readSettings(env).madeOwnerKey).toBeNull();
+  expect(() => readSettings({ ...env, OWNER_KEY: "" })).toThrow(/OWNER_KEY/);
 });

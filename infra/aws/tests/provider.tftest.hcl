@@ -31,10 +31,10 @@ run "plans_with_every_option" {
     kms_key_arn       = "arn:aws:kms:eu-west-1:123456789012:key/11111111-2222-3333-4444-555555555555"
     database_multi_az = true
     cpu_architecture  = "ARM64"
-    oidc = {
-      issuer            = "https://login.example.com"
-      client_id         = "client"
-      client_secret_arn = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:oidc-AbCdEf"
+    agent_access = {
+      url        = "https://access.example.com"
+      id         = "sites"
+      secret_arn = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:access-AbCdEf"
     }
   }
 }

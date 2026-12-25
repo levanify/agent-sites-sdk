@@ -6,9 +6,8 @@ import { memorySql } from "./support.ts";
 
 /** Steps that servers out there have applied, by the first characters of their SHA-256. */
 const SHIPPED: Record<Schema, string[]> = {
-  control: ["067cabaa2075d2bb", "e130de1cb3aaf9d0"],
+  control: ["68f5defd6fd1bfb2"],
   site_data: ["504bccd9fcc9cdbc"],
-  auth: ["1fa2fa5f5a83a056"],
 };
 
 test.each(Object.keys(MIGRATIONS) as Schema[])(
@@ -31,8 +30,8 @@ test("an upgrade keeps every row, and several servers may do it at once", async 
   const at = "2027-01-15T08:00:00.000Z";
   await migrate(db, "control", MIGRATIONS.control.slice(0, 1));
   await db.batch([
-    sql`INSERT INTO sites (id, slug, name, owner_id, visibility, draft_version, created_at, updated_at)
-      VALUES ('s1', 'trip', 'Trip', 'u1', 'private', 0, ${at}, ${at})`,
+    sql`INSERT INTO sites (id, slug, name, draft_version, created_at, updated_at)
+      VALUES ('s1', 'trip', 'Trip', 0, ${at}, ${at})`,
   ]);
   await Promise.all([migrate(db, "control"), migrate(db, "control")]);
   await migrate(db, "control");

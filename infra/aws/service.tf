@@ -2,8 +2,8 @@ locals {
   port = 8080
 
   generated_secrets = {
-    master-key        = "Encrypts the secrets of sites and signs sessions. Back it up: it cannot be replaced."
-    owner-key         = "Signs its holder in as the owner of the server."
+    master-key        = "Encrypts the secrets of sites. Back it up: it cannot be replaced."
+    owner-key         = "Signs in the one person who uses the server without Agent Access."
     database-password = "Password of the database user agent_sites."
   }
 
@@ -18,18 +18,17 @@ locals {
       S3_BUCKET    = aws_s3_bucket.this.id
       S3_REGION    = data.aws_region.current.region
     },
-    var.oidc == null ? {} : { OIDC_ISSUER = var.oidc.issuer, OIDC_CLIENT_ID = var.oidc.client_id },
-    try(var.oidc.label, null) == null ? {} : { OIDC_LABEL = var.oidc.label },
-    length(try(var.oidc.allowed_domains, [])) == 0 ? {} : { OIDC_ALLOWED_DOMAINS = join(",", var.oidc.allowed_domains) },
+    var.agent_access == null ? {} : { AGENT_ACCESS_URL = var.agent_access.url, AGENT_ACCESS_ID = var.agent_access.id },
   )
 
   secrets = merge(
     {
       MASTER_KEY = aws_secretsmanager_secret_version.this["master-key"].secret_arn
-      OWNER_KEY  = aws_secretsmanager_secret_version.this["owner-key"].secret_arn
       PGPASSWORD = aws_secretsmanager_secret_version.this["database-password"].secret_arn
     },
-    var.oidc == null ? {} : { OIDC_CLIENT_SECRET = var.oidc.client_secret_arn },
+    # One of these two says who the people are.
+    var.agent_access != null ? {} : { OWNER_KEY = aws_secretsmanager_secret_version.this["owner-key"].secret_arn },
+    var.agent_access == null ? {} : { AGENT_ACCESS_SECRET = var.agent_access.secret_arn },
   )
 }
 

@@ -5,7 +5,6 @@
  * Migrations are append-only: never edit a step that has shipped, add the next. Servers that are
  * running have applied the step as it was, and would never see the change. A test holds their hashes.
  */
-import { AUTH_TABLES } from "../auth/tables.ts";
 import type { Sql, Statement } from "../ports.ts";
 import { first } from "./sql.ts";
 
@@ -13,16 +12,21 @@ const CONTROL: string[][] = [
   [
     `CREATE TABLE guards (ok INTEGER NOT NULL CHECK (ok = 1))`,
     `CREATE TABLE sites (
-      id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, owner_id TEXT NOT NULL,
-      visibility TEXT NOT NULL, draft_version INTEGER NOT NULL, live_version INTEGER,
+      id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, organization TEXT,
+      draft_version INTEGER NOT NULL, live_version INTEGER,
       created_at TEXT NOT NULL, updated_at TEXT NOT NULL, trashed_at TEXT)`,
-    `CREATE TABLE members (
-      site_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, added_at TEXT NOT NULL,
-      PRIMARY KEY (site_id, user_id))`,
-    `CREATE INDEX members_by_user ON members (user_id)`,
-    `CREATE TABLE invites (
-      token_hash TEXT PRIMARY KEY, site_id TEXT NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL,
-      invited_by TEXT NOT NULL, expires_at TEXT NOT NULL, accepted_at TEXT)`,
+    `CREATE INDEX sites_by_organization ON sites (organization)`,
+    // Every tick looks for old trash.
+    `CREATE INDEX sites_by_trashed ON sites (trashed_at)`,
+    // Who may do what. A principal is text from Agent Access: compared, and never taken apart.
+    `CREATE TABLE shares (
+      site_id TEXT NOT NULL, principal TEXT NOT NULL, role TEXT NOT NULL, added_at TEXT NOT NULL,
+      PRIMARY KEY (site_id, principal))`,
+    `CREATE INDEX shares_by_principal ON shares (principal)`,
+    // Codes and sessions with which people open a site as themselves.
+    `CREATE TABLE site_sessions (
+      token_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, site_id TEXT NOT NULL, person TEXT NOT NULL,
+      expires_at TEXT NOT NULL)`,
     `CREATE TABLE versions (
       site_id TEXT NOT NULL, number INTEGER NOT NULL, message TEXT NOT NULL, attribution TEXT NOT NULL,
       files TEXT NOT NULL, manifest TEXT NOT NULL, file_count INTEGER NOT NULL, created_at TEXT NOT NULL,
@@ -38,18 +42,12 @@ const CONTROL: string[][] = [
       state TEXT NOT NULL, message TEXT NOT NULL, PRIMARY KEY (site_id, name))`,
     `CREATE INDEX sources_due ON sources (next_run_at)`,
     `CREATE TABLE transfers (
-      token_hash TEXT PRIMARY KEY, site_id TEXT NOT NULL, kind TEXT NOT NULL, actor TEXT NOT NULL,
-      input TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT)`,
+      token_hash TEXT PRIMARY KEY, site_id TEXT NOT NULL, kind TEXT NOT NULL, person TEXT NOT NULL,
+      agent TEXT, input TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT)`,
     `CREATE TABLE activity (
       id TEXT PRIMARY KEY, site_id TEXT NOT NULL, at TEXT NOT NULL, attribution TEXT NOT NULL,
       action TEXT NOT NULL, detail TEXT NOT NULL)`,
     `CREATE INDEX activity_by_site ON activity (site_id, at)`,
-  ],
-  // Every tick looks for old trash, and the lists of a person's sites and of reports are read often.
-  [
-    `CREATE INDEX sites_by_owner ON sites (owner_id)`,
-    `CREATE INDEX sites_by_trashed ON sites (trashed_at)`,
-    `CREATE INDEX invites_by_site ON invites (site_id)`,
     `CREATE INDEX activity_by_action ON activity (action, site_id, at)`,
   ],
 ];
@@ -79,7 +77,7 @@ const SITE_DATA: string[][] = [
   ],
 ];
 
-export const MIGRATIONS = { control: CONTROL, site_data: SITE_DATA, auth: AUTH_TABLES } as const;
+export const MIGRATIONS = { control: CONTROL, site_data: SITE_DATA } as const;
 export type Schema = keyof typeof MIGRATIONS;
 
 /**

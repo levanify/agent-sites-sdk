@@ -1,4 +1,6 @@
-/** Reads and checks `Config` from environment variables. Every target uses the same names. */
+/** Reads and checks settings from environment variables. Every target uses the same names. */
+import { type People, type Reaching, readPeople } from "@agent-access/client";
+import { SCOPES } from "./contracts.ts";
 import type { Config } from "./ports.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -40,27 +42,25 @@ export function readConfig(env: Env, options: { production: boolean }): Config {
     throw new ConfigError(
       "MASTER_KEY must be at least 32 random bytes in base64. Make one with: openssl rand -base64 32",
     );
-  const ownerKey = need(env, "OWNER_KEY", "the key for the first sign-in: openssl rand -hex 24");
-  if (ownerKey.length < 24)
-    throw new ConfigError(
-      "OWNER_KEY must be at least 24 characters, because it signs its holder in as the server's owner. " +
-        "Make one with: openssl rand -hex 24",
-    );
-  return { appOrigin: app.origin, sitesHost: sites.host, masterKey, ownerKey, oidc: readOidc(env) };
+  return { appOrigin: app.origin, sitesHost: sites.host, masterKey };
 }
 
-function readOidc(env: Env): Config["oidc"] {
-  if (!env.OIDC_ISSUER && !env.OIDC_CLIENT_ID && !env.OIDC_CLIENT_SECRET) return undefined;
-  const why = "OIDC sign-in needs OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET together";
-  return {
-    issuer: need(env, "OIDC_ISSUER", why),
-    clientId: need(env, "OIDC_CLIENT_ID", why),
-    clientSecret: need(env, "OIDC_CLIENT_SECRET", why),
-    label: env.OIDC_LABEL || undefined,
-    allowedDomains: env.OIDC_ALLOWED_DOMAINS?.split(",")
-      .map((domain) => domain.trim().toLowerCase())
-      .filter(Boolean),
-  };
+/** Any of them decides who the people are. */
+export const PEOPLE_SETTINGS = ["AGENT_ACCESS_URL", "HOST_APP_URL", "OWNER_KEY"] as const;
+
+/** Agent Access, the app this is part of, or one person with the owner key: exactly one of them. */
+export function connectPeople(env: Env, { appOrigin }: Config, reaching: Reaching = {}): People {
+  try {
+    return readPeople(env, {
+      project: "agent-sites",
+      origin: appOrigin,
+      resource: `${appOrigin}/mcp`,
+      scopes: SCOPES,
+      ...reaching,
+    });
+  } catch (error) {
+    throw new ConfigError((error as Error).message);
+  }
 }
 
 export function need(env: Env, name: string, what: string): string {

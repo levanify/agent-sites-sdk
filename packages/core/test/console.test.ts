@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { GENERATED, generate } from "../build.ts";
 import { handleConsole } from "../src/console/index.tsx";
 import { type Fixture, fixture } from "./console-fixture.ts";
 import { testConfig } from "./support.ts";
@@ -29,7 +31,7 @@ describe("getting in", () => {
     const response = await get(fixture("signed-out"), "/sites/site_trip/data/stops?cursor=a%26b");
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe(
-      "/signin?return=%2Fsites%2Fsite_trip%2Fdata%2Fstops%3Fcursor%3Da%2526b",
+      "/access/signin?return=%2Fsites%2Fsite_trip%2Fdata%2Fstops%3Fcursor%3Da%2526b",
     );
   });
 
@@ -43,11 +45,18 @@ describe("getting in", () => {
     },
   );
 
-  it("changes nothing for a signed-out form, and does not lose the page", async () => {
+  it("changes nothing for a signed-out form", async () => {
     const server = fixture("signed-out");
     const response = await post(server, "/sites/site_trip", { do: "trash" });
-    expect(response.headers.get("location")).toBe("/signin?return=%2Fsites%2Fsite_trip");
+    expect(response.headers.get("location")).toMatch(/^\/access\/signin\?/);
     expect(server.calls).toEqual([]);
+  });
+
+  it("does not send somebody who has just signed out straight back to signing in", async () => {
+    const response = await get(fixture("signed-out"), "/");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('href="/access/signin?return=/"');
+    expect(await html(fixture(), "/")).toContain('action="/access/signout"');
   });
 });
 
@@ -63,6 +72,9 @@ describe("every page", () => {
     expect(first.headers.get("cache-control")).toBe("no-store");
     const page = await first.text();
     expect(page.match(/<script[^>]*>/g)).toEqual([`<script nonce="${nonce}">`]);
+    const shared = await html(fixture(), "/sites/site_trip");
+    expect(shared).toMatch(/<script type="module" nonce="[^"]+" src="\/share.js">/);
+    expect(await html(fixture(), "/share.js")).toContain("agent-share");
     expect(page.match(/<style[^>]*>/g)).toEqual([`<style nonce="${nonce}">`]);
     // The policy would block these, so using one means something on the page is silently dead.
     for (const path of ["/", "/connect", "/sites/site_trip", "/sites/site_trip/data/stops"])
@@ -74,9 +86,9 @@ describe("every page", () => {
 
   it("understands every button it shows", async () => {
     let buttons = 0;
-    const choices = { version: "1", visibility: "private", role: "viewer", scope: "read" };
-    for (const path of ["/connect", "/people", "/trash", "/sites/site_trip"]) {
-      const page = await html(fixture(), path);
+    const choices = { version: "1" };
+    for (const path of ["/trash", "/sites/site_trip"]) {
+      const page = await html(fixture("me"), path);
       const actions = new Set([...page.matchAll(/name="do" value="([^"]+)"/g)].map(([, it]) => it));
       buttons += actions.size;
       for (const action of actions) {
@@ -86,7 +98,7 @@ describe("every page", () => {
         expect(answer, `${path}: ${action}`).not.toContain(UNKNOWN);
       }
     }
-    expect(buttons).toBeGreaterThan(15);
+    expect(buttons).toBeGreaterThan(9);
     const nonsense = await post(fixture(), "/sites/site_trip", { do: "nonsense" });
     expect(await nonsense.text()).toContain(UNKNOWN);
   });
@@ -117,7 +129,7 @@ describe("every page", () => {
   it("treats names, messages, reasons and documents as text", async () => {
     const attack = `"><img src=x onerror=alert(1)><script>alert(1)</script>`;
     const server = fixture();
-    const { sites, data, auth } = server.context.services;
+    const { sites, data } = server.context.services;
     const trip = await sites.get({} as never, "site_trip");
     const by = { origin: "visitor", id: "visitor:x", label: attack } as const;
     const document = {
@@ -141,20 +153,9 @@ describe("every page", () => {
       history: async () => [{ ...version, message: attack, by }],
       activity: async () => [renamed],
       reports: async () => [{ ...report, site: { id: "x", name: attack, slug: "x" } }],
-      invitation: async () => ({ siteName: attack, email: attack, role: "viewer" }),
     });
     data.query = async () => ({ documents: [document], nextCursor: attack, total: 1 });
-    const [connection] = await auth.connections({} as never);
-    if (!connection) throw new Error("the fixture has connections");
-    auth.connections = async () => [{ ...connection, name: attack }];
-    for (const path of [
-      "/",
-      "/connect",
-      "/reports",
-      "/invites/x",
-      "/sites/site_trip",
-      "/sites/site_trip/data/stops",
-    ]) {
+    for (const path of ["/", "/reports", "/sites/site_trip", "/sites/site_trip/data/stops"]) {
       const page = await html(server, path);
       expect(page, path).toContain("&lt;script&gt;alert(1)");
       expect(page, path).not.toContain("<img");
@@ -218,11 +219,13 @@ describe("one site", () => {
     const owner = await html(fixture(), "/sites/site_trip");
     const editor = await html(fixture(), "/sites/site_books");
     const viewer = await html(fixture(), "/sites/site_viewer");
-    for (const action of ["visibility", "invite", "allow-host", "secret", "trash"]) {
+    for (const action of ["allow-host", "secret", "trash"]) {
       expect(owner).toContain(`value="${action}"`);
       expect(editor).not.toContain(`value="${action}"`);
       expect(viewer).not.toContain(`value="${action}"`);
     }
+    for (const page of [owner, editor, viewer])
+      expect(page).toMatch(/<agent-share src="\/sites\/site_\w+\/sharing">/);
     expect(editor).toContain('value="publish"');
     expect(editor).toContain('name="data"');
     expect(viewer).not.toContain('value="publish"');
@@ -233,17 +236,8 @@ describe("one site", () => {
 
   it.each([
     [{ do: "publish", version: "5" }, "published", ["publish", "site_trip", 5]],
-    [
-      { do: "visibility", visibility: "private" },
-      "visibility",
-      ["setVisibility", "site_trip", "private"],
-    ],
-    [
-      { do: "role", user: "user_ba", role: "editor" },
-      "member",
-      ["setMember", "site_trip", "user_ba", "editor"],
-    ],
-    [{ do: "remove", user: "user_ba" }, "removed", ["setMember", "site_trip", "user_ba", null]],
+    [{ do: "open" }, "opened", ["share", "site_trip", { principal: "everyone", role: "viewer" }]],
+    [{ do: "close" }, "closed", ["unshare", "site_trip", "everyone"]],
     [
       { do: "allow-host", host: "fonts.example.net" },
       "allowed",
@@ -282,9 +276,6 @@ describe("one site", () => {
   it.each([
     { do: "publish", version: "1.5" },
     { do: "publish", version: "-1" },
-    { do: "visibility", visibility: "everyone" },
-    { do: "role", user: "user_ba", role: "owner" },
-    { do: "invite", email: "a@example.com", role: "owner" },
     { do: "secret", name: "A", host: "a.example", value: "  " },
     { do: "constructor" },
     {},
@@ -317,89 +308,31 @@ describe("one site", () => {
   });
 });
 
-describe("links and keys shown once", () => {
-  it("answers with the invite link itself, so it is in no address", async () => {
-    const response = await post(fixture(), "/sites/site_trip", {
-      do: "invite",
-      email: "ba@example.com",
-      role: "viewer",
-    });
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(await response.text()).toContain(`${ORIGIN}/invites/invite_abc123`);
+describe("with an owner key", () => {
+  it("hides sharing, and still lets the owner open a site to everyone", async () => {
+    const page = await html(fixture("me"), "/sites/site_trip");
+    expect(page).not.toContain("agent-share src");
+    expect(page).toContain('value="close"');
+    expect(await html(fixture("me"), "/sites/site_rota")).toContain('value="open"');
   });
 
-  it("says of each permission of a key what it really allows", async () => {
-    const page = await html(fixture(), "/connect");
-    const said = (scope: string) =>
-      page.split(`name="scope" value="${scope}"`)[1]?.split("</label>")[0];
-    expect(said("publish")).toContain("trash");
-    expect(said("write")).not.toContain("trash");
-  });
-
-  it("creates a key for all sites or for chosen ones, never for all by accident", async () => {
-    const server = fixture();
-    const key = { do: "create-key", name: "CI", scope: ["read", "write"] };
-    const created = await post(server, "/connect", { ...key, where: "all" });
-    expect(await created.text()).toContain("key_9f3kq0m1x7");
-    await post(server, "/connect", { ...key, where: "chosen", site: "site_trip" });
-    expect(server.calls).toEqual([
-      ["createApiKey", { name: "CI", scopes: ["read", "write"], siteIds: null }],
-      ["createApiKey", { name: "CI", scopes: ["read", "write"], siteIds: ["site_trip"] }],
-    ]);
-    expect((await post(server, "/connect", { ...key, where: "chosen" })).status).toBe(400);
-    expect((await post(server, "/connect", key)).status).toBe(400);
-    expect((await post(server, "/connect", { ...key, scope: "admin" })).status).toBe(400);
-    expect(server.calls).toHaveLength(2);
+  it("gives the key for agents, and only to agents that can use one", async () => {
+    const page = await html(fixture("me"), "/connect");
+    expect(page).toContain("--header &quot;Authorization: Bearer me_9f3kq0m1x7&quot;");
+    expect(page).toContain("export AGENT_SITES_KEY=me_9f3kq0m1x7");
+    expect(page).not.toContain("ChatGPT");
+    const others = await html(fixture(), "/connect");
+    expect(others).not.toContain("Bearer");
+    expect(others).toContain('href="https://access.example.com/agents"');
   });
 });
 
 describe("other pages", () => {
-  it("lets a signed-out person read an invitation and begin, without using it up", async () => {
-    const server = fixture("signed-out");
-    expect(await html(server, "/invites/good")).toContain("You are invited to China trip 2027");
-    expect(server.calls).toEqual([]);
-
-    const begun = await post(server, "/invites/good", {});
-    expect(begun.headers.get("location")).toBe(`${ORIGIN}/signin?link=link_new`);
-    expect(server.calls).toEqual([["signInLinkFor", "ba@example.com", "/invites/good"]]);
-
-    server.context.services.auth.signInLinkFor = async () => null;
-    const known = await post(server, "/invites/good", {});
-    expect(known.headers.get("location")).toBe("/signin?return=%2Finvites%2Fgood");
-    expect((await get(server, "/invites/old")).status).toBe(404);
-  });
-
-  it("adds a signed-in person when they accept", async () => {
-    const server = fixture();
-    expect(await html(server, "/invites/good")).toContain("Accept");
-    const response = await post(server, "/invites/good", {});
-    expect(server.calls).toEqual([["acceptInvite", "user_long", "good"]]);
-    expect(response.headers.get("location")).toBe("/sites/site_trip?done=joined");
-  });
-
-  it("keeps people and reports for admins", async () => {
-    expect(await html(fixture(), "/people")).toContain("ann.lee@example.com");
+  it("keeps reports for admins", async () => {
     expect(await html(fixture(), "/reports")).toContain("asks for my bank password");
     const member = fixture("member");
-    expect((await get(member, "/people")).status).toBe(403);
     expect((await get(member, "/reports")).status).toBe(403);
-    expect(await html(member, "/")).not.toContain('href="/people"');
-  });
-
-  it("removes a person after saying what happens to their sites", async () => {
-    const server = fixture();
-    const page = await html(server, "/people");
-    expect(page).toContain("Remove Ann Lee from this server?");
-    expect(page).toContain("Their sites close and move to your trash");
-    expect(page).not.toContain("Remove Long from this server");
-    expect(page).toContain("<span>Guest</span>");
-    const response = await post(server, "/people", { do: "remove", user: "user_ann" });
-    expect(server.calls).toEqual([["removeUser", "user_ann"]]);
-    expect(response.headers.get("location")).toBe("/people?done=person-removed");
-    expect((await post(fixture("member"), "/people", { do: "remove", user: "x" })).status).toBe(
-      403,
-    );
+    expect(await html(member, "/")).not.toContain('href="/reports"');
   });
 
   it("imports an uploaded archive", async () => {
@@ -423,4 +356,8 @@ describe("other pages", () => {
     expect(server.calls).toEqual([["restore", "site_old"]]);
     expect(response.headers.get("location")).toBe("/sites/site_trip?done=restored");
   });
+});
+
+it("the share dialog is built from the current source", () => {
+  expect(readFileSync(GENERATED, "utf8")).toBe(generate());
 });

@@ -53,7 +53,6 @@ conformance("Cloudflare: D1, Durable Objects and R2 in workerd", async () => {
 
   const control = sql("control");
   await migrate(control, "control");
-  await migrate(control, "auth");
   return {
     ports: {
       control,

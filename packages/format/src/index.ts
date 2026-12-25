@@ -61,7 +61,7 @@ export const LIMITS = {
  *
  * - `anyone`: whoever can open the site, signed in or not
  * - `signed-in`: whoever can open the site and is signed in
- * - `viewer`: people added to the site by name, in any role
+ * - `viewer`: people the site is shared with, in any role
  * - `author`: the person who created that document (for `create`, same as `anyone`)
  * - `editor`: editors and owners
  */
@@ -254,7 +254,7 @@ export function describeAccess(manifest: Manifest): string[] {
   const who: Record<AccessLevel, string> = {
     anyone: "anyone who can open the site can",
     "signed-in": "anyone signed in who can open the site can",
-    viewer: "people added to the site can",
+    viewer: "people the site is shared with can",
     author: "whoever added an entry can",
     editor: "only editors can",
   };

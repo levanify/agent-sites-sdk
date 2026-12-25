@@ -1,11 +1,12 @@
 /** Everything on `{slug}.{sitesHost}` and `{slug}--draft.{sitesHost}`. Site files are untrusted. */
 import { CLIENT_JS } from "@agent-sites/client";
-import { atLeast } from "../actors.ts";
+import { atLeast, roleIn } from "../actors.ts";
 import type { Role, Site, UserActor, Version } from "../contracts.ts";
 import { newId, newToken } from "../ids.ts";
 import type { Context } from "../platform.ts";
+import { isPublic } from "../sites/access.ts";
 import { fileResponse, findFile } from "./files.ts";
-import { canOpen } from "./open.ts";
+import { canOpen, nameOf } from "./open.ts";
 import {
   cookieName,
   failure,
@@ -39,13 +40,15 @@ interface Arrival {
   site: Site | null;
   draft: boolean;
   user: UserActor | null;
-  /** Membership. Null for visitors and for signed-in people who were never added. */
-  membership: Role | null;
+  /** Null for visitors, and for signed-in people it is not shared with. */
+  role: Role | null;
 }
 
 /** An arrival that may see the site. */
 export interface Visit extends Arrival {
   site: Site;
+  /** Everybody on the internet may see it. */
+  open: boolean;
 }
 
 export async function handleSite(
@@ -103,11 +106,10 @@ async function route(
 
   const site = await services.sites.unchecked.find(slug);
   const token = readCookie(request, cookieName(config, SESSION));
-  const user = site && token ? await services.auth.siteUser(site.id, token) : null;
-  const membership =
-    site && user && (await services.sites.unchecked.membership(site.id, user.userId));
+  const user = site && token ? await services.sessions.user(site.id, token) : null;
+  const role = site && user && roleIn(site, user);
   const origin = siteOrigin(config, slug, draft);
-  const arrival: Arrival = { context, request, url, origin, slug, site, draft, user, membership };
+  const arrival: Arrival = { context, request, url, origin, slug, site, draft, user, role };
 
   // These work without access: they are how someone gets it, or gives it up.
   switch (url.pathname) {
@@ -121,12 +123,10 @@ async function route(
       return request.method === "POST" ? signOut(arrival, token) : methodNotAllowed("POST");
   }
 
-  const isMember = user !== null && !user.guest;
-  if (!site || !canOpen(site, draft, isMember, membership)) return refuse(arrival);
-  const visit: Visit = { ...arrival, site };
+  if (!site || !(await canOpen(context, site, draft, user))) return refuse(arrival);
+  const visit: Visit = { ...arrival, site, open: !draft && (await isPublic(context.people, site)) };
 
-  if (url.pathname === "/_sites/report" && !draft && site.visibility !== "private")
-    return report(visit);
+  if (url.pathname === "/_sites/report" && visit.open) return report(visit);
 
   const number = draft ? site.draftVersion : site.liveVersion;
   if (!number)
@@ -137,7 +137,7 @@ async function route(
         ? "This site has no files yet."
         : "The people making this site have not published it. Come back later.",
       ...(!draft &&
-        atLeast(membership, "editor") && {
+        atLeast(role, "editor") && {
           link: { href: siteOrigin(config, slug, true), label: "Open the draft" },
         }),
     });
@@ -145,7 +145,7 @@ async function route(
 
   if (url.pathname === "/_sites/me")
     return reading
-      ? json({ signedIn: user !== null, name: user?.name ?? null, role: membership })
+      ? json({ signedIn: user !== null, name: user?.name ?? null, role })
       : methodNotAllowed("GET", "HEAD");
   if (/^\/_sites\/data(\/|$)/.test(url.pathname)) return handleData(visit, version.manifest);
   if (/^\/_sites(\/|$)/.test(url.pathname)) return notFoundPage();
@@ -153,7 +153,7 @@ async function route(
 }
 
 async function serveFile(visit: Visit, version: Version): Promise<Response> {
-  const { request, site, draft, url } = visit;
+  const { request, site, open, url } = visit;
   const { sites } = visit.context.services;
   const file = findFile(version, url.pathname);
   if (!file) return notFoundPage();
@@ -169,7 +169,6 @@ async function serveFile(visit: Visit, version: Version): Promise<Response> {
   const approved = version.manifest.hosts.length
     ? await sites.unchecked.approvedHosts(site.id)
     : [];
-  const open = !draft && site.visibility === "public";
   return fileResponse(request, file, () => sites.unchecked.readFile(site.id, file.entry), {
     "content-security-policy": contentSecurityPolicy(
       version.manifest.hosts.filter((host) => approved.includes(host)),
@@ -221,9 +220,12 @@ async function refuse(arrival: Arrival): Promise<Response> {
     status: user ? 403 : 401,
     title: user ? "You do not have access" : "Please sign in",
     text: user
-      ? `You are signed in as ${user.email}. Ask the site's owner to add you, or sign in as someone else.`
+      ? `You are signed in as ${nameOf(user)}. Ask the site's owner to share it with you.`
       : "This site is only open to people it has been shared with.",
-    link: { href: `/_sites/signin?return=${encodeURIComponent(path)}`, label: "Sign in" },
+    link: {
+      href: `/_sites/signin?return=${encodeURIComponent(path)}`,
+      label: user ? "Sign in again" : "Sign in",
+    },
   });
 }
 
@@ -247,7 +249,7 @@ async function finishSignIn(arrival: Arrival): Promise<Response> {
   const expected = readCookie(request, cookieName(context.config, SIGN_IN_STATE));
   const session =
     site && expected && expected === url.searchParams.get("state")
-      ? await context.services.auth.redeemSiteCode(site.id, url.searchParams.get("code") ?? "")
+      ? await context.services.sessions.redeem(site.id, url.searchParams.get("code") ?? "")
       : null;
   if (!session)
     return page({
@@ -257,14 +259,14 @@ async function finishSignIn(arrival: Arrival): Promise<Response> {
       link: { href: `/_sites/signin?return=${encodeURIComponent(returnTo)}`, label: "Try again" },
     });
   return redirect(origin + returnTo, {
-    "set-cookie": setCookie(context.config, SESSION, session.token),
+    "set-cookie": setCookie(context.config, SESSION, session),
   });
 }
 
 async function signOut(arrival: Arrival, token: string | null): Promise<Response> {
   const { context, request, origin, site } = arrival;
   requireSameOrigin(request, origin);
-  if (site && token) await context.services.auth.endSiteSession(site.id, token);
+  if (site && token) await context.services.sessions.end(site.id, token);
   const response = await page({
     status: 200,
     title: "Signed out",
@@ -282,7 +284,7 @@ async function report(visit: Visit): Promise<Response> {
     return page({
       status: 200,
       title: "Report this page",
-      text: `Tell the people who run this server what is wrong with ${url.host}${path}`,
+      text: `Tell the admins of the organization behind it what is wrong with ${url.host}${path}`,
       form: { button: "Send report", textarea: { name: "reason", label: "What is wrong?" } },
     });
   if (request.method !== "POST") return methodNotAllowed("GET", "HEAD", "POST");

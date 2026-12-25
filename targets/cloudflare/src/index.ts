@@ -1,5 +1,12 @@
-import { env } from "cloudflare:workers";
-import { ConfigError, createPlatform, type Env, migrate, readConfig } from "@agent-sites/core";
+import { env, waitUntil } from "cloudflare:workers";
+import {
+  ConfigError,
+  connectPeople,
+  createPlatform,
+  type Env,
+  migrate,
+  readConfig,
+} from "@agent-sites/core";
 import { type Bindings, createPorts } from "./ports.ts";
 
 export { SiteData } from "./site-data.ts";
@@ -13,10 +20,11 @@ let platform: ReturnType<typeof createPlatform> | undefined;
  */
 async function ready() {
   if (platform) return platform;
-  const config = readConfig(env as unknown as Env, { production: false });
+  const settings = env as unknown as Env;
+  const config = readConfig(settings, { production: false });
+  const people = connectPeople(settings, config, { waitUntil });
   await migrate(ports.control, "control");
-  await migrate(ports.control, "auth");
-  platform ??= createPlatform(ports, config);
+  platform ??= createPlatform(ports, config, people);
   return platform;
 }
 

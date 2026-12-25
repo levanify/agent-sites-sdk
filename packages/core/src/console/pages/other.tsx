@@ -1,9 +1,7 @@
-import type { UserActor } from "../../contracts.ts";
 import { SiteError } from "../../errors.ts";
 import { siteOrigin } from "../../http/respond.ts";
-import type { Context } from "../../platform.ts";
-import { Field, htmlPage, type PageUser } from "../layout.tsx";
-import { Act, done, Flash, type PageHandler, redirect, signIn, text, When } from "./shared.tsx";
+import { Field, htmlPage } from "../layout.tsx";
+import { Act, done, Flash, type PageHandler, text, When } from "./shared.tsx";
 
 export const trashPage: PageHandler = async ({ services, user, viewer, url, now }, form) => {
   if (form) {
@@ -52,13 +50,19 @@ export const importPage: PageHandler = async ({ services, user, viewer }, form) 
     if (!(archive instanceof File) || !archive.size)
       throw new SiteError("invalid", "Choose the .tar.gz file of the site, then try again.");
     const name = form.get("name");
+    const organization = form.get("organization");
     const site = await services.transfer.importSite(
       user,
       new Uint8Array(await archive.arrayBuffer()),
-      { name: (typeof name === "string" && name.trim()) || undefined },
+      {
+        name: (typeof name === "string" && name.trim()) || undefined,
+        // Empty is the choice "Only me", and missing means that there was nothing to choose.
+        ...(typeof organization === "string" && { organization: organization || null }),
+      },
     );
     return done(`/sites/${site.id}`, "imported");
   }
+  const { organizations } = user.identity;
   return htmlPage({
     title: "Import a site",
     user: viewer,
@@ -88,6 +92,20 @@ export const importPage: PageHandler = async ({ services, user, viewer }, form) 
             maxlength={100}
             hint="Leave empty to keep its name."
           />
+          {organizations.length > 1 && (
+            <div class="field">
+              <label for="organization">Belongs to</label>
+              <select id="organization" name="organization" aria-describedby="organization-hint">
+                {organizations.map(({ id, name }) => (
+                  <option value={id}>{name}</option>
+                ))}
+                <option value="">Only me</option>
+              </select>
+              <small id="organization-hint">
+                It can be shared with the people of that organization, and stays there for good.
+              </small>
+            </div>
+          )}
           <button type="submit" class="main">
             Import
           </button>
@@ -97,58 +115,22 @@ export const importPage: PageHandler = async ({ services, user, viewer }, form) 
   });
 };
 
-/**
- * `/invites/{token}`, the one page open to people who are not signed in. Everything it does is a
- * POST, so a link preview cannot use the invite up.
- */
-export async function invitePage(
-  { services }: Pick<Context, "services">,
-  token: string,
-  user: UserActor | null,
-  viewer: PageUser | null,
-  form: FormData | null,
-): Promise<Response> {
-  const path = `/invites/${token}`;
-  if (form && user) {
-    const site = await services.sites.acceptInvite(user, token);
-    return done(`/sites/${site.id}`, "joined");
-  }
-  const invitation = await services.sites.invitation(token);
-  if (!invitation)
-    throw new SiteError(
-      "not_found",
-      "This invitation was already used, withdrawn or has expired. Ask the person who sent it for a new one.",
-    );
-  if (form)
-    return redirect((await services.auth.signInLinkFor(invitation.email, path)) ?? signIn(path));
-
-  const { siteName, email, role } = invitation;
-  return htmlPage({
-    title: "Invitation",
-    user: viewer,
+/** `/` for somebody who is not signed in. */
+export const doorPage = () =>
+  htmlPage({
+    title: "Sign in",
+    user: null,
     narrow: true,
     children: (
       <div class="stack">
-        <h1>You are invited to {siteName}</h1>
-        <p>
-          {role === "editor"
-            ? "You will be able to open it and to change the site and its data."
-            : "You will be able to open it."}{" "}
-          The people who run it will see your name and email address, and your agents will trust
-          what is on it. {user ? "Accept" : "Continue"} only if you know who sent you this.
-        </p>
-        <p>
-          The invitation is for {email}.{user && ` You are signed in as ${user.email}.`}
-        </p>
-        <form method="post">
-          <button type="submit" class="main">
-            {user ? "Accept" : "Continue"}
-          </button>
-        </form>
+        <h1>Sites your agents build</h1>
+        <p>Your agent makes the site, and you decide who can open it.</p>
+        <a class="button main" href="/access/signin?return=/">
+          Sign in
+        </a>
       </div>
     ),
   });
-}
 
 /** What visitors sent with the report link on a site. */
 export const reportsPage: PageHandler = async ({ services, config, user, viewer, now }) => {
@@ -163,7 +145,7 @@ export const reportsPage: PageHandler = async ({ services, config, user, viewer,
           <h1>Reports</h1>
           <p>
             {reports.length
-              ? "What people wrote after choosing Report on a site. Anyone can write one, so treat them as claims to check."
+              ? "What people wrote after choosing Report on a public site of your organization. Anyone can write one, so treat them as claims to check."
               : "Nobody has reported a site."}
           </p>
         </div>

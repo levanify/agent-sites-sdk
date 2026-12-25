@@ -20,15 +20,10 @@ import type { Outbound } from "../src/ports.ts";
 import { createActivity } from "../src/sites/activity.ts";
 import { createSources } from "../src/sources/index.ts";
 import { publishSources, scheduleProblem } from "../src/sources/schedule.ts";
+import { ann, crowd } from "./crowd.ts";
 import { fake, type TestPorts, testConfig, testPorts } from "./support.ts";
 
-const owner: Actor = {
-  kind: "user",
-  userId: "u1",
-  name: "Long",
-  email: "long@example.com",
-  guest: false,
-};
+const owner = { ...ann, userId: "u1", name: "Long" };
 const editor: Actor = { ...owner, userId: "u2" };
 const viewer: Actor = { ...owner, userId: "u3" };
 const agent = (scopes: ("read" | "write")[]): Actor => ({
@@ -37,7 +32,7 @@ const agent = (scopes: ("read" | "write")[]): Actor => ({
   clientId: "c1",
   clientName: "Codex",
   scopes,
-  siteIds: null,
+  organization: null,
 });
 const ROLES: Record<string, Role> = { u1: "owner", u2: "editor", u3: "viewer" };
 const URL_A = "https://api.example.com/data";
@@ -67,8 +62,8 @@ async function site(id: string, sources: Record<string, object>, trashed = false
   manifests[id] = manifest(sources);
   const at = ports.now().toISOString();
   await ports.control.batch([
-    sql`INSERT INTO sites (id, slug, name, owner_id, visibility, draft_version, live_version, created_at, updated_at, trashed_at)
-      VALUES (${id}, ${id}, ${id}, 'u1', 'private', 1, 1, ${at}, ${at}, ${trashed ? at : null})`,
+    sql`INSERT INTO sites (id, slug, name, draft_version, live_version, created_at, updated_at, trashed_at)
+      VALUES (${id}, ${id}, ${id}, 1, 1, ${at}, ${at}, ${trashed ? at : null})`,
   ]);
   await publish(id, manifests[id]);
 }
@@ -107,6 +102,7 @@ beforeEach(async () => {
   context = {
     ports,
     config: { ...testConfig, appOrigin: "https://app.test.dev", sitesHost: "sites.test.dev" },
+    people: crowd().people,
     services: {} as Services,
   };
   const { services } = context;

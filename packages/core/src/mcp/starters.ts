@@ -184,7 +184,7 @@ const tracker: Starter = (name) => ({
   "site.json": json({
     format: FORMAT_VERSION,
     name,
-    description: "A shared list. Everyone added to the site can add, tick, edit and delete items.",
+    description: "A shared list. Everyone it is shared with can add, tick, edit and delete items.",
     collections: {
       items: {
         schema: {

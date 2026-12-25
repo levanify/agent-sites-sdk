@@ -1,6 +1,6 @@
 /** Small pieces every route shares: pages, JSON, errors, redirects, cookies and body limits. */
 import { html } from "hono/html";
-import { SiteError } from "../errors.ts";
+import { expected, SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
 import type { Config } from "../ports.ts";
 
@@ -128,8 +128,9 @@ const TITLES: Record<number, string> = {
 
 /** What the caller sees when a handler throws: JSON for programs, a page for people. */
 export async function failure(request: Request, error: unknown, api: boolean): Promise<Response> {
-  if (error instanceof SiteError) {
-    const { status, code, message, details } = error;
+  const known = expected(error);
+  if (known) {
+    const { status, code, message, details } = known;
     const wait = details.retryAfterSeconds;
     const headers: Record<string, string> = wait ? { "retry-after": String(wait) } : {};
     if (api) return json({ error: { ...details, code, message } }, status, headers);

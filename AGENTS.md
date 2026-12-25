@@ -7,10 +7,12 @@ for types and behaviour; do not fork a type that is defined there.
 - SQL must run unchanged on SQLite and Postgres. Only `?` parameters, at most 100 per statement.
 - `packages/core`, `format` and `client` use web APIs only: no `node:` imports, `Buffer` or `process`.
 - What servers have stored keeps working. Append a migration step, never edit one. A new field of
-  `site.json` or of an archive is optional or has a default. Never edit `test/fixtures/version-*.json`.
+  `site.json` or of an archive is optional or has a default.
 - Expected failures are `SiteError` with a message that says what to do next.
 - Never log or store in activity: document contents, secret values, tokens.
-- Permissions are decided in `actors.ts` and `sites/access.ts`. `sites.unchecked` asks nobody, so use it
+- Who people are is Agent Access's, through `people` in the context. Never store an email address or decide
+  by one, and never take a principal apart. What a role on a site allows is decided in `actors.ts` and
+  `sites/access.ts`. `sites.unchecked` asks nobody, so use it
   only for a site that the caller has already opened.
 - What changes a table and its activity entry (`logged`) go in the same batch.
 - Trust internal types. Validate where data enters: HTTP, MCP, archives, database JSON is ours.

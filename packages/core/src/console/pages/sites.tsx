@@ -1,17 +1,16 @@
 import type { SiteWithRole } from "../../contracts.ts";
 import { Copy, htmlPage } from "../layout.tsx";
 import { AgentInstructions } from "./agents.tsx";
-import { Flash, OPEN_TO, type PageHandler, Plate, type Visit, When, who } from "./shared.tsx";
+import { Flash, openTo, type PageHandler, Plate, type Visit, When, who } from "./shared.tsx";
 
 const FIRST_REQUEST =
   "Use Agent Sites to make a one-page packing list for our trip that my family can tick off on their phones. Send me the link to the draft.";
 
 export const sitesPage: PageHandler = async (visit) => {
-  const { services, user, viewer, url, config } = visit;
-  const sites = (await services.sites.list(user)).sort((a, b) =>
-    b.updatedAt.localeCompare(a.updatedAt),
-  );
-  if (!sites.length)
+  const { services, people, user, viewer, url, config } = visit;
+  const sites = await services.sites.list(user);
+  if (!sites.length) {
+    const connecting = await people.connecting(user.identity);
     return htmlPage({
       title: "Connect your first agent",
       user: viewer,
@@ -35,7 +34,7 @@ export const sitesPage: PageHandler = async (visit) => {
             <li>
               <div class="stack">
                 <h2>Connect the agent you use</h2>
-                <AgentInstructions appOrigin={config.appOrigin} />
+                <AgentInstructions appOrigin={config.appOrigin} connecting={connecting} />
               </div>
             </li>
             <li>
@@ -58,6 +57,7 @@ export const sitesPage: PageHandler = async (visit) => {
         </>
       ),
     });
+  }
 
   const own = sites.filter((site) => site.role === "owner");
   const shared = sites.filter((site) => site.role !== "owner");
@@ -93,7 +93,7 @@ function SiteList({ title, sites, visit }: { title: string; sites: SiteWithRole[
                 <a href={`/sites/${site.id}`}>{site.name}</a>
               </h3>
               <p>
-                <State site={site} />
+                <State site={site} visit={visit} />
               </p>
               <small>
                 {site.lastChange
@@ -109,11 +109,11 @@ function SiteList({ title, sites, visit }: { title: string; sites: SiteWithRole[
   );
 }
 
-function State({ site }: { site: SiteWithRole }) {
+function State({ site, visit }: { site: SiteWithRole; visit: Visit }) {
   if (site.liveVersion === null) return <>Draft only. Editors can open it.</>;
   return (
     <>
-      <span class="live">Live.</span> {OPEN_TO[site.visibility]} can open it.
+      <span class="live">Live.</span> {openTo(site, visit)}
       {site.role !== "viewer" && site.draftVersion > site.liveVersion && " There is a newer draft."}
     </>
   );

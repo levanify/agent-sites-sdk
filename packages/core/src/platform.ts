@@ -1,8 +1,9 @@
-import { createAuth } from "./auth/index.ts";
+import type { People } from "@agent-access/client";
 import type { Services } from "./contracts.ts";
 import { createData } from "./data/index.ts";
 import { createApp } from "./http/index.ts";
 import type { Config, Ports } from "./ports.ts";
+import { createSessions } from "./sessions.ts";
 import { createSites, purgeTrash } from "./sites/index.ts";
 import { createTransfer } from "./sites/transfer.ts";
 import { createSources } from "./sources/index.ts";
@@ -22,12 +23,14 @@ export interface Platform {
 export interface Context {
   ports: Ports;
   config: Config;
+  /** Who somebody is. What they may do here is decided in `sites/access.ts`. */
+  people: People;
   services: Services;
 }
 
-export function createPlatform(ports: Ports, config: Config): Platform {
-  const context = { ports, config, services: {} as Services } satisfies Context;
-  context.services.auth = createAuth(context);
+export function createPlatform(ports: Ports, config: Config, people: People): Platform {
+  const context = { ports, config, people, services: {} as Services } satisfies Context;
+  context.services.sessions = createSessions(context);
   context.services.sites = createSites(context);
   context.services.data = createData(context);
   context.services.sources = createSources(context);

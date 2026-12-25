@@ -47,7 +47,7 @@ tofu output dns_records                       # 4. create these too
 tofu output -raw owner_key_command            # 5. prints a command; run it to get the owner key
 ```
 
-Open `https://sites.example.com/signin` and sign in with the owner key. Then print the master key with
+Open `https://sites.example.com` and sign in with the owner key. Then print the master key with
 `master_key_command` and keep a copy outside AWS. `docs/self-hosting.md` says why.
 
 If the console's address is the top of a domain (`example.com`), most DNS services cannot hold the
@@ -65,25 +65,25 @@ The six above are required. The ones you may want, all in [`variables.tf`](varia
 | --- | --- | --- |
 | `internal` | `false` | Load balancer on the private network only |
 | `allowed_cidrs` | everyone | Who may reach the load balancer |
-| `oidc` | none | Company sign-in |
+| `agent_access` | none | [Agent Access](../../docs/self-hosting.md#people), for more than one person |
 | `kms_key_arn` | keys managed by AWS | Your own key for the bucket, database, secrets and logs |
 | `tasks` | `2` | Number of containers |
 | `database_instance_class` | `db.t4g.small` | |
 | `database_multi_az` | `false` | Standby database in a second zone |
 | `cpu_architecture` | `X86_64` | `ARM64` if you built the image for it |
 
-Company sign-in, with the client secret stored by you so it never passes through this module:
+To use the server with other people, connect Agent Access. You store its secret, so it never passes
+through this module:
 
 ```sh
-aws secretsmanager create-secret --name agent-sites-oidc --secret-string file://client-secret.txt
+aws secretsmanager create-secret --name agent-sites-access --secret-string file://access-secret.txt
 ```
 
 ```hcl
-oidc = {
-  issuer            = "https://login.example.com"
-  client_id         = "..."
-  client_secret_arn = "arn:aws:secretsmanager:..."
-  allowed_domains   = ["example.com"]
+agent_access = {
+  url        = "https://access.example.com"
+  id         = "..."
+  secret_arn = "arn:aws:secretsmanager:..."
 }
 ```
 

@@ -535,7 +535,7 @@ export async function move(
       report,
       `Draft:   ${made.draftUrl}`,
       `Console: ${to.consoleUrl(made.id)}`,
-      "The copy is private and not published. These do not travel: people, visibility, secrets, approved hosts and older versions.",
+      "The copy is private and not published. These do not travel: who it is shared with, secrets, approved hosts and older versions.",
       `The original at ${from.origin} is untouched. Trash it when you no longer need it.`,
     ),
     json,

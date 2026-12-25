@@ -10,8 +10,8 @@
   "vars": {
     "APP_ORIGIN": "https://sites.example.com",
     "SITES_HOST": "example-sites.com"
-    // Optional sign-in with your identity provider. OIDC_CLIENT_SECRET is a secret, see 4.
-    // "OIDC_ISSUER": "", "OIDC_CLIENT_ID": "", "OIDC_LABEL": "", "OIDC_ALLOWED_DOMAINS": ""
+    // For people and organizations, connect Agent Access. AGENT_ACCESS_SECRET is a secret, see 4.
+    // "AGENT_ACCESS_URL": "https://access.example.com", "AGENT_ACCESS_ID": "sites"
   },
 
   // 2. Send both to this Worker. The wildcard needs a proxied DNS record: AAAA * -> 100::
@@ -22,7 +22,7 @@
   "workers_dev": false,
   "preview_urls": false,
 
-  // 3. Accounts, sites and versions. Create with `wrangler d1 create agent-sites`, paste the id.
+  // 3. Sites, who they are shared with, and versions. Create with `wrangler d1 create agent-sites`, paste the id.
   "d1_databases": [
     {
       "binding": "DB",
@@ -38,10 +38,11 @@
 
   // 4. Secrets, set with `wrangler secret put <name>`:
   //    MASTER_KEY          openssl rand -base64 32
-  //    OWNER_KEY           openssl rand -hex 24     signs you in as the server's owner
-  //    OIDC_CLIENT_SECRET  only with OIDC
-  //    `deploy` refuses to go live without the first two.
-  "secrets": { "required": ["MASTER_KEY", "OWNER_KEY"] },
+  //    and one of these two:
+  //    AGENT_ACCESS_SECRET with the two variables above
+  //    OWNER_KEY           openssl rand -hex 24     to use it alone
+  //    Until they are there, the server answers with what is missing. They are not listed under
+  //    "secrets", because `wrangler dev` then hides every other one.
 
   // Scheduled sources.
   "triggers": { "crons": ["* * * * *"] },

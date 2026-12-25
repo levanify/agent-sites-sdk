@@ -1,7 +1,7 @@
 /** A made-up server for the console tests and the preview. Only what the console calls is there. */
+import type { People } from "@agent-access/client";
 import { Manifest } from "@agent-sites/format";
 import type {
-  AuthService,
   DataService,
   Document,
   Services,
@@ -10,26 +10,24 @@ import type {
   SourcesService,
   TransferService,
   UncheckedSites,
-  UserActor,
   Version,
 } from "../src/contracts.ts";
 import { SiteError } from "../src/errors.ts";
 import type { Context } from "../src/platform.ts";
+import type { Ports } from "../src/ports.ts";
+import { ann, crowd } from "./crowd.ts";
 import { testConfig } from "./support.ts";
 
 export const NOW = new Date("2027-01-15T08:00:00.000Z");
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
 
-export const long: UserActor = {
-  kind: "user",
-  userId: "user_long",
-  name: "Long",
-  email: "long@example.com",
-  guest: false,
-};
-const byCodex = { origin: "agent", id: "user:user_long", label: "Long via Codex" } as const;
-const byClaude = { origin: "agent", id: "user:user_long", label: "Long via Claude Code" } as const;
-const byLong = { origin: "member", id: "user:user_long", label: "Long" } as const;
+const byCodex = { origin: "agent", id: `user:${ann.userId}`, label: "ann via Codex" } as const;
+const byClaude = {
+  origin: "agent",
+  id: `user:${ann.userId}`,
+  label: "ann via Claude Code",
+} as const;
+const byLong = { origin: "member", id: `user:${ann.userId}`, label: "ann" } as const;
 const byAnn = { origin: "agent", id: "user:user_ann", label: "Ann via Claude" } as const;
 const visitor = { origin: "visitor", id: "visitor:v1", label: "Visitor" } as const;
 const weather = { origin: "source", id: "source:weather", label: "Source weather" } as const;
@@ -76,9 +74,9 @@ function site(id: string, slug: string, name: string, more: Partial<SiteWithRole
     id,
     slug,
     name,
-    ownerId: "user_long",
+    organization: "org_0001",
+    shares: [],
     role: more.role ?? "owner",
-    membership: more.role ?? "owner",
     visibility: "private",
     draftVersion: 1,
     liveVersion: 1,
@@ -104,14 +102,12 @@ const SITES = [
   }),
   site("site_books", "book-club", "Book club", {
     role: "editor",
-    ownerId: "user_ann",
     draftVersion: 4,
     liveVersion: 4,
     lastChange: { by: byAnn, at: ago(60 * 24 * 9) },
   }),
   site("site_viewer", "quarterly-numbers", "Quarterly numbers", {
     role: "viewer",
-    ownerId: "user_ann",
     visibility: "organization",
     draftVersion: 3,
     liveVersion: 2,
@@ -138,7 +134,8 @@ const STOPS = [
   { title: "City wall by bicycle", day: 5, time: "16:30", booked: false, note: "Closes at 18:00" },
 ];
 
-export type Scenario = "full" | "empty" | "member" | "signed-out";
+/** `me` is a server with an owner key, whose only person is its owner. */
+export type Scenario = "full" | "empty" | "member" | "signed-out" | "me";
 
 export interface Fixture {
   context: Context;
@@ -157,9 +154,6 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
     if (!found || (minimum === "editor" && found.role === "viewer"))
       throw new SiteError("not_found", `There is no site "${id}" that you can open.`);
     return found;
-  };
-  const adminOnly = () => {
-    if (!isAdmin) throw new SiteError("forbidden", "Only an admin of this server can do this.");
   };
   const version = (id: string, number: number): Version => ({
     number,
@@ -186,11 +180,6 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
         return { ...rest, fileCount: 4 + rest.number, live: rest.number === liveVersion };
       });
     },
-    members: async (_actor, id) => [
-      { userId: long.userId, name: long.name, email: long.email, role: find(id, "editor").role },
-      { userId: "user_ann", name: "Ann Lee", email: "ann.lee@example.com", role: "editor" },
-      { userId: "user_ba", name: "Ba", email: "ba@example.com", role: "viewer" },
-    ],
     unchecked: {
       approvedHosts: async (id: string) => (id === "site_trip" ? ["tile.openstreetmap.org"] : []),
     } as UncheckedSites,
@@ -206,8 +195,8 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
         {
           at: ago(300),
           by: byLong,
-          action: "visibility.changed",
-          detail: { from: "private", to: "public" },
+          action: "sharing.changed",
+          detail: { principal: "everyone", name: "Everyone", role: "viewer" },
         },
         {
           at: ago(400),
@@ -218,8 +207,8 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
         {
           at: ago(500),
           by: byLong,
-          action: "member.invited",
-          detail: { email: "ba@example.com", role: "viewer" },
+          action: "sharing.changed",
+          detail: { principal: "invite:inv_1", name: "ba@example.com", role: "viewer" },
         },
         {
           at: ago(600),
@@ -230,7 +219,7 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
       ];
     },
     reports: async () => {
-      adminOnly();
+      if (!isAdmin) throw new SiteError("forbidden", "Only an admin can read these.");
       return [
         {
           at: ago(180),
@@ -243,10 +232,6 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
     },
     listTrash: async () =>
       scenario === "empty" ? [] : [site("site_old", "garden-plan", "Garden plan", {})],
-    invitation: async (token) =>
-      token === "good"
-        ? { siteName: "China trip 2027", email: "ba@example.com", role: "viewer" }
-        : null,
     publish: async (_actor, id, number) => {
       called("publish", id, number);
       return {
@@ -258,20 +243,9 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
         consoleUrl: "",
       };
     },
-    setVisibility: async (_actor, id, visibility) => {
-      called("setVisibility", id, visibility);
-      return find(id);
-    },
-    setMember: async (_actor, ...values) => called("setMember", ...values),
+    share: async (_actor, id, share) => called("share", id, share),
+    unshare: async (_actor, id, principal) => called("unshare", id, principal),
     setHostApproval: async (_actor, ...values) => called("setHostApproval", ...values),
-    invite: async (_actor, id, input) => {
-      called("invite", id, input);
-      return { url: `${appOrigin}/invites/invite_abc123` };
-    },
-    acceptInvite: async (actor, token) => {
-      called("acceptInvite", actor.userId, token);
-      return find("site_trip");
-    },
     rename: async (_actor, id, input) => {
       called("rename", id, input);
       if (input.slug === "taken")
@@ -357,80 +331,6 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
     deleteSecret: async (_actor, ...values) => called("deleteSecret", ...values),
   };
 
-  const auth: Partial<AuthService> = {
-    currentUser: async () => (scenario === "signed-out" ? null : long),
-    user: async () => ({
-      id: long.userId,
-      name: long.name,
-      email: long.email,
-      isAdmin,
-      guest: false,
-    }),
-    connections: async () =>
-      scenario === "empty"
-        ? []
-        : [
-            {
-              id: "conn_codex",
-              kind: "oauth",
-              name: "Codex",
-              scopes: ["read", "write", "publish"],
-              siteIds: null,
-              createdAt: ago(9000),
-              lastUsedAt: ago(120),
-            },
-            {
-              id: "conn_ci",
-              kind: "api_key",
-              name: "Nightly backup",
-              scopes: ["read"],
-              siteIds: ["site_trip", "site_books"],
-              createdAt: ago(90000),
-              lastUsedAt: null,
-            },
-          ],
-    createApiKey: async (_actor, input) => {
-      called("createApiKey", input);
-      return {
-        key: "key_9f3kq0m1x7",
-        connection: {
-          id: "conn_new",
-          kind: "api_key",
-          ...input,
-          createdAt: ago(0),
-          lastUsedAt: null,
-        },
-      };
-    },
-    revoke: async (_actor, id) => called("revoke", id),
-    listUsers: async () => {
-      adminOnly();
-      return [
-        { id: long.userId, name: long.name, email: long.email, isAdmin: true, guest: false },
-        {
-          id: "user_ann",
-          name: "Ann Lee",
-          email: "ann.lee@example.com",
-          isAdmin: false,
-          guest: false,
-        },
-        { id: "user_gus", name: "Gus", email: "gus@example.net", isAdmin: false, guest: true },
-      ];
-    },
-    removeUser: async (_actor, userId) => {
-      adminOnly();
-      called("removeUser", userId);
-    },
-    createSignInLink: async (_actor, input) => {
-      called("createSignInLink", input);
-      return { url: `${appOrigin}/signin?link=link_abc123` };
-    },
-    signInLinkFor: async (email, returnTo) => {
-      called("signInLinkFor", email, returnTo);
-      return `${appOrigin}/signin?link=link_new`;
-    },
-  };
-
   const transfer: Partial<TransferService> = {
     createDownload: async (_actor, id, input) => {
       called("createDownload", id, input);
@@ -442,11 +342,20 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
     },
   };
 
-  const services = { auth, sites, data, sources, transfer } as Services;
-  const context = {
-    services,
+  const { people, acme } = crowd({ ...testConfig, appOrigin });
+  people.join(ann.userId, acme, isAdmin ? "admin" : "member");
+  people.who = async () => (scenario === "signed-out" ? null : people.identity(ann.userId));
+  const alone: Pick<People, "kind" | "connecting"> = {
+    kind: "me",
+    connecting: async () => ({
+      ...{ address: `${appOrigin}/mcp`, page: null, key: "me_9f3kq0m1x7" },
+    }),
+  };
+  const context: Context = {
+    services: { sites, data, sources, transfer } as Services,
     config: { ...testConfig, appOrigin },
-    ports: { now: () => NOW },
-  } as Context;
+    people: scenario === "me" ? { ...people, ...alone } : people,
+    ports: { now: () => NOW } as Ports,
+  };
   return { context, calls };
 }

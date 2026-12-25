@@ -32,7 +32,7 @@ export interface Document<T = Record<string, unknown>> {
   data: T;
   createdAt: string;
   updatedAt: string;
-  /** Who last wrote it. `label` is null unless the reader was added to the site. */
+  /** Who last wrote it. `label` is null unless the site is shared with the reader. */
   by: { origin: "member" | "agent" | "visitor" | "source" | "import"; label: string | null };
   /** True when the reader created it. */
   mine: boolean;
