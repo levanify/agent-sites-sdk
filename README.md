@@ -10,7 +10,8 @@ that happened to make it.
 
 A site is a folder of static files plus a `site.json`. The server gives it:
 
-- **An address**, private until you share it, with drafts, versions and one-click rollback.
+- **An address**, private until you share it with a person, a group, your organization or everyone, with
+  drafts, versions and one-click rollback.
 - **A database.** Collections of JSON documents, with rules for who may read and write each one.
 - **Fresh data.** The server fetches weather, prices or your own API on a schedule. API keys stay on
   the server; neither the page nor the agent ever sees them.
@@ -59,21 +60,23 @@ node packages/cli/dist/cli.js login http://localhost:8787
 node packages/cli/dist/cli.js import examples/china-trip
 ```
 
-`login` asks for an API key, which you make on the Agents page.
+`login` asks for a key, which is on the Agents page.
 
 ## Run it for real
 
-The same server runs in Docker, on Cloudflare, on AWS and on Azure, with your own sign-in (Entra ID,
-Okta, Google or any OpenID Connect provider). [Running your own server](docs/self-hosting.md) covers
-each, and domains, keys, backups and upgrades.
+The same server runs in Docker, on Cloudflare, on AWS and on Azure. [Running your own
+server](docs/self-hosting.md) covers each, and domains, keys, backups and upgrades.
+
+With only an owner key, it is a server for one person. To share sites with others, connect it to
+Agent Access, which knows your people, groups and organizations and lets agents in, for this and your
+other products. The settings are three variables: see [People](docs/self-hosting.md#people).
 
 ## Status
 
 This is version 0.1 and has not had production use. [What has been tested, and what has
 not](docs/status.md) is written down.
 
-Not there yet: custom domains per site, live updates pushed to open pages, more than one organization per
-server, SAML and SCIM, and server code inside a site. Sites are static pages with data; anything that
+Not there yet: custom domains per site, live updates pushed to open pages, and server code inside a site. Sites are static pages with data; anything that
 needs its own backend does not fit.
 
 ## How it is built

@@ -1,14 +1,14 @@
 # What has been tested
 
-Written on 24 December 2026, for version 0.1. "Not tested" means nobody has seen it work.
+Written on 25 December 2026, for version 0.1. "Not tested" means nobody has seen it work.
 
 ## Agents
 
 | Agent | What was done |
 | --- | --- |
-| Claude Code 2.1.356 | Built and published a trip site from one sentence, with an API key |
+| Claude Code 2.1.356 | Built and published a trip site from one sentence, with a key |
 | Antigravity CLI | Added a packing list to that site and published it. Another agent changed the site while it worked; it built on the change and lost nothing |
-| Codex 0.179.0 | Its own MCP client signed in through the browser (OAuth), saw all 13 tools, read and edited the site, and had an edit from an old version refused. **Its model has not driven the tools yet** |
+| Codex 0.179.0 | Its own MCP client signed in through the browser (OAuth, before Agent Access took that over), saw all 13 tools, read and edited the site, and had an edit from an old version refused. **Its model has not driven the tools yet** |
 | Claude on the web, ChatGPT, Manus, VS Code, Grok Build | Not tested. The cloud ones need a server on the internet |
 
 The plugins pass Claude's and Antigravity's validators and install into empty Claude and Codex homes.
@@ -31,20 +31,28 @@ The same conformance suite runs on each.
 A site made by two agents was moved from Node with SQLite to the Cloudflare runtime. Its files and all
 its data matched by checksum, and it ran there.
 
-## Sign-in
+## People
 
-Owner key, one-use links, invites, API keys and the OAuth server are tested, the last with Codex's real
-client and Chrome. OpenID Connect was tested with a stand-in provider, not with Entra ID, Okta or
-Google.
+Run against a real Agent Access on one machine, on Node with SQLite and on Cloudflare's own runtime, in
+Chrome: signing in and out, an agent that connects, creates and publishes, sharing with a person and with
+the organization, making a site public and closing it again, and removing somebody whose page is open. The
+owner key was tried in Chrome too. With a key made at Agent Access, the command-line tool imported, listed
+and exported sites.
+
+Tested only with a stand-in: an app of your own that signs who its people are, inviting somebody by email,
+and an organization that forbids public sites. Not tested: Agent Access on another machine,
+or behind Entra ID, Okta or Google.
 
 ## Security
 
 Two AI reviewers that had not written the code attacked it, and then attacked the fixes. What they
-found is fixed, except the limits listed below. The last round of fixes is tested but was not attacked
-again. No person outside the project has reviewed it.
+found is fixed, except the limits listed below. That was before accounts moved to Agent Access: the new
+code for people and sharing is tested, but nobody has attacked it. No person outside the project has reviewed it.
 
 ## Known limits
 
+- **A site whose last owner leaves the organization has no owner.** Its editors carry on, but nobody can share
+  or trash it until that person is back.
 - **Whoever imports an archive trusts it**, its files and its data alike.
 - **Reading has no rate limit.** A public site with tens of thousands of documents can be made to work
   hard by strangers. Put a CDN or proxy limit in front of a busy server.
