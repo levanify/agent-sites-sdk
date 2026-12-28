@@ -1,6 +1,6 @@
 {
   "name": "@agent-sites/client",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "The small browser library every site can import from /_sites/client.js.",
   "type": "module",
   "private": true,
