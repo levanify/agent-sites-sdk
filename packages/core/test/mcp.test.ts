@@ -150,6 +150,37 @@ describe("create_site", () => {
     });
   });
 
+  test("tells Agent Kit what each tool needs, and what was worked on last", async () => {
+    const { connect } = await setup();
+    const { client, ok } = await connect(ann);
+    const { tools } = await client.listTools();
+    const kit = Object.fromEntries(tools.map(({ name, _meta }) => [name, _meta?.kit]));
+    for (const { name } of tools) expect(kit[name], name).toMatchObject({ v: 1 });
+    expect(kit.list_sites).toEqual({ v: 1, scope: "read", home: { search: "query" } });
+    expect(kit.trash_site).toEqual({ v: 1, scope: "publish" });
+    expect(kit.publish_site).toMatchObject({
+      scope: "publish",
+      requires: ["version", "expected_draft", "expected_live"],
+    });
+    await ok("create_site", { name: "Trip", files: [page] });
+    await ok("create_site", { name: "Garden", files: [page] });
+    const { sites } = (await ok("list_sites", { query: " TRIP" })).data;
+    expect(sites).toMatchObject([{ name: "Trip" }]);
+    const { _meta } = await client.callTool({ name: "list_sites", arguments: { query: "trip" } });
+    expect(_meta?.kit).toEqual({
+      items: [
+        {
+          id: sites[0].id,
+          title: "Trip",
+          type: "site",
+          at: sites[0].last_change.at,
+          open: { tool: "preview_site", arguments: { site: sites[0].id } },
+        },
+      ],
+    });
+    expect((await ok("list_sites", { query: "boat" })).text).toContain("Leave query out");
+  });
+
   test.each([
     ["a broken site.json", { path: "site.json", content: '{"format": 1}' }, /name/],
     ["a path the server refuses", { path: "../x", content: "" }, /\.\./],
