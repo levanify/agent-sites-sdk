@@ -1,6 +1,7 @@
 /** Turns a path into a file of one version, and a file into a response. */
 import { MANIFEST_PATH } from "@agent-sites/format";
 import type { FileEntry, Version } from "../contracts.ts";
+import { type FoundPath, findPath } from "./paths.ts";
 
 const TYPES: Record<string, string> = {
   html: "text/html; charset=utf-8",
@@ -42,34 +43,19 @@ const TYPES: Record<string, string> = {
   gltf: "model/gltf+json",
 };
 
-export interface FoundFile {
-  path: string;
+export interface FoundFile extends FoundPath {
   entry: FileEntry;
-  /** Found as `a/index.html`, whose relative links only work from `/a/`. */
-  isFolder: boolean;
 }
 
-/** `/a` tries `a`, `a.html`, `a/index.html`, then the manifest's fallback. `/a/` the folder first. */
 export function findFile(version: Version, pathname: string): FoundFile | null {
-  let path: string;
-  try {
-    path = decodeURIComponent(pathname).slice(1).replace(/\/$/, "");
-  } catch {
-    return null;
-  }
-  const index = path ? `${path}/index.html` : "index.html";
-  const candidates = pathname.endsWith("/")
-    ? [index, path, `${path}.html`]
-    : [path, `${path}.html`, index];
-  if (version.manifest.fallback) candidates.push(version.manifest.fallback);
-  for (const candidate of candidates) {
-    // site.json names data sources and their addresses, which are the editors' business.
-    if (candidate === MANIFEST_PATH || !Object.hasOwn(version.files, candidate)) continue;
-    const entry = version.files[candidate] as FileEntry;
-    return { path: candidate, entry, isFolder: candidate === index };
-  }
-  return null;
+  // site.json names data sources and their addresses, which are the editors' business.
+  const exists = (path: string) => path !== MANIFEST_PATH && Object.hasOwn(version.files, path);
+  const found = findPath(exists, pathname, version.manifest.fallback);
+  return found && { ...found, entry: version.files[found.path] as FileEntry };
 }
+
+export const typeOf = (path: string): string | undefined =>
+  TYPES[/\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""];
 
 export async function fileResponse(
   request: Request,
@@ -78,7 +64,7 @@ export async function fileResponse(
   extraHeaders: Record<string, string>,
 ): Promise<Response> {
   const etag = `"${entry.hash}"`;
-  const type = TYPES[/\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""];
+  const type = typeOf(path);
   const headers = new Headers({
     ...extraHeaders,
     etag,

@@ -242,9 +242,9 @@ const describePublished = (published: Published) =>
     `Version ${published.version} is live: ${published.url}`,
     `${published.who_can_open} Change that at ${published.console_url}`,
     published.hosts_awaiting_approval.length > 0 &&
-      `Approve these hosts there before the page can use them: ${published.hosts_awaiting_approval.join(", ")}`,
+      `Approve these hosts there before the site can use them: ${published.hosts_awaiting_approval.join(", ")}`,
     published.secrets_missing.length > 0 &&
-      `Enter these secrets there before the sources can run: ${published.secrets_missing.join(", ")}`,
+      `Enter these secrets there before the sources and webhooks can run: ${published.secrets_missing.join(", ")}`,
   );
 
 export async function create(

@@ -20,6 +20,7 @@ import type { Outbound } from "../src/ports.ts";
 import { createActivity } from "../src/sites/activity.ts";
 import { createSources } from "../src/sources/index.ts";
 import { publishSources, scheduleProblem } from "../src/sources/schedule.ts";
+import { createWebhooks } from "../src/webhooks/index.ts";
 import { fake, type TestPorts, testConfig, testPorts } from "./support.ts";
 
 const owner: Actor = {
@@ -106,11 +107,13 @@ beforeEach(async () => {
   });
   context = {
     ports,
+    access: null,
     config: { ...testConfig, appOrigin: "https://app.test.dev", sitesHost: "sites.test.dev" },
     services: {} as Services,
   };
   const { services } = context;
   services.sources = createSources(context);
+  services.webhooks = createWebhooks(context);
   services.sites = fake<SitesService>({
     async get(actor, siteId, minimum = "viewer") {
       const role = actor.kind === "system" ? "owner" : "userId" in actor && ROLES[actor.userId];
@@ -430,7 +433,7 @@ test.each([
   expect(requests).toHaveLength(0);
   respond = async () => new Response(null, { status: 302, headers: { location: url } });
   const result = await refresh();
-  expect(result.message).toMatch(/^Cannot fetch from/);
+  expect(result.message).toMatch(/^Cannot connect to/);
   expect(result.message).not.toContain("pass@");
   expect(requests).toHaveLength(1);
 });

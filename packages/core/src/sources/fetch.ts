@@ -5,13 +5,17 @@
 import { LIMITS } from "@agent-sites/format";
 import { SiteError } from "../errors.ts";
 import type { Config, Outbound } from "../ports.ts";
+import type { Resolved } from "./secrets.ts";
 
-export interface SourceHeader {
+export interface OutgoingHeader {
   name: string;
   value: string;
-  /** Contains a secret, so it is only ever sent to the source's own host. */
+  /** Contains a secret, so it is only ever sent to the host it was entered for. */
   secret: boolean;
 }
+
+export const toHeaders = ({ texts }: Resolved): OutgoingHeader[] =>
+  Object.entries(texts).map(([name, text]) => ({ name, ...text }));
 
 const MAX_REDIRECTS = 3;
 const PUBLIC_NAME = /^([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+[a-z]([a-z0-9-]*[a-z0-9])$/;
@@ -42,7 +46,7 @@ function checkUrl(url: URL, config: Config): void {
         : url.port
           ? "only port 443 is allowed"
           : hostProblem(url.hostname, config);
-  if (problem) throw upstream(`Cannot fetch from ${url.hostname}: ${problem}.`);
+  if (problem) throw upstream(`Cannot connect to ${url.hostname}: ${problem}.`);
 }
 
 /**
@@ -52,8 +56,29 @@ function checkUrl(url: URL, config: Config): void {
 export async function fetchJson(
   outbound: Outbound,
   config: Config,
-  input: { url: string; headers: SourceHeader[] },
+  input: { url: string; headers: OutgoingHeader[] },
 ): Promise<unknown> {
+  return inTime((signal) => exchange(outbound, config, input, signal));
+}
+
+/** POST JSON. Only whether it was accepted counts, and a redirect is not followed. */
+export async function postJson(
+  outbound: Outbound,
+  config: Config,
+  input: { url: string; headers: OutgoingHeader[]; body: string },
+): Promise<void> {
+  await inTime(async (signal) => {
+    const url = new URL(input.url);
+    checkUrl(url, config);
+    const headers = requestHeaders(input.headers);
+    if (!headers.has("content-type")) headers.set("content-type", "application/json");
+    const init = { method: "POST", headers, body: input.body, redirect: "manual", signal } as const;
+    const response = await send(outbound, new Request(url, init), url.hostname);
+    if (!response.ok) throw refusedBy(response, url.hostname);
+  });
+}
+
+async function inTime<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   const expired = new Promise<never>((_, reject) =>
     controller.signal.addEventListener("abort", () =>
@@ -62,7 +87,7 @@ export async function fetchJson(
   );
   const timer = setTimeout(() => controller.abort(), LIMITS.sourceTimeoutMs);
   try {
-    return await Promise.race([exchange(outbound, config, input, controller.signal), expired]);
+    return await Promise.race([work(controller.signal), expired]);
   } finally {
     clearTimeout(timer);
     // Drops the connection when we stopped before the end of the body.
@@ -73,7 +98,7 @@ export async function fetchJson(
 async function exchange(
   outbound: Outbound,
   config: Config,
-  input: { url: string; headers: SourceHeader[] },
+  input: { url: string; headers: OutgoingHeader[] },
   signal: AbortSignal,
 ): Promise<unknown> {
   let url = new URL(input.url);
@@ -101,11 +126,11 @@ async function exchange(
   }
 }
 
-function requestHeaders(headers: SourceHeader[]): Headers {
+function requestHeaders(headers: OutgoingHeader[]): Headers {
   const result = new Headers({ accept: "application/json" });
   for (const { name, value } of headers) {
     if (RESERVED_HEADERS.test(name))
-      throw upstream(`The header "${name}" is set by the server. Remove it from the source.`);
+      throw upstream(`The header "${name}" is set by the server. Remove it from site.json.`);
     try {
       result.set(name, value);
     } catch {
@@ -128,14 +153,13 @@ async function send(outbound: Outbound, request: Request, host: string): Promise
   }
 }
 
+function refusedBy({ status }: Response, host: string): SiteError {
+  const hint = status === 401 || status === 403 ? " Check the headers and secrets." : "";
+  return upstream(`${host} answered with status ${status}.${hint}`);
+}
+
 async function readJson(response: Response, host: string): Promise<unknown> {
-  if (!response.ok) {
-    const hint =
-      response.status === 401 || response.status === 403
-        ? " Check the source's headers and secrets."
-        : "";
-    throw upstream(`${host} answered with status ${response.status}.${hint}`);
-  }
+  if (!response.ok) throw refusedBy(response, host);
   const text = new TextDecoder().decode(await readBody(response));
   try {
     return JSON.parse(text);

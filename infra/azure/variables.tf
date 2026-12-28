@@ -55,6 +55,16 @@ variable "oidc" {
   default = null
 }
 
+variable "agent_access" {
+  description = "People, organizations and sharing from Agent Access, instead of oidc. Put its secret in the key vault this module makes, then give its name there."
+  type = object({
+    url         = string
+    id          = string
+    secret_name = string
+  })
+  default = null
+}
+
 # Optional
 
 variable "name" {

@@ -1,4 +1,4 @@
-import { describeAccess, MANIFEST_PATH, parseManifest } from "@agent-sites/format";
+import { describeAccess, hostsNeeded, MANIFEST_PATH, parseManifest } from "@agent-sites/format";
 import { z } from "zod";
 import { atLeast } from "../../actors.ts";
 import type { FileChange, SiteWithRole } from "../../contracts.ts";
@@ -62,13 +62,15 @@ function checkManifest(changes: FileChange[]) {
 
 async function siteDetails(call: Call, site: SiteWithRole) {
   const { context, agent } = call;
-  const { sites, data, sources } = context.services;
+  const { sites, data, sources, webhooks } = context.services;
   const version = newestReadable(site) ? await sites.readVersion(site) : null;
   const manifest = version?.manifest;
   // Only editors may ask for these.
   const editor = atLeast(site.role, "editor");
   const history = editor ? await sites.history(agent, site.id) : [];
   const status = editor ? await sources.status(agent, site.id) : [];
+  const hooks = editor ? await webhooks.status(agent, site.id) : [];
+  const domains = editor ? await sites.domains(agent, site.id) : [];
   const stats = version ? await data.stats(await dataContext(call, site, version)) : [];
   const approved = await sites.unchecked.approvedHosts(site.id);
   const files = Object.entries(version ? version.files : {}).sort(([a], [b]) => (a < b ? -1 : 1));
@@ -86,7 +88,13 @@ async function siteDetails(call: Call, site: SiteWithRole) {
       last_run_at: source.lastRunAt,
       next_run_at: source.nextRunAt,
     })),
-    hosts_awaiting_approval: (manifest?.hosts ?? []).filter((host) => !approved.includes(host)),
+    domains: domains.filter(({ verifiedAt }) => verifiedAt).map(({ host }) => host),
+    webhooks: hooks.map(({ name, collection, on, host, state, message, lastRunAt, unsent }) => ({
+      ...{ name, collection, on, host, state, message, last_run_at: lastRunAt, unsent },
+    })),
+    hosts_awaiting_approval: (manifest ? hostsNeeded(manifest) : []).filter(
+      (host) => !approved.includes(host),
+    ),
     versions: history.slice(0, VERSIONS_LISTED).map((entry) => ({
       number: entry.number,
       message: entry.message,
@@ -102,7 +110,7 @@ export const siteTools: RegisterTool[] = [
   tool({
     name: "get_guide",
     title: "Read the building guide",
-    description: `How to build a site here. Read "start" before creating or changing a site, unless you have the Agent Sites skill. Topics: start (what a site is, a complete example, limits), format (every field of site.json, access rules), client (the JavaScript library for data), data (modelling collections, typical access choices), sources (data fetched on a schedule), design (how it should look and behave).`,
+    description: `How to build a site here. Read "start" before creating or changing a site, unless you have the Agent Sites skill. Topics: start (what a site is, a complete example, limits), format (every field of site.json, access rules, webhooks), client (the JavaScript library for data), data (modelling collections, typical access choices), sources (data fetched on a schedule), design (how it should look and behave).`,
     scope: "read",
     hints: READ,
     maxResultChars: 100_000,
@@ -141,7 +149,7 @@ export const siteTools: RegisterTool[] = [
     name: "get_site",
     title: "Get a site",
     description:
-      "Everything about one site except file contents: files, collections and who may do what, sources and their last result, recent versions, addresses. Call it before editing: other people and agents may have changed the site since you last looked.",
+      "Everything about one site except file contents: files, collections and who may do what, sources and webhooks with their last result, recent versions, addresses. Call it before editing: other people and agents may have changed the site since you last looked.",
     scope: "read",
     hints: READ,
     input: z.object({ site: siteInput }),
@@ -170,6 +178,21 @@ export const siteTools: RegisterTool[] = [
           message: z.string(),
           last_run_at: z.string().nullable(),
           next_run_at: z.string().nullable(),
+        }),
+      ),
+      domains: z
+        .array(z.string())
+        .describe("Its owner's domains, where the live version is served too."),
+      webhooks: z.array(
+        z.object({
+          name: z.string(),
+          collection: z.string(),
+          on: z.array(z.string()),
+          host: z.string(),
+          state: z.string(),
+          message: z.string(),
+          last_run_at: z.string().nullable(),
+          unsent: z.number().describe("Changes still to be sent."),
         }),
       ),
       hosts_awaiting_approval: z.array(z.string()),
@@ -208,6 +231,14 @@ export const siteTools: RegisterTool[] = [
         ...list(
           "Sources",
           details.sources.map(({ name, state, message }) => `${name}: ${state}. ${message}`),
+        ),
+        ...list("Also served at", details.domains),
+        ...list(
+          "Webhooks",
+          details.webhooks.map(
+            ({ name, collection, host, state, message }) =>
+              `${name}, from ${collection} to ${host}: ${state}. ${message}`,
+          ),
         ),
         ...list(
           "Outside hosts a person must approve in the console",
@@ -251,7 +282,7 @@ export const siteTools: RegisterTool[] = [
         .min(1)
         .optional()
         .describe(
-          "Files of the site. index.html is the home page. site.json declares collections and sources; a minimal one is added if you leave it out.",
+          "Files of the site. index.html is the home page. site.json declares collections, sources and webhooks; a minimal one is added if you leave it out.",
         ),
       starter: z
         .enum(Object.keys(STARTERS) as [keyof typeof STARTERS, ...(keyof typeof STARTERS)[]])
@@ -327,11 +358,11 @@ export const siteTools: RegisterTool[] = [
         `${WHO_CAN_OPEN[visibility]} Only a person can change that, at ${result.consoleUrl}`,
         ...list("Who may do what with the data", result.access),
         ...list(
-          `The page cannot load from these hosts until a person approves them at ${result.consoleUrl}`,
+          `Nothing is loaded from or sent to these hosts until a person approves them at ${result.consoleUrl}`,
           result.hostsAwaitingApproval,
         ),
         ...list(
-          `Sources wait for these secrets, which a person must enter at ${result.consoleUrl}. Never ask for a secret in the chat`,
+          `Sources and webhooks wait for these secrets, which a person must enter at ${result.consoleUrl}. Never ask for a secret in the chat`,
           result.secretsMissing,
         ),
       ];

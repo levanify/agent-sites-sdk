@@ -21,7 +21,7 @@ const parsed = (text: string) => {
 
 test("every example manifest is valid, schedules included", () => {
   const examples = fences(everything, "json site.json").map(parsed);
-  expect(examples).toHaveLength(7);
+  expect(examples).toHaveLength(8);
   for (const source of examples.flatMap((manifest) => Object.values(manifest.sources)))
     expect(scheduleProblem(source)).toBeNull();
 });

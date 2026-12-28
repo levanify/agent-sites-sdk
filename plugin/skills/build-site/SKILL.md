@@ -21,7 +21,7 @@ You need the `agent-sites` tools. If they are missing or ask for sign-in, tell t
 3. **Decide what is data.** Anything people add, tick, edit or sort goes in a collection. The page only draws it.
 4. **Create it.** `create_site` with all the files in one call, or with `starter: "tracker"` as a base. For a folder that is already on disk, or images, see [Large folders](#large-folders).
 5. **Fill it** with `write_data`, giving each document an `id` so a retry adds nothing twice.
-6. **Check the draft.** Open the draft URL if you have a browser, at phone and desktop width, and try adding and changing something. If you cannot open it, say so and ask the person to look.
+6. **Check the draft.** Open the draft URL if you have a browser, at phone and desktop width, and try adding and changing something. If you cannot open it, say so and ask the person to look. `preview_site` shows it to them in the chat.
 7. **Publish** with `publish_site` when the person wants it live. It starts private, so publishing does not show it to anyone who was not added.
 8. **Report.** Give the link. Say whether it is a draft or live, who can open it, and what only the person can do.
 

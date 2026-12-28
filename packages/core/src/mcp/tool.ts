@@ -29,6 +29,8 @@ interface Definition<I extends z.ZodObject, O extends z.ZodObject> {
   };
   /** Claude Code cuts results at 25,000 tokens unless a tool asks for more. */
   maxResultChars?: number;
+  /** The page that a chat shows with the result, and whether agents or only that page may call. */
+  ui?: { resourceUri: string; visibility: ("model" | "app")[] };
   input: I;
   output: O;
   run(args: z.output<I>, call: Call): Promise<{ text: string; data: z.input<O> }>;
@@ -46,7 +48,7 @@ export const READ = {
 export function tool<I extends z.ZodObject, O extends z.ZodObject>(
   definition: Definition<I, O>,
 ): RegisterTool {
-  const { name, title, description, scope, hints, maxResultChars, input, output } = definition;
+  const { name, title, description, scope, hints, maxResultChars, ui, input, output } = definition;
   return (server, caller) => {
     server.registerTool(
       name,
@@ -58,7 +60,10 @@ export function tool<I extends z.ZodObject, O extends z.ZodObject>(
         inputSchema: input.strict() as z.ZodObject,
         outputSchema: output as z.ZodObject,
         annotations: { title, ...hints },
-        ...(maxResultChars && { _meta: { "anthropic/maxResultSizeChars": maxResultChars } }),
+        _meta: {
+          ...(maxResultChars && { "anthropic/maxResultSizeChars": maxResultChars }),
+          ...(ui && { ui }),
+        },
       },
       async (args) => {
         const call: Call = { ...caller, warning: null };
@@ -121,8 +126,11 @@ export function siteKey(config: Config, input: string): string {
   } catch {}
   const suffix = `.${config.sitesHost}`;
   if (url?.host.endsWith(suffix)) return url.host.slice(0, -suffix.length).replace(/--draft$/, "");
-  const id = url?.host === new URL(config.appOrigin).host && url.pathname.split("/")[2];
+  const isApp = url?.host === new URL(config.appOrigin).host;
+  const id = isApp && url?.pathname.split("/")[2];
   if (id) return id;
+  // Perhaps a domain connected to a site.
+  if (url && !isApp) return url.host;
   throw new SiteError(
     "invalid",
     `"${text}" is not the address of a site on this server, whose sites are at *${suffix}.`,
@@ -189,7 +197,7 @@ export const describeSite = (site: SiteWithRole) => ({
 });
 
 export const WHO_CAN_OPEN: Record<SiteWithRole["visibility"], string> = {
-  private: "Only people added to the site can open it.",
+  private: "Only people it is shared with can open it.",
   organization: "Every member of this server can open it, but not guests.",
   public: "Anyone on the internet can open it.",
 };

@@ -16,7 +16,7 @@ You need the `agent-sites` tools. If they are missing or ask for sign-in, tell t
 3. **Read what you will change** with `read_files`. Use `search` to find the right place in a large site. Follow the style and structure that is there.
 4. **Edit** with `edit_files` and `base_version` set to the version you read. Prefer small `edits` over sending whole files again. Write a `message` that tells the next agent what changed and why.
 5. **On a conflict**, someone saved first. Read the files you are changing at the version the error names, redo your change on top of theirs, and retry with that number. Never resend your old copy.
-6. **Check the draft.** Open the draft URL if you have a browser. If not, ask the person to look.
+6. **Check the draft.** Open the draft URL if you have a browser. If not, ask the person to look. `preview_site` shows it to them in the chat.
 7. **Publish** with `publish_site`, only if the person wants it live. Visitors see the old version until then. If the newest version also has someone else's unpublished changes, say so before publishing them.
 8. **Report** what changed, the link, whether it is live, and anything the person must do in the console.
 

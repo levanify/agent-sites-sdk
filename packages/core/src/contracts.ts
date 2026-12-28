@@ -3,7 +3,14 @@
  * folder named beside it. Services take an `Actor` and check permission themselves, so no caller
  * (console, MCP, site page, CLI) can forget to. The few methods that do not are in `sites.unchecked`.
  */
-import type { AccessLevel, ArchivedDocument, Manifest, Origin } from "@agent-sites/format";
+import type { Identity, SharedItem } from "@agent-access/client";
+import type {
+  AccessLevel,
+  ArchivedDocument,
+  ChangeKind,
+  Manifest,
+  Origin,
+} from "@agent-sites/format";
 
 // ---------------------------------------------------------------------------------------------
 // Who is acting
@@ -23,8 +30,14 @@ interface Person {
   /**
    * Got the account from an invite to a site, so nobody who runs this server has vouched for them.
    * A guest opens the sites they were added to and public ones, and cannot make sites or invite.
+   * With Agent Access: is in no organization.
    */
   guest: boolean;
+  /**
+   * With Agent Access only: the organizations they are in, and the principals that sites are shared
+   * with. For an agent, only those of the organization it was allowed.
+   */
+  identity?: Identity;
 }
 /** A person using the console or a site while signed in. */
 export interface UserActor extends Person {
@@ -65,14 +78,20 @@ export interface Attribution {
 // ---------------------------------------------------------------------------------------------
 // Sites, members, versions                                                        -> src/sites/
 
-/** `organization`: every member of this server, but not guests. Only a person can change it, never an agent. */
+/**
+ * `organization`: every member of this server, but not guests. Not used with Agent Access, where an
+ * organization is one of those a site is shared with. Only a person can change it, never an agent.
+ */
 export type Visibility = "private" | "organization" | "public";
 
 export interface Site {
   id: string;
   slug: string;
   name: string;
+  /** Who made it. With Agent Access, others may own it too. */
   ownerId: string;
+  /** With Agent Access, the organization it belongs to. */
+  organizationId: string | null;
   visibility: Visibility;
   /** Newest version, live or not. 0 before the first commit. */
   draftVersion: number;
@@ -98,6 +117,7 @@ export interface SiteWithRole extends Site {
 }
 
 export interface Member {
+  /** With Agent Access a principal, which may stand for a group or an organization. */
   userId: string;
   name: string;
   email: string;
@@ -143,11 +163,26 @@ export interface PublishResult {
   consoleUrl: string;
 }
 
+/** A domain of the owner's own, where the live version is served besides the site's usual address. */
+export interface Domain {
+  host: string;
+  /** The TXT record that proves to this server that the domain is theirs. */
+  record: { name: string; value: string };
+  /** Null until the record was seen. Nothing is served there before. */
+  verifiedAt: string | null;
+}
+
 export interface SitesService {
   list(actor: Actor): Promise<SiteWithRole[]>;
-  /** By id or slug. Throws `not_found` for both missing and not permitted. Needs `minimum`, default viewer. */
+  /** With Agent Access: every site of the organizations this person is an admin of. */
+  listAdministered(actor: UserActor): Promise<SiteWithRole[]>;
+  /** By id, slug or connected domain. Throws `not_found` for both missing and not permitted. Needs `minimum`, default viewer. */
   get(actor: Actor, idOrSlug: string, minimum?: Role): Promise<SiteWithRole>;
-  create(actor: Actor, input: { name: string; slug?: string }): Promise<SiteWithRole>;
+  /** `organization`, by id, is needed only from a person who is in several. */
+  create(
+    actor: Actor,
+    input: { name: string; slug?: string; organization?: string },
+  ): Promise<SiteWithRole>;
   rename(
     actor: Actor,
     siteId: string,
@@ -178,8 +213,9 @@ export interface SitesService {
   publish(actor: Actor, siteId: string, version: number): Promise<PublishResult>;
 
   // People only: these throw `forbidden` for agents, whatever their scopes.
+  /** With Agent Access, what its share dialog reads and changes. The five after it then refuse. */
+  sharing(actor: UserActor, siteId: string): Promise<SharedItem>;
   setVisibility(actor: Actor, siteId: string, visibility: Visibility): Promise<SiteWithRole>;
-  members(actor: Actor, siteId: string): Promise<Member[]>;
   /**
    * Change the role of someone on the site, or remove them. Nobody is added this way: an agent
    * trusts the sites its person belongs to, so joining takes an invite that the person accepts.
@@ -196,11 +232,22 @@ export interface SitesService {
     token: string,
   ): Promise<{ siteName: string; email: string; role: "editor" | "viewer" } | null>;
   acceptInvite(actor: UserActor, token: string): Promise<SiteWithRole>;
+  members(actor: Actor, siteId: string): Promise<Member[]>;
   setHostApproval(actor: Actor, siteId: string, host: string, approved: boolean): Promise<void>;
+  addDomain(actor: Actor, siteId: string, host: string): Promise<void>;
+  /** Looks for the record, and connects the domain if it is there. Throws `invalid` if it is not. */
+  checkDomain(actor: Actor, siteId: string, host: string): Promise<void>;
+  removeDomain(actor: Actor, siteId: string, host: string): Promise<void>;
+
+  /** Editors and up. */
+  domains(actor: Actor, siteId: string): Promise<Domain[]>;
 
   /** Without reports, which only server admins see. */
   activity(actor: Actor, siteId: string): Promise<ActivityEntry[]>;
-  /** Reports about sites, newest first: at most 5 for each site and 200 in all. Server admins only. */
+  /**
+   * Reports about sites, newest first: at most 5 for each site and 200 in all. Server admins only. With
+   * Agent Access, an organization's admins read those about its sites.
+   */
   reports(actor: UserActor): Promise<Report[]>;
 
   unchecked: UncheckedSites;
@@ -211,10 +258,10 @@ export interface SitesService {
  * site with `get`, or the HTTP layer has decided with `canOpen`.
  */
 export interface UncheckedSites {
-  /** Null when missing or trashed. */
-  find(idOrSlug: string): Promise<Site | null>;
-  /** The person's own membership, not what visibility allows. */
-  membership(siteId: string, userId: string): Promise<Role | null>;
+  /** By id, slug or connected domain. Null when missing or trashed. */
+  find(key: string): Promise<Site | null>;
+  /** What was shared with this person, not what visibility allows. */
+  membership(siteId: string, person: UserActor): Promise<Role | null>;
   /** Any version, drafts included. To show one to a person, use `readVersion`. */
   version(siteId: string, number: number): Promise<Version>;
   readFile(siteId: string, entry: FileEntry): Promise<Uint8Array>;
@@ -245,11 +292,15 @@ export interface ActivityDetails {
   "version.published": { version: number; previous: number | null };
   "member.invited": { email: string; role: Role };
   "member.joined": { role: Role };
-  "member.changed": { userId: string; role: Role };
+  "member.changed": { userId: string; role: Role; name?: string };
   /** `name` when they were removed from the whole server, and nobody can look it up any more. */
   "member.removed": { userId: string; name?: string };
   "host.approved": { host: string };
   "host.withdrawn": { host: string };
+  "domain.connected": { host: string };
+  /** Also when another site on this server proved that it has the domain now. */
+  "domain.removed": { host: string };
+  "data.restored": { from: string };
   "secret.saved": { name: string; host: string };
   "secret.deleted": { name: string };
   "source.refreshed": { source: string; state: SourceStatus["state"] };
@@ -348,7 +399,7 @@ export interface DataContext {
   actor: Actor;
   /** `SiteWithRole.membership`: null for visitors and for signed-in people who were never added. */
   membership: Role | null;
-  /** Stands for the sender's network when a page writes, so that new visitor cookies win nothing. */
+  /** Stands for the network that a page's request came from, so that new visitor cookies win nothing. */
   address?: string;
 }
 
@@ -359,28 +410,41 @@ export interface CollectionStats {
   undeclared: boolean;
 }
 
+/** By collection. */
+export type Revisions = Record<string, number | null>;
+
 export interface DataService {
   /** Same `not_found` for "does not exist" and "you may not see it". */
   get(ctx: DataContext, collection: string, id: string): Promise<Document>;
   query(ctx: DataContext, collection: string, query: Query): Promise<Page>;
   /** All or nothing, in order. Returns the documents after the write; null for deletes. */
   write(ctx: DataContext, writes: Write[]): Promise<(Document | null)[]>;
-  /** A number that changes on every write to the collection. Pages poll it cheaply. */
+  /** A number that changes on every write to the collection. */
   revision(ctx: DataContext, collection: string): Promise<number>;
+  /**
+   * The revisions of these collections, as soon as one differs from what the reader knows, or after
+   * 25 seconds. Null stands for a collection they may not read.
+   */
+  changes(ctx: DataContext, known: Revisions): Promise<Revisions>;
   stats(ctx: DataContext): Promise<CollectionStats[]>;
   /** Editors only. Everything, in id order. */
   exportAll(ctx: DataContext, collection: string): AsyncIterable<ArchivedDocument>;
   /**
-   * Owner only. Replaces the collection, all or nothing. Keeps ids and times; origin becomes
-   * `import`. Reads `documents` a few at a time, so they need not all be in memory. Accepts
-   * collections site.json does not declare, so a move loses nothing.
+   * Owner only. Replaces the collections in `parts`, all or nothing. Keeps ids and times. Reads the
+   * documents a few at a time, so they need not all be in memory. Accepts collections site.json does
+   * not declare, so a move loses nothing.
    */
-  importAll(
-    ctx: DataContext,
-    collection: string,
-    documents: Iterable<ArchivedDocument> | AsyncIterable<ArchivedDocument>,
-  ): Promise<void>;
+  importAll(ctx: DataContext, parts: ImportParts): Promise<void>;
 }
+
+/**
+ * With who made it and who changed it last, when it never left this server. Without, origin becomes
+ * `import`: whoever brings documents in vouches for nobody else.
+ */
+export type KeptDocument = ArchivedDocument & { kept?: { authorId: string; by: Attribution } };
+/** A collection may come in several parts, between those of others. */
+export type ImportParts = Many<{ collection: string; documents: Many<KeptDocument> }>;
+type Many<T> = Iterable<T> | AsyncIterable<T>;
 
 /** Shared by the data service and anything that explains access. In src/data/access.ts. */
 export type CanAccess = (
@@ -429,6 +493,59 @@ export interface SourcesService {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Webhooks                                                                        -> src/webhooks/
+
+export interface WebhookStatus {
+  name: string;
+  collection: string;
+  on: ChangeKind[];
+  host: string;
+  /** `waiting`: for a secret, or for the owner to approve the host. */
+  state: "never_run" | "ok" | "failed" | "waiting";
+  /** One sentence saying what happened or what a person must do. */
+  message: string;
+  lastRunAt: string | null;
+  /** Changes that are still to be sent. */
+  unsent: number;
+}
+
+export interface DocumentChange {
+  collection: string;
+  id: string;
+  change: ChangeKind;
+}
+
+export interface WebhooksService {
+  /** Of the live version, or of the draft if there is none. Editors and up. */
+  status(actor: Actor, siteId: string): Promise<WebhookStatus[]>;
+  /** Notes changes for the live version's webhooks, and sends them at once if it can. */
+  changed(siteId: string, changes: DocumentChange[]): Promise<void>;
+  /** One tick. Sends what could not be sent before. */
+  sendDue(): Promise<number>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Copies of the documents                                                         -> src/snapshots/
+
+export interface Snapshot {
+  id: string;
+  at: string;
+  documents: number;
+}
+
+export interface SnapshotsService {
+  /** Newest first. Editors and up. */
+  list(actor: Actor, siteId: string): Promise<Snapshot[]>;
+  /**
+   * Makes all documents of the site what they were, with their ids, times and authors. What is there
+   * now becomes a snapshot first. A person who owns the site.
+   */
+  restore(actor: Actor, siteId: string, id: string): Promise<void>;
+  /** One tick. Looks at each site once a day and copies its documents if they have changed. */
+  takeDue(): Promise<number>;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Moving whole sites                                                          -> src/sites/transfer.ts
 
 export interface TransferService {
@@ -454,7 +571,7 @@ export interface TransferService {
   importSite(
     actor: UserActor | AgentActor,
     archive: Uint8Array,
-    input: { name?: string },
+    input: { name?: string; organization?: string },
   ): Promise<SiteWithRole>;
 }
 
@@ -465,7 +582,10 @@ export interface User {
   id: string;
   name: string;
   email: string;
-  /** Runs this server. The first person to sign in with the owner key. */
+  /**
+   * Runs this server: the first person to sign in with the owner key. With Agent Access: an admin of
+   * an organization.
+   */
   isAdmin: boolean;
   /** See `UserActor`. The owner key, OIDC and an admin's sign-in link make members. */
   guest: boolean;
@@ -482,6 +602,7 @@ export interface Connection {
   lastUsedAt: string | null;
 }
 
+/** Who is there. With Agent Access, its answers; otherwise this server's own accounts. */
 export interface AuthService {
   /**
    * Everything auth-related on the app origin: sign-in and consent pages, OIDC callback, OAuth 2.1
@@ -493,8 +614,25 @@ export interface AuthService {
   /** From `Authorization: Bearer`, an OAuth access token for our MCP endpoint or an API key. */
   currentAgent(request: Request): Promise<AgentActor | null>;
   /** 401 with the WWW-Authenticate header MCP clients use to start OAuth. */
-  challenge(): Response;
+  challenge(): Promise<Response>;
   user(userId: string): Promise<User | null>;
+  /**
+   * The same actor with what they may do now, for work that was allowed earlier. Null when the person
+   * was removed or the agent disconnected.
+   */
+  currentActor(actor: UserActor | AgentActor): Promise<UserActor | AgentActor | null>;
+
+  // Handing a console session to a site's own origin, which cannot see the console's cookie.
+  /** One-use code, 60 seconds, bound to this user and site. */
+  createSiteCode(userId: string, siteId: string): Promise<string>;
+  /** Exchange it for a session token that only works on that site. */
+  redeemSiteCode(siteId: string, code: string): Promise<{ token: string; user: UserActor } | null>;
+  siteUser(siteId: string, token: string): Promise<UserActor | null>;
+  endSiteSession(siteId: string, token: string): Promise<void>;
+}
+
+/** People and connections, on a server that has its own. */
+export interface AccountsService {
   findUserByEmail(email: string): Promise<User | null>;
   listUsers(actor: UserActor): Promise<User[]>;
   /**
@@ -502,11 +640,6 @@ export interface AuthService {
    * memberships. Their sites go to the admin.
    */
   removeUser(actor: UserActor, userId: string): Promise<void>;
-  /**
-   * The same actor with what they may do now, for work that was allowed earlier. Null when the person
-   * was removed or the agent disconnected.
-   */
-  currentActor(actor: UserActor | AgentActor): Promise<UserActor | AgentActor | null>;
   /** One-use link that signs the person in, creating the account. Admins only. The server sends no email. */
   createSignInLink(
     actor: UserActor,
@@ -525,22 +658,18 @@ export interface AuthService {
     input: { name: string; scopes: Scope[]; siteIds: string[] | null },
   ): Promise<{ connection: Connection; key: string }>;
   revoke(actor: UserActor, connectionId: string): Promise<void>;
-
-  // Handing a console session to a site's own origin, which cannot see the console's cookie.
-  /** One-use code, 60 seconds, bound to this user and site. */
-  createSiteCode(userId: string, siteId: string): Promise<string>;
-  /** Exchange it for a session token that only works on that site. */
-  redeemSiteCode(siteId: string, code: string): Promise<{ token: string; user: UserActor } | null>;
-  siteUser(siteId: string, token: string): Promise<UserActor | null>;
-  endSiteSession(siteId: string, token: string): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------------------------
 
 export interface Services {
   auth: AuthService;
+  /** Null when Agent Access has the people and the connections. */
+  accounts: AccountsService | null;
   sites: SitesService;
   data: DataService;
   sources: SourcesService;
+  webhooks: WebhooksService;
+  snapshots: SnapshotsService;
   transfer: TransferService;
 }

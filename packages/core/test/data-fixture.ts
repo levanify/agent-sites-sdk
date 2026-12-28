@@ -60,7 +60,11 @@ export async function dataFixture(
     },
   };
   ports.siteData = () => sql;
-  const data = createData({ ports, config: testConfig, services: {} } as unknown as Context);
+  const data = createData({
+    ports,
+    config: testConfig,
+    services: { webhooks: { changed: async () => {} } },
+  } as unknown as Context);
   const siteId = "site_1";
   const as = (actor: Actor, membership: Role | null = null): DataContext => ({
     siteId,

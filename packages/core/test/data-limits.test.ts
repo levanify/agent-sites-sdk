@@ -67,3 +67,44 @@ test("a stranger's agent is a stranger over MCP: marked as a visitor, and limite
   expect(stored.total).toBe(50);
   expect(stored.documents[0]).toMatchObject({ outside: true, by: { origin: "visitor" } });
 });
+
+test("a network that keeps the database busy waits a minute; many short looks are fine", async () => {
+  const { data, as, ports, owner } = await dataFixture({ c: { access } });
+  await data.write(owner, creates(1));
+  let takes = 0;
+  const { siteData } = ports;
+  ports.siteData = (id) => {
+    const sql = siteData(id);
+    return {
+      ...sql,
+      async batch(statements) {
+        const results = await sql.batch(statements);
+        ports.clock = new Date(ports.clock.getTime() + takes);
+        return results;
+      },
+    };
+  };
+  const from = (address: string, id = "v"): DataContext => ({ ...as(visitor(id)), address });
+  const look = (who: DataContext) =>
+    data.query(who, "c", {}).then(
+      ({ total }) => total,
+      ({ code }) => code,
+    );
+  ports.clock = new Date("2027-01-15T08:00:00.000Z");
+  for (let i = 0; i < 500; i++) expect(await look(from("office", `v${i}`))).toBe(1);
+
+  takes = 4_000;
+  // A new cookie, or asking many times at once, wins nothing.
+  const busy = await Promise.all(Array.from({ length: 30 }, (_, i) => look(from("busy", `b${i}`))));
+  expect(busy.filter((result) => result === "too_many").length).toBeGreaterThanOrEqual(15);
+  takes = 0;
+  ports.clock = new Date("2027-01-15T08:05:00.000Z");
+  takes = 21_000;
+  expect(await look(from("busy"))).toBe(1);
+  takes = 0;
+  expect(await look(from("busy"))).toBe("too_many");
+  expect(await look(from("home"))).toBe(1);
+  expect(await look(owner)).toBe(1);
+  ports.clock = new Date("2027-01-15T08:06:00.000Z");
+  expect(await look(from("busy"))).toBe(1);
+});

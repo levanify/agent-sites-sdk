@@ -1,5 +1,6 @@
 /** In-memory ports for tests. The real drivers live in targets/. */
 import { DatabaseSync } from "node:sqlite";
+import { Changes } from "../src/data/changes.ts";
 import { migrate } from "../src/db/schema.ts";
 import { GuardFailed } from "../src/db/sql.ts";
 import type { Blobs, Config, Outbound, Ports, Sql, SqlResult } from "../src/ports.ts";
@@ -62,6 +63,8 @@ export function memoryBlobs(): Blobs {
 export interface TestPorts extends Ports {
   /** Set to move the clock. */
   clock: Date;
+  /** What DNS answers, by name. */
+  dns: Map<string, string[]>;
 }
 
 export async function testPorts(
@@ -69,14 +72,18 @@ export async function testPorts(
 ): Promise<TestPorts> {
   const control = memorySql();
   const siteData = memorySql();
+  const changes = new Changes();
   await migrate(control, "control");
   await migrate(control, "auth");
   await migrate(siteData, "site_data");
   const ports: TestPorts = {
     control,
-    siteData: () => siteData,
+    siteData: (siteId) => changes.announcing(siteData, siteId),
+    nextChange: (siteId, ms) => changes.next(siteId, ms),
     blobs: memoryBlobs(),
     outbound,
+    dns: new Map(),
+    txtRecords: async (name) => ports.dns.get(name) ?? [],
     clock: new Date("2027-01-15T08:00:00.000Z"),
     now: () => ports.clock,
     defer(work) {

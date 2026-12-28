@@ -4,7 +4,9 @@ import { createData } from "../src/data/index.ts";
 import type { Context } from "../src/platform.ts";
 import { createSites } from "../src/sites/index.ts";
 import { createTransfer } from "../src/sites/transfer.ts";
+import { createSnapshots } from "../src/snapshots/index.ts";
 import { createSources } from "../src/sources/index.ts";
+import { createWebhooks } from "../src/webhooks/index.ts";
 import { type TestPorts, testConfig, testPorts } from "./support.ts";
 
 export const person = (name: string): UserActor => ({
@@ -45,7 +47,10 @@ export async function setup(given?: TestPorts) {
     isAdmin: user === ann,
     guest: user.guest,
   }));
-  const context: Context = { ports, config: testConfig, services: {} as Services };
+  const context: Context = {
+    ...{ ports, config: testConfig, access: null },
+    services: {} as Services,
+  };
   context.services = {
     auth: {
       user: async (id: string) => users.find((user) => user.id === id) ?? null,
@@ -53,8 +58,10 @@ export async function setup(given?: TestPorts) {
     },
   } as Services;
   context.services.sources = createSources(context);
+  context.services.webhooks = createWebhooks(context);
   context.services.data = createData(context);
   context.services.sites = createSites(context);
+  context.services.snapshots = createSnapshots(context);
   context.services.transfer = createTransfer(context);
   const { sites, transfer } = context.services;
   const later = (minutes: number) => {

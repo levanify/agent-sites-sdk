@@ -221,3 +221,18 @@ test("the body streams, and cancelling or aborting closes the connection", async
   const waiting = outbound(get("source.test", { signal: AbortSignal.timeout(50) }));
   await expect(waiting).rejects.toThrow();
 });
+
+test("sends a body, and refuses private addresses for it too", async () => {
+  resolveTo("127.0.0.1");
+  handle = async (request, response) => {
+    const parts: Buffer[] = [];
+    for await (const part of request) parts.push(part as Buffer);
+    response.end(JSON.stringify([request.method, Buffer.concat(parts).toString()]));
+  };
+  const post = (host: string) => get(host, { method: "POST", body: '{"a":"你好"}' });
+  expect(await (await outbound(post("source.test"))).json()).toEqual(["POST", '{"a":"你好"}']);
+  await expect(outbound(post("inside.test"))).rejects.toThrow("private or reserved");
+  await expect(outbound(get("source.test", { method: "DELETE" }))).rejects.toThrow(
+    "Only GET and POST",
+  );
+});

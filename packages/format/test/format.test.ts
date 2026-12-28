@@ -162,7 +162,7 @@ test("a source sends at most 20 headers", () => {
     return result.ok ? "" : result.problems.join();
   };
   expect(withHeaders(20)).toBe("");
-  expect(withHeaders(21)).toContain("sources.rate.headers: a source sends at most 20 headers");
+  expect(withHeaders(21)).toContain("sources.rate.headers: at most 20 headers");
 });
 
 test("each keyword of a schema holds", () => {
@@ -245,3 +245,27 @@ test.each(["index.html", "a/b.js", "行程/第一天.html", "_sitesx/a"])(
   "accepts the path %j",
   (path) => expect(pathProblem(path)).toBeNull(),
 );
+
+test("a webhook says plainly which host it sends to", () => {
+  const webhook = (url: string) =>
+    parseManifest(
+      JSON.stringify({
+        format: 1,
+        name: "x",
+        collections: { replies: {} },
+        webhooks: { tell: { url, collection: "replies" } },
+      }),
+    ).ok;
+  expect(webhook("https://hooks.example.com/in/{{secret:KEY}}?a=1")).toBe(true);
+  for (const url of [
+    "http://hooks.example.com/",
+    "https://{{secret:HOST}}/in",
+    "https://hooks.example.com@evil.example.net/",
+    "https://hooks.example.com:8443/",
+    "https://hooks.example.com\\@evil.example.net/",
+    "https://localhost/",
+    "https://10.0.0.1/",
+    "javascript:alert(1)",
+  ])
+    expect(webhook(url), url).toBe(false);
+});

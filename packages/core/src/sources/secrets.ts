@@ -1,8 +1,8 @@
 /**
- * Values an owner enters for a site's sources. Encrypted at rest, bound to one site, name and host,
- * and never returned: `resolve` is the only reader and its result goes into request headers.
+ * Values an owner enters for a site's sources and webhooks. Encrypted at rest, bound to one site, name
+ * and host, and never returned: `resolve` is the only reader and its result goes into requests.
  */
-import { SECRET_REFERENCE, type Source, secretsUsed } from "@agent-sites/format";
+import { SECRET_REFERENCE } from "@agent-sites/format";
 import { attribute, requirePerson } from "../actors.ts";
 import type { Actor, SourcesService } from "../contracts.ts";
 import { all, guard, guarded, sql } from "../db/sql.ts";
@@ -10,12 +10,14 @@ import { SiteError } from "../errors.ts";
 import type { Context } from "../platform.ts";
 import { consoleUrl } from "../sites/access.ts";
 import { logged } from "../sites/activity.ts";
-import { hostProblem, type SourceHeader } from "./fetch.ts";
+import { retryWebhooks } from "../webhooks/tables.ts";
+import { hostProblem } from "./fetch.ts";
 
 type SecretMethods = Pick<SourcesService, "listSecrets" | "setSecret" | "deleteSecret">;
 
-export interface ResolvedHeaders {
-  headers: SourceHeader[];
+export interface Resolved {
+  /** The texts by their keys, with the secrets filled in. */
+  texts: Record<string, { value: string; secret: boolean }>;
   /** The secret values in them, to keep out of messages and stored data. */
   values: string[];
   /** Secrets nobody has entered yet. The request cannot be sent while there are any. */
@@ -26,7 +28,8 @@ export interface ResolvedHeaders {
 const FORMAT = "v1";
 
 export function createSecrets(context: Context): SecretMethods & {
-  resolve(siteId: string, source: Source): Promise<ResolvedHeaders>;
+  /** `texts` may refer to secrets, which are only given out when they are for `host`. */
+  resolve(siteId: string, host: string, texts: Record<string, string>): Promise<Resolved>;
 } {
   const { ports, config, services } = context;
   let key: Promise<CryptoKey> | undefined;
@@ -63,7 +66,7 @@ export function createSecrets(context: Context): SecretMethods & {
       if (problem)
         throw new SiteError(
           "invalid",
-          `${problem}. Enter the host of the source's URL, such as api.example.com.`,
+          `${problem}. Enter the host it is sent to, such as api.example.com.`,
         );
       // Responses that contain a secret are refused, and a very short one would match by accident.
       if (!/^[\x20-\x7e]{8,4000}$/.test(value))
@@ -81,6 +84,7 @@ export function createSecrets(context: Context): SecretMethods & {
         // Scheduled sources that were stuck, perhaps on this secret, get another try right away.
         sql`UPDATE sources SET next_run_at = ${now} WHERE site_id = ${site.id}
             AND next_run_at IS NOT NULL AND state IN ('waiting', 'failed')`,
+        retryWebhooks(site.id, now),
         logged(site.id, now, attribute(actor, site.membership), "secret.saved", { name, host }),
       ]);
     },
@@ -99,9 +103,10 @@ export function createSecrets(context: Context): SecretMethods & {
       );
     },
 
-    async resolve(siteId, source) {
-      const host = new URL(source.url).hostname;
-      const names = secretsUsed(source);
+    async resolve(siteId, host, texts) {
+      const names = Object.values(texts).flatMap((text) =>
+        [...text.matchAll(SECRET_REFERENCE)].map((match) => match[1] as string),
+      );
       const rows = names.length
         ? await all<{ name: string; host: string; ciphertext: string }>(
             ports.control,
@@ -113,7 +118,7 @@ export function createSecrets(context: Context): SecretMethods & {
         if (row.host !== host)
           throw new SiteError(
             "forbidden",
-            `The secret "${row.name}" may only be sent to ${row.host}, but this source fetches from ${host}. The site's owner can enter it again for ${host} at ${consoleUrl(config, siteId)}`,
+            `The secret "${row.name}" may only be sent to ${row.host}, but this address is on ${host}. The site's owner can enter it again for ${host} at ${consoleUrl(config, siteId)}`,
           );
         const plain = await decrypt(
           await encryptionKey(),
@@ -128,12 +133,14 @@ export function createSecrets(context: Context): SecretMethods & {
         values.set(row.name, plain);
       }
       return {
-        headers: Object.entries(source.headers).map(([name, template]) => {
-          const value = template.replace(SECRET_REFERENCE, (_, used) => values.get(used) ?? "");
-          return { name, value, secret: value !== template };
-        }),
+        texts: Object.fromEntries(
+          Object.entries(texts).map(([key, template]) => {
+            const value = template.replace(SECRET_REFERENCE, (_, used) => values.get(used) ?? "");
+            return [key, { value, secret: value !== template }];
+          }),
+        ),
         values: [...values.values()],
-        missing: names.filter((name) => !values.has(name)),
+        missing: [...new Set(names)].filter((name) => !values.has(name)),
       };
     },
   };

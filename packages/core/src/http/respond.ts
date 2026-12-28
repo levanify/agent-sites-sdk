@@ -4,9 +4,11 @@ import { SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
 import type { Config } from "../ports.ts";
 
-export function siteOrigin(config: Config, slug: string, draft: boolean): string {
+/** `address` is a slug or a connected domain. A domain has a dot, and never shows the draft. */
+export function siteOrigin(config: Config, address: string, draft: boolean): string {
   const { protocol } = new URL(config.appOrigin);
-  return new URL(`${protocol}//${slug}${draft ? "--draft" : ""}.${config.sitesHost}`).origin;
+  if (address.includes(".")) return `${protocol}//${address}`;
+  return new URL(`${protocol}//${address}${draft ? "--draft" : ""}.${config.sitesHost}`).origin;
 }
 
 /**

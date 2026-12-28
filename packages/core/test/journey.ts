@@ -79,6 +79,7 @@ export function journey(name: string, prepare: () => Promise<ServerProcess>) {
               format: 1,
               name: "Journey",
               collections: { notes: { access: open } },
+              webhooks: { tell: { url: "https://hooks.example.com/in", collection: "notes" } },
             }),
           },
         ],
@@ -121,6 +122,14 @@ export function journey(name: string, prepare: () => Promise<ServerProcess>) {
       );
       expect(written.status).toBe(200);
       expect(await notes()).toEqual(["from the agent", "from the page"]);
+    });
+
+    test("a webhook keeps what changed until the owner allows its host", async () => {
+      const state = async () =>
+        ((await agent(app, key, "get_site", { site: site.id })) as { webhooks: object[] }).webhooks;
+      await expect
+        .poll(state, { timeout: 15_000, interval: 300 })
+        .toMatchObject([{ name: "tell", state: "waiting", unsent: 2 }]);
     });
 
     const largest = randomBytes(LIMITS.fileBytes);

@@ -1,7 +1,7 @@
 /** `/_sites/data`: documents for the page's own scripts. The data service applies the rules. */
 import { LIMITS, type Manifest } from "@agent-sites/format";
 import { z } from "zod";
-import type { Actor, DataContext, Document } from "../contracts.ts";
+import type { Actor, DataContext, DataService, Document } from "../contracts.ts";
 import { withinLimits } from "../data/limits.ts";
 import { SiteError } from "../errors.ts";
 import { hashToken, newToken } from "../ids.ts";
@@ -65,6 +65,10 @@ const WritesInput = z.strictObject({
     .max(LIMITS.writesPerBatch),
 });
 
+const RevisionsInput = z
+  .record(z.string(), z.int().nullable())
+  .refine((known) => Object.keys(known).length <= LIMITS.collections, "too many collections");
+
 function parse<T>(schema: z.ZodType<T>, text: string, what: string): T {
   let value: unknown;
   try {
@@ -84,15 +88,24 @@ function parse<T>(schema: z.ZodType<T>, text: string, what: string): T {
 export async function handleData(visit: Visit, manifest: Manifest): Promise<Response> {
   const { request, url, site, membership, user } = visit;
   const service = visit.context.services.data;
-  const context = (actor: Actor): DataContext => ({ siteId: site.id, manifest, actor, membership });
+  const address = await addressKey(visit);
+  const context = (actor: Actor): DataContext => ({
+    ...{ siteId: site.id, manifest, actor, membership, address },
+  });
 
-  if (url.pathname === "/_sites/data") {
-    if (request.method !== "POST") return methodNotAllowed("POST");
-    return write(visit, context);
-  }
+  if (url.pathname === "/_sites/data" && request.method === "POST") return write(visit, context);
   if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET", "HEAD");
 
   const ctx = context(user ?? (await visitor(visit)).actor);
+  if (url.pathname === "/_sites/data") {
+    const known = parse(RevisionsInput, url.searchParams.get("since") ?? "", "since");
+    return json({ revisions: await service.changes(ctx, known) });
+  }
+  return json(await readData(service, ctx, url));
+}
+
+/** What a page gets for `/_sites/data/{collection}` and what comes after it. */
+export async function readData(service: DataService, ctx: DataContext, url: URL): Promise<object> {
   const [collection, id, ...rest] = url.pathname
     .slice("/_sites/data/".length)
     .split("/")
@@ -102,15 +115,15 @@ export async function handleData(visit: Visit, manifest: Manifest): Promise<Resp
       "not_found",
       "Use /_sites/data/{collection} or /_sites/data/{collection}/{id}.",
     );
-  if (id !== undefined) return json(forPage(visit, await service.get(ctx, collection, id)));
+  if (id !== undefined) return forPage(ctx, await service.get(ctx, collection, id));
   if (url.searchParams.has("revision"))
-    return json({ revision: await service.revision(ctx, collection) });
+    return { revision: await service.revision(ctx, collection) };
   const result = await service.query(
     ctx,
     collection,
     parse(QueryInput, url.searchParams.get("q") ?? "{}", "The query"),
   );
-  return json({ ...result, documents: result.documents.map((found) => forPage(visit, found)) });
+  return { ...result, documents: result.documents.map((found) => forPage(ctx, found)) };
 }
 
 async function write(visit: Visit, context: (actor: Actor) => DataContext): Promise<Response> {
@@ -122,12 +135,9 @@ async function write(visit: Visit, context: (actor: Actor) => DataContext): Prom
   const { writes } = parse(WritesInput, await request.text(), "The request body");
 
   const { actor, newCookie } = user ? { actor: user } : await visitor(visit);
-  const documents = await visit.context.services.data.write(
-    { ...context(actor), address: await addressKey(visit) },
-    writes,
-  );
+  const documents = await visit.context.services.data.write(context(actor), writes);
   return json(
-    { documents: documents.map((written) => written && forPage(visit, written)) },
+    { documents: documents.map((written) => written && forPage(context(actor), written)) },
     200,
     newCookie
       ? {
@@ -152,13 +162,13 @@ async function visitor(
 }
 
 /** Pages learn what kind of writer it was, and a name only if the reader was added to the site. */
-const forPage = (visit: Visit, document: Document) => ({
+const forPage = ({ membership }: DataContext, document: Document) => ({
   id: document.id,
   rev: document.rev,
   data: document.data,
   createdAt: document.createdAt,
   updatedAt: document.updatedAt,
-  by: { origin: document.by.origin, label: visit.membership ? document.by.label : null },
+  by: { origin: document.by.origin, label: membership ? document.by.label : null },
   mine: document.mine,
 });
 

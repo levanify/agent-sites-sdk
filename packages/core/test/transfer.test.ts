@@ -8,6 +8,7 @@ import { packTar, type TarEntry, unpackTar } from "modern-tar";
 import { describe, expect, test, vi } from "vitest";
 import type { TransferService } from "../src/contracts.ts";
 import { all, sql } from "../src/db/sql.ts";
+import { hashBytes } from "../src/ids.ts";
 import { agentOf, ann, bob, eve, manifest, setup, start } from "./sites-support.ts";
 
 const tokenOf = ({ url }: { url: string }) => {
@@ -342,12 +343,20 @@ describe("export and import", () => {
     const { manifest: declared } = await sites.unchecked.version(site.id, 1);
     await context.services.data.importAll(
       { siteId: site.id, manifest: declared, actor: ann, membership: "owner" },
-      "stops",
       [
-        document("a", { title: "Line\nbreak \u2028 日本", n: 1.5, nested: { ok: [null, true] } }),
-        { ...document("b", {}), outside: false },
-        { ...document("c", {}), outside: true },
-        ...Array.from({ length: 120 }, (_, i) => document(`c${i}`, { i })),
+        {
+          collection: "stops",
+          documents: [
+            document("a", {
+              title: "Line\nbreak \u2028 日本",
+              n: 1.5,
+              nested: { ok: [null, true] },
+            }),
+            { ...document("b", {}), outside: false },
+            { ...document("c", {}), outside: true },
+            ...Array.from({ length: 120 }, (_, i) => document(`c${i}`, { i })),
+          ],
+        },
       ],
     );
     const download = async (id: string) => {
@@ -456,7 +465,9 @@ describe("export and import", () => {
     const large = Array.from({ length: 45 }, (_, i) =>
       document(`d${i + 10}`, { text: `${i + 10}`.repeat(100_000) }),
     );
-    await data.importAll({ siteId: site.id, ...owner }, "stops", large);
+    await data.importAll({ siteId: site.id, ...owner }, [
+      { collection: "stops", documents: large },
+    ]);
     const link = await transfer.createDownload(ann, site.id, { includeData: true });
     const entries = await unpack(await transfer.sendDownload(tokenOf(link)));
     const parts = [...entries.keys()].filter((path) => path.startsWith("data/stops"));
@@ -470,7 +481,7 @@ describe("export and import", () => {
     expect(documents).toEqual(large.map(({ id, data: fields }) => ({ id, data: fields })));
   });
 
-  test("an export is never refused for its size; importing it says which part is too large", async () => {
+  test("55 MB of documents move; an export too large to import still works, and importing it says why", async () => {
     const { context, sites, transfer } = await setup();
     const site = await sites.create(ann, { name: "Trip" });
     await sites.commit(ann, site.id, {
@@ -479,20 +490,27 @@ describe("export and import", () => {
       changes: [{ path: "site.json", content: manifest({ collections: { stops: {} } }) }],
     });
     const text = "x".repeat(250_000);
-    context.services.data.exportAll = async function* () {
-      for (let i = 0; i < 220; i++) yield document(`d${i}`, { text });
+    const exported = async (count: number) => {
+      context.services.data.exportAll = async function* () {
+        for (let i = 0; i < count; i++) yield document(`d${i}`, { text });
+      };
+      const link = await transfer.createDownload(ann, site.id, { includeData: true });
+      return new Uint8Array(await (await transfer.sendDownload(tokenOf(link))).arrayBuffer());
     };
-    const link = await transfer.createDownload(ann, site.id, { includeData: true });
-    const archive = await (await transfer.sendDownload(tokenOf(link))).arrayBuffer();
-    await expect(transfer.importSite(ann, new Uint8Array(archive), {})).rejects.toMatchObject({
+    const copy = await transfer.importSite(ann, await exported(220), {});
+    const { manifest: declared } = await sites.unchecked.version(copy.id, 1);
+    const ctx = { siteId: copy.id, manifest: declared, actor: ann, membership: "owner" as const };
+    expect(await context.services.data.stats(ctx)).toMatchObject([{ documents: 220 }]);
+
+    await expect(transfer.importSite(ann, await exported(1_050), {})).rejects.toMatchObject({
       code: "limit",
-      message: expect.stringMatching(/^The documents in data\/ are 5\d{7} bytes unpacked/),
+      message: expect.stringMatching(/^The documents in data\/ are 26\d{7} bytes unpacked/),
     });
-    expect(await sites.list(ann)).toHaveLength(1);
+    expect(await sites.list(ann)).toHaveLength(2);
   }, 60_000);
 
   test("a failed data import leaves the site in the trash and says so", async () => {
-    const { context, sites, transfer } = await setup();
+    const { context, ports, sites, transfer } = await setup();
     context.services.data.importAll = async () => {
       throw new Error("disk full at row {private text}");
     };
@@ -507,6 +525,8 @@ describe("export and import", () => {
     expect(error).toMatchObject({ code: "upstream" });
     expect(error.message).toMatch(/import failed.*"mine" is in the trash/);
     expect(error.message).not.toContain("private text");
+    const hash = await hashBytes(new TextEncoder().encode(manifest({ collections })));
+    expect(await ports.blobs.get(`${error.details.trashedSiteId}/${hash}`)).toBeNull();
     expect(await sites.list(ann)).toEqual([]);
     expect((await sites.listTrash(ann)).map((site) => site.id)).toEqual([
       error.details.trashedSiteId,

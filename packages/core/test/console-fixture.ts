@@ -1,17 +1,20 @@
 /** A made-up server for the console tests and the preview. Only what the console calls is there. */
 import { Manifest } from "@agent-sites/format";
 import type {
+  AccountsService,
   AuthService,
   DataService,
   Document,
   Services,
   SitesService,
   SiteWithRole,
+  SnapshotsService,
   SourcesService,
   TransferService,
   UncheckedSites,
   UserActor,
   Version,
+  WebhooksService,
 } from "../src/contracts.ts";
 import { SiteError } from "../src/errors.ts";
 import type { Context } from "../src/platform.ts";
@@ -52,6 +55,13 @@ const liveManifest = Manifest.parse({
       into: "forecast",
     },
   },
+  webhooks: {
+    "tell-the-group": {
+      url: "https://hooks.chat.example/in/{{secret:CHAT_HOOK}}",
+      collection: "stops",
+      on: ["create", "update"],
+    },
+  },
   hosts: ["tile.openstreetmap.org"],
 });
 const draftManifest = Manifest.parse({
@@ -77,6 +87,7 @@ function site(id: string, slug: string, name: string, more: Partial<SiteWithRole
     slug,
     name,
     ownerId: "user_long",
+    organizationId: null,
     role: more.role ?? "owner",
     membership: more.role ?? "owner",
     visibility: "private",
@@ -142,6 +153,7 @@ export type Scenario = "full" | "empty" | "member" | "signed-out";
 
 export interface Fixture {
   context: Context;
+  accounts: AccountsService;
   /** Every call that changes something: name and arguments without the actor. */
   calls: [string, ...unknown[]][];
 }
@@ -191,6 +203,24 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
       { userId: "user_ann", name: "Ann Lee", email: "ann.lee@example.com", role: "editor" },
       { userId: "user_ba", name: "Ba", email: "ba@example.com", role: "viewer" },
     ],
+    domains: async (_actor, id) =>
+      id === "site_trip"
+        ? [
+            {
+              host: "www.china-trip.example.org",
+              record: { name: "_agent-sites.www.china-trip.example.org", value: "site-proof_1" },
+              verifiedAt: ago(90),
+            },
+            {
+              host: "trip.example.net",
+              record: { name: "_agent-sites.trip.example.net", value: "site-proof_2" },
+              verifiedAt: null,
+            },
+          ]
+        : [],
+    addDomain: async (_actor, ...values) => called("addDomain", ...values),
+    checkDomain: async (_actor, ...values) => called("checkDomain", ...values),
+    removeDomain: async (_actor, ...values) => called("removeDomain", ...values),
     unchecked: {
       approvedHosts: async (id: string) => (id === "site_trip" ? ["tile.openstreetmap.org"] : []),
     } as UncheckedSites,
@@ -314,6 +344,35 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
     }),
   };
 
+  const snapshots: Partial<SnapshotsService> = {
+    list: async (_actor, id) =>
+      id === "site_trip"
+        ? [
+            { id: "snapshot_2", at: ago(60 * 20), documents: 64 },
+            { id: "snapshot_1", at: ago(60 * 24 * 6), documents: 41 },
+          ]
+        : [],
+    restore: async (_actor, ...values) => called("restoreData", ...values),
+  };
+
+  const webhooks: Partial<WebhooksService> = {
+    status: async (_actor, id) =>
+      id === "site_trip"
+        ? [
+            {
+              name: "tell-the-group",
+              collection: "stops",
+              on: ["create", "update"],
+              host: "hooks.chat.example",
+              state: "waiting",
+              message: "Waiting for the site's owner to allow hooks.chat.example.",
+              lastRunAt: ago(3),
+              unsent: 2,
+            },
+          ]
+        : [],
+  };
+
   const sources: Partial<SourcesService> = {
     status: async (_actor, id) =>
       id === "site_trip"
@@ -366,6 +425,9 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
       isAdmin,
       guest: false,
     }),
+  };
+
+  const accounts: Partial<AccountsService> = {
     connections: async () =>
       scenario === "empty"
         ? []
@@ -442,11 +504,21 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
     },
   };
 
-  const services = { auth, sites, data, sources, transfer } as Services;
+  const services = {
+    auth,
+    accounts,
+    sites,
+    data,
+    sources,
+    webhooks,
+    snapshots,
+    transfer,
+  } as Services;
   const context = {
     services,
+    access: null,
     config: { ...testConfig, appOrigin },
     ports: { now: () => NOW },
   } as Context;
-  return { context, calls };
+  return { context, accounts: accounts as AccountsService, calls };
 }

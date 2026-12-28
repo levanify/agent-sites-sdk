@@ -13,6 +13,7 @@ const STATUS = {
 } as const;
 
 export type ErrorCode = keyof typeof STATUS;
+export const isErrorCode = (code: string): code is ErrorCode => Object.hasOwn(STATUS, code);
 
 /** Every expected failure. `message` says what is wrong and what to do next; agents act on it. */
 export class SiteError extends Error {

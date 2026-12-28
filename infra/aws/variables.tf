@@ -98,6 +98,16 @@ variable "oidc" {
   default = null
 }
 
+variable "agent_access" {
+  description = "People, organizations and sharing from Agent Access, instead of oidc. Put its secret in Secrets Manager yourself and give its ARN, so it never passes through this module."
+  type = object({
+    url        = string
+    id         = string
+    secret_arn = string
+  })
+  default = null
+}
+
 variable "kms_key_arn" {
   description = "Your own KMS key for the bucket, database, secrets and logs. Default: keys managed by AWS. See the README for the policy the key needs."
   type        = string

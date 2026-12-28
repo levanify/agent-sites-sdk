@@ -10,13 +10,16 @@ import type {
   Services,
   Site,
   SitesService,
+  SnapshotsService,
   SourcesService,
   TransferService,
   UncheckedSites,
   UserActor,
   Version,
+  WebhooksService,
   Write,
 } from "../src/contracts.ts";
+import { Changes } from "../src/data/changes.ts";
 import { limitStrangers } from "../src/data/limits.ts";
 import { SiteError } from "../src/errors.ts";
 import { createApp } from "../src/http/index.ts";
@@ -50,6 +53,7 @@ export async function testApp(config: Config = httpsConfig) {
   const documents = new Map<string, Document & { authorId: string }>();
   const contexts: DataContext[] = [];
   let revision = 0;
+  const waiters = new Changes();
   let tokens = 0;
   let made = 0;
 
@@ -59,6 +63,7 @@ export async function testApp(config: Config = httpsConfig) {
   };
   const actorId = (ctx: DataContext) => attribute(ctx.actor, ctx.membership).id;
   const services: Services = {
+    accounts: null,
     auth: fake<AuthService>({
       handle: async () => null,
       currentUser: async (request: Request) => {
@@ -66,7 +71,7 @@ export async function testApp(config: Config = httpsConfig) {
         return id ? person(id) : null;
       },
       currentAgent: async () => null,
-      challenge: () =>
+      challenge: async () =>
         new Response(null, { status: 401, headers: { "www-authenticate": "Bearer" } }),
       createSiteCode: async (userId: string, siteId: string) => {
         const code = `code${++tokens}`;
@@ -91,7 +96,7 @@ export async function testApp(config: Config = httpsConfig) {
       unchecked: fake<UncheckedSites>({
         find: async (key: string) =>
           [...sites.values()].find((site) => site.id === key || site.slug === key) ?? null,
-        membership: async (siteId: string, userId: string) =>
+        membership: async (siteId: string, { userId }: UserActor) =>
           members.get(`${siteId} ${userId}`) ?? null,
         version: async (siteId, number) => found(versions.get(`${siteId} ${number}`)),
         readFile: async (_, entry) => found(contents.get(entry.hash)),
@@ -118,6 +123,7 @@ export async function testApp(config: Config = httpsConfig) {
         contexts.push(ctx);
         await limitStrangers(ports, ctx, writes.length);
         revision++;
+        waiters.tell("");
         return writes.map((write) => {
           const key = `${write.collection}/${write.id ?? `d${++made}`}`;
           const before = documents.get(key);
@@ -148,8 +154,16 @@ export async function testApp(config: Config = httpsConfig) {
         });
       },
       revision: async () => revision,
+      changes: async (_, known) => {
+        const now = () => Object.fromEntries(Object.keys(known).map((name) => [name, revision]));
+        if (Object.values(known).every((known) => known === revision))
+          await waiters.next("", 25_000);
+        return now();
+      },
     }),
     sources: fake<SourcesService>({}),
+    snapshots: fake<SnapshotsService>({}),
+    webhooks: fake<WebhooksService>({}),
     transfer: fake<TransferService>({
       receiveUpload: async (token: string, readBody: () => Promise<Uint8Array>) => {
         if (token !== "up_1") throw new SiteError("not_found", "This link has expired.");
@@ -161,14 +175,20 @@ export async function testApp(config: Config = httpsConfig) {
       },
       importSite: async (_, body, input) => ({
         ...{ id: "site_new", slug: "new", name: input.name ?? `${body.length} bytes` },
-        ...{ ownerId: "ann", role: "owner", membership: "owner", visibility: "private" },
+        ...{
+          ownerId: "ann",
+          organizationId: null,
+          role: "owner",
+          membership: "owner",
+          visibility: "private",
+        },
         ...{ draftVersion: 1, liveVersion: null, createdAt: "", updatedAt: "", lastChange: null },
         ...{ url: "", draftUrl: "" },
       }),
     }),
   };
 
-  const app = createApp({ ports, config, services });
+  const app = createApp({ ports, config, access: null, services });
   const { protocol } = new URL(config.appOrigin);
 
   return {
@@ -182,7 +202,13 @@ export async function testApp(config: Config = httpsConfig) {
       manifest = {},
     ) {
       const site: Site = {
-        ...{ id: `site_${slug}`, slug, name: `The ${slug} site`, ownerId: "owner" },
+        ...{
+          id: `site_${slug}`,
+          slug,
+          name: `The ${slug} site`,
+          ownerId: "owner",
+          organizationId: null,
+        },
         ...{ visibility: "public", draftVersion: 2, liveVersion: 1, createdAt: "", updatedAt: "" },
         ...options,
       };
@@ -248,7 +274,8 @@ export class Browser {
     let response = await this.once(url, init);
     for (let hops = 0; response.status === 303; hops++) {
       if (hops > 8) throw new Error(`Too many redirects: ${this.visited.slice(-4).join(" -> ")}`);
-      response = await this.once(response.headers.get("location") as string);
+      const to = new URL(response.headers.get("location") as string, this.visited.at(-1));
+      response = await this.once(to.href);
     }
     return response;
   }

@@ -117,7 +117,7 @@ describe("every page", () => {
   it("treats names, messages, reasons and documents as text", async () => {
     const attack = `"><img src=x onerror=alert(1)><script>alert(1)</script>`;
     const server = fixture();
-    const { sites, data, auth } = server.context.services;
+    const { sites, data } = server.context.services;
     const trip = await sites.get({} as never, "site_trip");
     const by = { origin: "visitor", id: "visitor:x", label: attack } as const;
     const document = {
@@ -144,9 +144,9 @@ describe("every page", () => {
       invitation: async () => ({ siteName: attack, email: attack, role: "viewer" }),
     });
     data.query = async () => ({ documents: [document], nextCursor: attack, total: 1 });
-    const [connection] = await auth.connections({} as never);
+    const [connection] = await server.accounts.connections({} as never);
     if (!connection) throw new Error("the fixture has connections");
-    auth.connections = async () => [{ ...connection, name: attack }];
+    server.accounts.connections = async () => [{ ...connection, name: attack }];
     for (const path of [
       "/",
       "/connect",
@@ -253,6 +253,26 @@ describe("one site", () => {
       { do: "remove-host", host: "tile.openstreetmap.org" },
       "blocked",
       ["setHostApproval", "site_trip", "tile.openstreetmap.org", false],
+    ],
+    [
+      { do: "restore-data", snapshot: "snapshot_1" },
+      "data-restored",
+      ["restoreData", "site_trip", "snapshot_1"],
+    ],
+    [
+      { do: "add-domain", host: "trip.example.org" },
+      "domain-added",
+      ["addDomain", "site_trip", "trip.example.org"],
+    ],
+    [
+      { do: "check-domain", host: "trip.example.net" },
+      "domain-connected",
+      ["checkDomain", "site_trip", "trip.example.net"],
+    ],
+    [
+      { do: "remove-domain", host: "trip.example.net" },
+      "domain-removed",
+      ["removeDomain", "site_trip", "trip.example.net"],
     ],
     [{ do: "refresh", source: "trains" }, "refreshed", ["refresh", "site_trip", "trains"]],
     [{ do: "refresh", source: "weather" }, "refresh-failed", ["refresh", "site_trip", "weather"]],
@@ -364,7 +384,7 @@ describe("other pages", () => {
     expect(begun.headers.get("location")).toBe(`${ORIGIN}/signin?link=link_new`);
     expect(server.calls).toEqual([["signInLinkFor", "ba@example.com", "/invites/good"]]);
 
-    server.context.services.auth.signInLinkFor = async () => null;
+    server.accounts.signInLinkFor = async () => null;
     const known = await post(server, "/invites/good", {});
     expect(known.headers.get("location")).toBe("/signin?return=%2Finvites%2Fgood");
     expect((await get(server, "/invites/old")).status).toBe(404);

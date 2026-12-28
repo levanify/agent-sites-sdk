@@ -10,6 +10,7 @@ import type { Context } from "../platform.ts";
 import { INSTRUCTIONS } from "./guide.ts";
 import { dataTools } from "./tools/data.ts";
 import { fileTools } from "./tools/files.ts";
+import { previewTools, registerPreview } from "./tools/preview.ts";
 import { siteTools } from "./tools/sites.ts";
 
 /** The HTTP layer stops larger bodies first; without this the SDK would stop at 4 MB. */
@@ -36,7 +37,9 @@ export async function handleMcp(context: Context, request: Request): Promise<Res
       origin,
     );
   const agent = await context.services.auth.currentAgent(request);
-  const response = agent ? await serve(context, agent, request) : context.services.auth.challenge();
+  const response = agent
+    ? await serve(context, agent, request)
+    : await context.services.auth.challenge();
   return withCors(response, origin);
 }
 
@@ -101,7 +104,8 @@ function createServer(context: Context, agent: AgentActor): McpServer {
     { name: "agent-sites", title: "Agent Sites", version: "0.1.0" },
     { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } },
   );
-  for (const register of [...siteTools, ...fileTools, ...dataTools])
+  for (const register of [...siteTools, ...fileTools, ...dataTools, ...previewTools])
     register(server, { context, agent });
+  registerPreview(server);
   return server;
 }

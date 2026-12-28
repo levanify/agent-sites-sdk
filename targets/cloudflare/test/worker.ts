@@ -8,7 +8,7 @@ import { type Bindings, createPorts } from "../src/ports.ts";
 export { SiteData } from "../src/site-data.ts";
 
 const bindings = env as unknown as Bindings & { EMPTY_DB: D1Database };
-const { control, siteData, blobs } = createPorts(bindings);
+const { control, siteData, nextChange, blobs } = createPorts(bindings);
 
 export default {
   async fetch(request: Request): Promise<Response> {
@@ -21,6 +21,8 @@ export default {
       const bytes = request.method === "GET" ? await blobs.get(name) : new Uint8Array();
       return new Response(bytes as BodyInit | null, { status: bytes ? 200 : 404 });
     }
+    if (pathname === "/wait")
+      return Response.json(await nextChange(name, Number(searchParams.get("ms"))));
     const db = { "/control": control, "/empty": d1Sql(bindings.EMPTY_DB) }[pathname];
     try {
       return Response.json(

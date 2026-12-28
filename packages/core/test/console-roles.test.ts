@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { handleConsole } from "../src/console/index.tsx";
 import type { UserActor } from "../src/contracts.ts";
 import { createSources } from "../src/sources/index.ts";
+import { createWebhooks } from "../src/webhooks/index.ts";
 import { ann, bob, eve, manifest, setup as sites, start } from "./sites-support.ts";
 import { testConfig } from "./support.ts";
 
@@ -12,6 +13,7 @@ async function setup() {
   let user: UserActor = ann;
   context.services.auth.currentUser = async () => user;
   context.services.sources = createSources(context);
+  context.services.webhooks = createWebhooks(context);
   const send = (as: UserActor, path: string, init?: RequestInit) => {
     user = as;
     return handleConsole(context, new Request(testConfig.appOrigin + path, init));

@@ -42,8 +42,8 @@ describe("who can open a site", () => {
     expect((await sites.get(visitor, site.id)).role).toBe("viewer");
     await expect(sites.get(eve, site.id, "editor")).rejects.toMatchObject({ code: "not_found" });
     expect(await sites.list(eve)).toEqual([]);
-    expect(await sites.unchecked.membership(site.id, eve.userId)).toBeNull();
-    expect(await sites.unchecked.membership(site.id, ann.userId)).toBe("owner");
+    expect(await sites.unchecked.membership(site.id, eve)).toBeNull();
+    expect(await sites.unchecked.membership(site.id, ann)).toBe("owner");
     await sites.setVisibility(ann, site.id, "private");
     await expect(sites.get(eve, site.id)).rejects.toMatchObject({ code: "not_found" });
   });
@@ -397,15 +397,15 @@ describe("members and invites", () => {
     for (const role of ["viewer", "editor", null] as const)
       await expect(sites.setMember(ann, id, bob.userId, role)).rejects.toMatchObject(refused);
     await sites.invite(ann, id, { email: bob.email, role: "editor" });
-    expect(await sites.unchecked.membership(id, bob.userId)).toBeNull();
+    expect(await sites.unchecked.membership(id, bob)).toBeNull();
 
     await share(id, bob, "viewer");
     await sites.setMember(ann, id, bob.userId, "editor");
-    expect(await sites.unchecked.membership(id, bob.userId)).toBe("editor");
+    expect(await sites.unchecked.membership(id, bob)).toBe("editor");
     // Removed while the owner still has the old list open.
     await sites.setMember(ann, id, bob.userId, null);
     await expect(sites.setMember(ann, id, bob.userId, "editor")).rejects.toMatchObject(refused);
-    expect(await sites.unchecked.membership(id, bob.userId)).toBeNull();
+    expect(await sites.unchecked.membership(id, bob)).toBeNull();
   });
 
   test("an invite works once, for seven days, for the invited address only", async () => {

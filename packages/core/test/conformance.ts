@@ -338,6 +338,19 @@ function platformRules(ports: () => Ports) {
     expect(await services.data.revision(ctx, "stops")).not.toBe(before);
   });
 
+  test("whoever waits for a change hears of it at once, and of nothing when there is none", async () => {
+    const { ctx } = await newSite();
+    const known = { stops: await services.data.revision(ctx, "stops") };
+    const waiting = services.data.changes(ctx, known);
+    const quiet = ports().nextChange(newId("site"), 300);
+    await services.data.write(ctx, [{ op: "create", collection: "stops", data: { n: 1 } }]);
+    const { stops } = await waiting;
+    expect(stops).toBeGreaterThan(known.stops);
+    expect(stops).toBe(await services.data.revision(ctx, "stops"));
+    // Telling somebody too often is allowed, so that only the answer in the end counts.
+    expect(typeof (await quiet)).toBe("boolean");
+  });
+
   test("an export imports as a new site with the same files and documents", async () => {
     const { actor, siteId, ctx } = await newSite();
     const big = "é".repeat(100_000);

@@ -1,18 +1,28 @@
-import { describeAccess, type Manifest, secretsUsed } from "@agent-sites/format";
+import {
+  describeAccess,
+  hostOf,
+  hostsNeeded,
+  type Manifest,
+  secretsNeeded,
+} from "@agent-sites/format";
 import type { Child } from "hono/jsx";
 import { atLeast } from "../../actors.ts";
 import type {
   ActivityEntry,
   CollectionStats,
+  Domain,
   Member,
   SecretSummary,
   SiteWithRole,
+  Snapshot,
   SourceStatus,
   VersionSummary,
   Visibility,
+  WebhookStatus,
 } from "../../contracts.ts";
 import { SiteError } from "../../errors.ts";
-import { Field, htmlPage } from "../layout.tsx";
+import { SHARE_SCRIPT } from "../../http/sharing.ts";
+import { Copy, Field, htmlPage } from "../layout.tsx";
 import {
   Act,
   capital,
@@ -62,13 +72,16 @@ interface Loaded {
   approved: string[];
   stats: CollectionStats[];
   sources: SourceStatus[];
+  webhooks: WebhookStatus[];
+  domains: Domain[];
+  snapshots: Snapshot[];
   /** Null for editors, who may not list them. */
   secrets: SecretSummary[] | null;
   activity: ActivityEntry[];
 }
 
 async function load({ services, user }: Visit, id: string): Promise<Loaded> {
-  const { sites, data, sources } = services;
+  const { sites, data, sources, webhooks } = services;
   const site = await sites.get(user, id);
   const editor = atLeast(site.role, "editor");
   const manifest = async (number: number | null) =>
@@ -86,26 +99,34 @@ async function load({ services, user }: Visit, id: string): Promise<Loaded> {
       approved: [],
       stats: [],
       sources: [],
+      webhooks: [],
+      domains: [],
+      snapshots: [],
       secrets: null,
       activity: [],
     };
-  const [history, members, approved, stats, status, secrets, activity] = await Promise.all([
-    sites.history(user, site.id),
-    sites.members(user, site.id),
-    sites.unchecked.approvedHosts(site.id),
-    draft
-      ? data.stats({
-          siteId: site.id,
-          manifest: draft,
-          actor: user,
-          membership: site.membership,
-        })
-      : Promise.resolve([]),
-    sources.status(user, site.id),
-    site.role === "owner" ? sources.listSecrets(user, site.id) : null,
-    sites.activity(user, site.id),
-  ]);
-  return { ...base, history, members, approved, stats, sources: status, secrets, activity };
+  const [history, members, approved, stats, status, hooks, domains, snapshots, secrets, activity] =
+    await Promise.all([
+      sites.history(user, site.id),
+      sites.members(user, site.id),
+      sites.unchecked.approvedHosts(site.id),
+      draft
+        ? data.stats({
+            siteId: site.id,
+            manifest: draft,
+            actor: user,
+            membership: site.membership,
+          })
+        : Promise.resolve([]),
+      sources.status(user, site.id),
+      webhooks.status(user, site.id),
+      sites.domains(user, site.id),
+      services.snapshots.list(user, site.id),
+      site.role === "owner" ? sources.listSecrets(user, site.id) : null,
+      sites.activity(user, site.id),
+    ]);
+  const statuses = { sources: status, webhooks: hooks, domains, snapshots };
+  return { ...base, history, members, approved, stats, ...statuses, secrets, activity };
 }
 
 export const sitePage =
@@ -120,6 +141,7 @@ export const sitePage =
       title: site.name,
       user: visit.viewer,
       tab: "sites",
+      script: visit.config.access && SHARE_SCRIPT,
       children: (
         <>
           <Flash url={visit.url} />
@@ -134,13 +156,14 @@ export const sitePage =
               <a href="#sharing">Sharing</a>
               <a href="#versions">Versions</a>
               <a href="#data">Data</a>
-              <a href="#sources">Sources</a>
+              <a href="#sources">Sources and webhooks</a>
               <a href="#hosts">Outside hosts</a>
               <a href="#activity">Activity</a>
+              {site.role === "owner" && <a href="#domains">Domains</a>}
               <a href="#manage">Download and settings</a>
             </nav>
           )}
-          <Sharing {...props} />
+          {visit.config.access ? <SharingWithAccess {...props} /> : <Sharing {...props} />}
           {editor && (
             <>
               <Versions {...props} />
@@ -150,6 +173,7 @@ export const sitePage =
               <Activity {...props} />
             </>
           )}
+          {site.role === "owner" && <Domains {...props} />}
           <Manage site={site} />
         </>
       ),
@@ -162,6 +186,13 @@ interface Props {
 }
 
 function Opening({ site }: { site: SiteWithRole }) {
+  if (site.role === "owner" && !site.membership)
+    return (
+      <p class="prose">
+        You see this as an admin of its organization. The site is not shared with you, so share it
+        with yourself to open it.
+      </p>
+    );
   const editor = site.role !== "viewer";
   if (site.liveVersion === null)
     return (
@@ -197,19 +228,32 @@ function Opening({ site }: { site: SiteWithRole }) {
 
 // ---------------------------------------------------------------------------------------------
 
-/** Hosts either manifest asks for: approving one before publishing avoids a broken page after. */
-const declaredHosts = ({ live, draft }: Loaded) => [
-  ...new Set([...(live?.hosts ?? []), ...(draft?.hosts ?? [])]),
-];
+const manifests = ({ live, draft }: Loaded) =>
+  [live, draft].filter((manifest) => manifest !== null);
 
-/** Secrets the sources refer to, with the one host each is for. */
-function neededSecrets({ live, draft }: Loaded): { name: string; host: string }[] {
-  const needed = new Map<string, string>();
-  for (const manifest of [draft, live])
-    for (const source of Object.values(manifest?.sources ?? {}))
-      for (const name of secretsUsed(source)) needed.set(name, new URL(source.url).hostname);
-  return [...needed].map(([name, host]) => ({ name, host }));
+/** Hosts either manifest asks for: approving one before publishing avoids a broken page after. */
+const declaredHosts = (page: Loaded) => [...new Set(manifests(page).flatMap(hostsNeeded))];
+
+/** What a host is for: the page loads from it, or webhooks send it what changes in collections. */
+function useOf(page: Loaded, host: string) {
+  const webhooks = manifests(page)
+    .flatMap((manifest) => Object.values(manifest.webhooks))
+    .filter((webhook) => hostOf(webhook) === host);
+  return {
+    loads: manifests(page).some(({ hosts }) => hosts.includes(host)),
+    receives: [...new Set(webhooks.map(({ collection }) => collection))],
+  };
 }
+
+/** Secrets that sources and webhooks refer to, with the one host each is for. */
+const neededSecrets = (page: Loaded): { name: string; host: string }[] => [
+  // The live version comes first, so where the two differ the draft decides.
+  ...new Map(
+    manifests(page)
+      .flatMap(secretsNeeded)
+      .map((secret) => [secret.name, secret]),
+  ).values(),
+];
 
 const missingSecrets = (page: Loaded) =>
   page.secrets
@@ -217,18 +261,29 @@ const missingSecrets = (page: Loaded) =>
     : [];
 
 function NeedsAttention({ page, visit }: Props) {
-  const { site, live, draft, approved, sources } = page;
+  const { site, live, draft, approved, sources, webhooks } = page;
   const owner = site.role === "owner";
   const items: Child[] = [];
 
-  for (const host of declaredHosts(page).filter((host) => !approved.includes(host)))
+  for (const host of declaredHosts(page).filter((host) => !approved.includes(host))) {
+    const { loads, receives } = useOf(page, host);
+    const until = owner ? "you allow" : "the owner allows";
     items.push(
       <li>
-        <p>
-          The page wants to load from <strong>{host}</strong>, an outside server. Until{" "}
-          {owner ? "you allow" : "the owner allows"} it, browsers block it. That server will see who
-          visits.
-        </p>
+        <div class="stack tight">
+          {loads && (
+            <p>
+              The page wants to load from <strong>{host}</strong>, an outside server. Until {until}{" "}
+              it, browsers block it. That server will see who visits.
+            </p>
+          )}
+          {receives.length > 0 && (
+            <p>
+              The site wants to send what changes in <strong>{receives.join(", ")}</strong> to{" "}
+              <strong>{host}</strong>, an outside server. Until {until} it, nothing is sent.
+            </p>
+          )}
+        </div>
         {owner && (
           <Act action="allow-host" values={{ host }} label={`Allow ${host}`}>
             Allow
@@ -236,18 +291,19 @@ function NeedsAttention({ page, visit }: Props) {
         )}
       </li>,
     );
+  }
   for (const { name, host } of missingSecrets(page))
     items.push(
       <li>
         <p>
-          <strong>{name}</strong> has not been entered. The site needs it to fetch data from {host}.
+          <strong>{name}</strong> has not been entered. The site needs it for {host}.
         </p>
         <a class="button" href={`#secret-${name}`}>
           Enter it
         </a>
       </li>,
     );
-  if (!owner && sources.some((source) => source.state === "waiting"))
+  if (!owner && page.sources.some((source) => source.state === "waiting"))
     items.push(
       <li>
         <p>A source is waiting for a secret. Only the owner of the site can enter it.</p>
@@ -262,6 +318,15 @@ function NeedsAttention({ page, visit }: Props) {
         <Act action="refresh" values={{ source: source.name }} label={`Refresh ${source.name}`}>
           Refresh now
         </Act>
+      </li>,
+    );
+  for (const { name, message, unsent } of webhooks.filter(({ state }) => state === "failed"))
+    items.push(
+      <li>
+        <p>
+          The webhook <strong>{name}</strong> could not be sent: {message}
+          {unsent > 0 && " It is tried again by itself."}
+        </p>
       </li>,
     );
   if (site.draftVersion > (site.liveVersion ?? 0)) {
@@ -317,11 +382,47 @@ const AccessList = ({ sentences }: { sentences: string[] }) => (
 
 // ---------------------------------------------------------------------------------------------
 
-function Sharing({ page, visit }: Props) {
-  const { site, live, draft, members } = page;
-  const owner = site.role === "owner";
+/** The dialog that all products connected to Agent Access have. Outsiders do not see who else has it. */
+function SharingWithAccess({ page, visit }: Props) {
+  const { site } = page;
+  const { identity } = visit.user;
+  const organization = identity?.organizations.find(({ id }) => id === site.organizationId);
+  return (
+    <Section id="sharing" title="Sharing">
+      <p>
+        {OPEN_TO[site.visibility]} can open it.
+        {organization
+          ? ` It belongs to ${organization.name}.`
+          : " It belongs to an organization you are not in."}
+      </p>
+      {organization && (
+        <agent-share src={`/sites/${site.id}/sharing`}>
+          {site.role === "owner" ? "Share" : "See who has access"}
+        </agent-share>
+      )}
+      <DataAccess page={page} />
+    </Section>
+  );
+}
+
+function DataAccess({ page: { live, draft } }: Pick<Props, "page">) {
   const manifest = live ?? draft;
   const sentences = manifest ? describeAccess(manifest) : [];
+  return (
+    <>
+      <h3>What they can do with its data</h3>
+      {sentences.length > 0 ? (
+        <AccessList sentences={sentences} />
+      ) : (
+        <p>{manifest ? "This site stores no data." : "That is known once it is published."}</p>
+      )}
+    </>
+  );
+}
+
+function Sharing({ page, visit }: Props) {
+  const { site, members } = page;
+  const owner = site.role === "owner";
   return (
     <Section id="sharing" title="Sharing">
       {owner ? (
@@ -351,12 +452,7 @@ function Sharing({ page, visit }: Props) {
         <p>{OPEN_TO[site.visibility]} can open it. Only the owner can change that.</p>
       )}
 
-      <h3>What they can do with its data</h3>
-      {sentences.length > 0 ? (
-        <AccessList sentences={sentences} />
-      ) : (
-        <p>{manifest ? "This site stores no data." : "That is known once it is published."}</p>
-      )}
+      <DataAccess page={page} />
 
       {members.length > 0 && (
         <>
@@ -506,7 +602,7 @@ const trackClass = (version: VersionSummary, site: SiteWithRole) =>
 
 // ---------------------------------------------------------------------------------------------
 
-function Data({ page: { site, draft, stats } }: Props) {
+function Data({ page: { site, draft, stats, snapshots }, visit }: Props) {
   return (
     <Section id="data" title="Data">
       {stats.length === 0 && <p>This site stores no data.</p>}
@@ -533,6 +629,36 @@ function Data({ page: { site, draft, stats } }: Props) {
           </li>
         ))}
       </ul>
+      {snapshots.length > 0 && (
+        <details>
+          <summary>Daily copies</summary>
+          <div class="inside stack">
+            <p class="prose">
+              All data of the site as it was. A copy is made once a day if something has changed.
+              {site.role !== "owner" && " The site's owner can bring one back."}
+            </p>
+            <ul class="list">
+              {snapshots.map(({ id, at, documents }) => (
+                <li>
+                  <div>
+                    <When at={at} now={visit.now} />, {count(documents, "entry", "entries")}
+                  </div>
+                  {site.role === "owner" && (
+                    <Act
+                      action="restore-data"
+                      values={{ snapshot: id }}
+                      label={`Bring back the copy of ${at.slice(0, 10)}`}
+                      confirm={`Replace all data of ${site.name} with this copy? What is there now is kept as a copy too.`}
+                    >
+                      Bring back
+                    </Act>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </details>
+      )}
     </Section>
   );
 }
@@ -540,10 +666,10 @@ function Data({ page: { site, draft, stats } }: Props) {
 // ---------------------------------------------------------------------------------------------
 
 function Sources({ page, visit }: Props) {
-  const { sources, secrets } = page;
+  const { sources, webhooks, secrets } = page;
   const missing = missingSecrets(page);
   return (
-    <Section id="sources" title="Sources">
+    <Section id="sources" title="Sources and webhooks">
       <p class="prose quiet">
         {sources.length
           ? "Data this server fetches for the site."
@@ -565,12 +691,33 @@ function Sources({ page, visit }: Props) {
           </li>
         ))}
       </ul>
+      {webhooks.length > 0 && (
+        <>
+          <h3>Webhooks</h3>
+          <p class="prose quiet">Services this server tells when data of the site changes.</p>
+          <ul class="list">
+            {webhooks.map((webhook) => (
+              <li>
+                <div class="stack tight">
+                  <h3>{webhook.name}</h3>
+                  <p>
+                    {capital(webhook.on.map((change) => CHANGE_WORDS[change]).join(", "))} in{" "}
+                    {webhook.collection}, to {webhook.host}.{" "}
+                    <WebhookState {...{ webhook, visit }} />
+                  </p>
+                  <small>{webhook.message}</small>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {secrets && (secrets.length > 0 || missing.length > 0 || sources.length > 0) && (
         <>
           <h3 id="secrets">Secrets</h3>
           <p class="prose quiet">
-            Keys the sources use. Each is sent to one host only, and nobody can read it back: not
-            you, not an agent, not the page.
+            Keys that sources and webhooks use. Each is sent to one host only, and nobody can read
+            it back: not you, not an agent, not the page.
           </p>
           {missing.map((secret) => (
             <SecretForm {...secret} />
@@ -589,7 +736,7 @@ function Sources({ page, visit }: Props) {
                   values={{ name: secret.name }}
                   look="text"
                   label={`Delete ${secret.name}`}
-                  confirm={`Delete ${secret.name}? Sources that use it stop working until you enter it again.`}
+                  confirm={`Delete ${secret.name}? Sources and webhooks that use it stop working until you enter it again.`}
                 >
                   Delete
                 </Act>
@@ -612,6 +759,30 @@ function Sources({ page, visit }: Props) {
       )}
     </Section>
   );
+}
+
+const CHANGE_WORDS = { create: "new entries", update: "changes", delete: "deletions" };
+
+function WebhookState({ webhook, visit }: { webhook: WebhookStatus; visit: Visit }) {
+  const last = webhook.lastRunAt && <When at={webhook.lastRunAt} now={visit.now} />;
+  switch (webhook.state) {
+    case "never_run":
+      return null;
+    case "ok":
+      return (
+        <>
+          <span class="live">Working.</span> Last sent {last}.
+        </>
+      );
+    case "failed":
+      return (
+        <>
+          <span class="failed">Failed</span> {last}. {webhook.unsent} still to send.
+        </>
+      );
+    case "waiting":
+      return <>{webhook.unsent} still to send.</>;
+  }
 }
 
 function SourceState({ source, now }: { source: SourceStatus; now: Date }) {
@@ -697,8 +868,8 @@ function Hosts({ page }: Props) {
     <Section id="hosts" title="Outside hosts">
       <p class="prose quiet">
         {hosts.length
-          ? "Servers the page loads things from, such as maps or fonts. Browsers block all others."
-          : "The page loads nothing from other servers."}
+          ? "Servers the page loads things from, such as maps or fonts, and servers that webhooks send to. All others are blocked."
+          : "The site uses no other servers."}
       </p>
       <ul class="list">
         {hosts.map((host) => {
@@ -716,9 +887,7 @@ function Hosts({ page }: Props) {
                   look={allowed ? "text" : undefined}
                   label={`${allowed ? "Remove" : "Allow"} ${host}`}
                   confirm={
-                    allowed
-                      ? `Stop the page loading from ${host}? Parts of it may break.`
-                      : undefined
+                    allowed ? `Stop using ${host}? Parts of the site may stop working.` : undefined
                   }
                 >
                   {allowed ? "Remove" : "Allow"}
@@ -768,7 +937,8 @@ function Activity({ page: { activity, members }, visit }: Props) {
 
 /** A new action does not compile until it has a sentence here. */
 function describe({ action, detail }: ActivityEntry, members: Member[]): string {
-  const person = (id: string) => members.find(({ userId }) => userId === id)?.name ?? "someone";
+  const person = (id: string, then = "someone") =>
+    members.find(({ userId }) => userId === id)?.name ?? then;
   switch (action) {
     case "site.created":
       return "created the site";
@@ -793,13 +963,19 @@ function describe({ action, detail }: ActivityEntry, members: Member[]): string 
     case "member.joined":
       return `joined as ${detail.role}`;
     case "member.changed":
-      return `made ${person(detail.userId)} ${detail.role}`;
+      return `gave ${person(detail.userId, detail.name)} the role of ${detail.role}`;
     case "member.removed":
       return `removed ${detail.name ?? person(detail.userId)}`;
     case "host.approved":
       return `allowed ${detail.host}`;
     case "host.withdrawn":
       return `stopped allowing ${detail.host}`;
+    case "data.restored":
+      return `brought back the data of ${detail.from.slice(0, 10)}`;
+    case "domain.connected":
+      return `connected the domain ${detail.host}`;
+    case "domain.removed":
+      return `disconnected the domain ${detail.host}`;
     case "source.refreshed":
       return `refreshed ${detail.source}${detail.state === "ok" ? "" : ", which did not work"}`;
     case "secret.saved":
@@ -807,6 +983,82 @@ function describe({ action, detail }: ActivityEntry, members: Member[]): string 
     case "secret.deleted":
       return `deleted the secret ${detail.name}`;
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+
+function Domains({ page: { site, domains } }: Props) {
+  const usual = new URL(site.url).hostname;
+  return (
+    <Section id="domains" title="Domains">
+      <p class="prose">
+        The site can also be served at a domain you own. Whoever runs this server has to set up a
+        certificate for it first.
+      </p>
+      {domains.length > 0 && (
+        <ul class="list">
+          {domains.map(({ host, record, verifiedAt }) => (
+            <li>
+              <div class="stack tight">
+                <h3>
+                  {verifiedAt ? (
+                    <a href={`${new URL(site.url).protocol}//${host}`}>{host}</a>
+                  ) : (
+                    host
+                  )}
+                </h3>
+                {verifiedAt ? (
+                  <small>Connected</small>
+                ) : (
+                  <>
+                    <p>Add these two records where you manage the domain, then check.</p>
+                    <dl>
+                      <dt>CNAME record for {host}</dt>
+                      <dd>
+                        <Copy text={usual} label={`the CNAME value for ${host}`} />
+                      </dd>
+                      <dt>TXT record for {record.name}</dt>
+                      <dd>
+                        <Copy text={record.value} label={`the TXT value for ${host}`} />
+                      </dd>
+                    </dl>
+                    <Act action="check-domain" values={{ host }} label={`Check ${host}`}>
+                      Check
+                    </Act>
+                  </>
+                )}
+              </div>
+              <Act
+                action="remove-domain"
+                values={{ host }}
+                look="text"
+                label={`Remove ${host}`}
+                confirm={verifiedAt ? `Stop serving ${site.name} at ${host}?` : undefined}
+              >
+                Remove
+              </Act>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form method="post" class="stack">
+        <Field
+          label="Domain"
+          name="host"
+          id="domain"
+          required
+          maxlength={253}
+          placeholder="www.example.com"
+          autocapitalize="none"
+          autocomplete="off"
+          hint="A name without www may need an ALIAS or A record in place of the CNAME."
+        />
+        <button type="submit" name="do" value="add-domain">
+          Add
+        </button>
+      </form>
+    </Section>
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -939,6 +1191,18 @@ async function change(visit: Visit, id: string, form: FormData): Promise<Respons
     case "remove-host":
       await sites.setHostApproval(user, id, text(form, "host", "the host"), false);
       return done(here, "blocked");
+    case "restore-data":
+      await services.snapshots.restore(user, id, text(form, "snapshot", "the copy"));
+      return done(here, "data-restored");
+    case "add-domain":
+      await sites.addDomain(user, id, text(form, "host", "the domain"));
+      return done(here, "domain-added");
+    case "check-domain":
+      await sites.checkDomain(user, id, text(form, "host", "the domain"));
+      return done(here, "domain-connected");
+    case "remove-domain":
+      await sites.removeDomain(user, id, text(form, "host", "the domain"));
+      return done(here, "domain-removed");
     case "refresh": {
       const status = await sources.refresh(user, id, text(form, "source", "the source"));
       return done(here, status.state === "ok" ? "refreshed" : "refresh-failed");

@@ -10,9 +10,10 @@ Unknown fields are refused, so spelling mistakes show up when you save.
 | `fallback` | File served when no file matches the address. Use `"index.html"` for a single-page app with its own routes. |
 | `collections` | Object of name -> collection. At most 50. |
 | `sources` | Object of name -> source. At most 20. See the topic "sources". |
+| `webhooks` | Object of name -> webhook. At most 10. See [below](#a-webhook). |
 | `hosts` | Other hosts the page loads scripts, styles, images, fonts or data from, as bare names: `["tile.openstreetmap.org"]`. At most 20. Browsers block them until a person approves each one in the console. |
 
-Names of collections and sources: lowercase letters, digits, `-` and `_`, starting with a letter, at most 63 characters.
+Names of collections, sources and webhooks: lowercase letters, digits, `-` and `_`, starting with a letter, at most 63 characters.
 
 ## A collection
 
@@ -46,6 +47,48 @@ First someone must be able to open the site: a private site opens only for peopl
 | `editor` | Editors and owners |
 
 Editors and owners always pass. The host enforces the rules; hiding a button in the page does not protect anything. A person can make a site public later without looking at site.json, so choose rules that are still right then: `viewer` stays with the people who were added, `anyone` does not.
+
+## A webhook
+
+Tells another service when people or agents change a collection. Use it for "email me when someone replies": point it at a service that takes JSON and does the rest.
+
+```json site.json
+{
+  "format": 1,
+  "name": "Dinner",
+  "collections": { "replies": { "access": { "read": "editor", "create": "anyone" } } },
+  "webhooks": {
+    "tell-the-kitchen": {
+      "url": "https://hooks.example.com/in/{{secret:HOOK_KEY}}",
+      "collection": "replies",
+      "on": ["create"]
+    }
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `url` | Required. An https address. May contain `{{secret:NAME}}` after the host. Put any key there that way, never in plain text. |
+| `collection` | Required. The collection to watch. |
+| `on` | Any of `"create"`, `"update"`, `"delete"`. Default `["create"]`. |
+| `headers` | Sent with each request. May contain secrets. |
+
+The service gets a POST with this JSON. Several changes that come close together arrive in one request:
+
+```js
+{
+  webhook: "tell-the-kitchen",
+  site: { id, name, url },
+  collection: "replies",
+  text: "Dinner: 1 added in replies. https://dinner.sites.example.com",
+  changes: [{ key, change: "create", id, at, document: { id, rev, data, createdAt, updatedAt, by } }],
+}
+```
+
+`document` is as it is when it is sent, and null once it is deleted. A change can arrive twice; its `key` is then the same.
+
+Webhooks work from the published version, and only after the site's owner allows the host in the console: tell them which data goes where. What cannot be sent is tried again for three days. `get_site` shows how the last attempt went. Refreshed sources and imports are not announced.
 
 ## Changing it later
 

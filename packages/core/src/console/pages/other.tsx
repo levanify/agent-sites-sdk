@@ -3,7 +3,17 @@ import { SiteError } from "../../errors.ts";
 import { siteOrigin } from "../../http/respond.ts";
 import type { Context } from "../../platform.ts";
 import { Field, htmlPage, type PageUser } from "../layout.tsx";
-import { Act, done, Flash, type PageHandler, redirect, signIn, text, When } from "./shared.tsx";
+import {
+  Act,
+  done,
+  Flash,
+  ownAccounts,
+  type PageHandler,
+  redirect,
+  signIn,
+  text,
+  When,
+} from "./shared.tsx";
 
 export const trashPage: PageHandler = async ({ services, user, viewer, url, now }, form) => {
   if (form) {
@@ -52,13 +62,18 @@ export const importPage: PageHandler = async ({ services, user, viewer }, form) 
     if (!(archive instanceof File) || !archive.size)
       throw new SiteError("invalid", "Choose the .tar.gz file of the site, then try again.");
     const name = form.get("name");
+    const organization = form.get("organization");
     const site = await services.transfer.importSite(
       user,
       new Uint8Array(await archive.arrayBuffer()),
-      { name: (typeof name === "string" && name.trim()) || undefined },
+      {
+        name: (typeof name === "string" && name.trim()) || undefined,
+        organization: typeof organization === "string" ? organization : undefined,
+      },
     );
     return done(`/sites/${site.id}`, "imported");
   }
+  const organizations = user.identity?.organizations ?? [];
   return htmlPage({
     title: "Import a site",
     user: viewer,
@@ -88,6 +103,16 @@ export const importPage: PageHandler = async ({ services, user, viewer }, form) 
             maxlength={100}
             hint="Leave empty to keep its name."
           />
+          {organizations.length > 1 && (
+            <div class="field">
+              <label for="organization">Organization</label>
+              <select id="organization" name="organization">
+                {organizations.map(({ id, name }) => (
+                  <option value={id}>{name}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <button type="submit" class="main">
             Import
           </button>
@@ -108,6 +133,7 @@ export async function invitePage(
   viewer: PageUser | null,
   form: FormData | null,
 ): Promise<Response> {
+  const accounts = ownAccounts(services);
   const path = `/invites/${token}`;
   if (form && user) {
     const site = await services.sites.acceptInvite(user, token);
@@ -119,8 +145,7 @@ export async function invitePage(
       "not_found",
       "This invitation was already used, withdrawn or has expired. Ask the person who sent it for a new one.",
     );
-  if (form)
-    return redirect((await services.auth.signInLinkFor(invitation.email, path)) ?? signIn(path));
+  if (form) return redirect((await accounts.signInLinkFor(invitation.email, path)) ?? signIn(path));
 
   const { siteName, email, role } = invitation;
   return htmlPage({

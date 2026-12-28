@@ -8,9 +8,11 @@ export interface PageUser {
   name: string;
   email: string;
   isAdmin?: boolean;
+  /** Address of Agent Access, when that has their account. */
+  accessUrl?: string;
 }
 
-export type Tab = "sites" | "connect" | "people" | "trash" | "reports";
+export type Tab = "sites" | "all" | "connect" | "people" | "trash" | "reports";
 
 interface PageProps {
   title: string;
@@ -22,6 +24,8 @@ interface PageProps {
   tab?: Tab;
   /** One short column, for a single decision such as signing in or allowing an agent. */
   narrow?: boolean;
+  /** Address of one more script, for this page only. */
+  script?: string;
   children?: Child;
 }
 
@@ -58,6 +62,11 @@ dialog.addEventListener("close", () => {
   if (dialog.returnValue === "yes") waiting.form.requestSubmit(waiting);
   waiting = undefined;
 });
+// Who can open the site is also said on the page, so it is loaded again once the dialog is closed.
+const share = document.querySelector("agent-share");
+share?.addEventListener("change", () => {
+  share.shadowRoot.querySelector("dialog").onclose = () => location.reload();
+});
 // A page that answers a form directly shows something once. Reloading it must not send the form again.
 if (document.querySelector("[data-once]")) history.replaceState(null, "", location.href);
 `;
@@ -69,7 +78,7 @@ const ICON =
   );
 
 /** A complete HTML document. The caller renders it with `htmlPage`. */
-export function Page({ title, user, nonce, tab, narrow, children }: PageProps) {
+export function Page({ title, user, nonce, tab, narrow, script, children }: PageProps) {
   return (
     <>
       {raw("<!doctype html>")}
@@ -114,22 +123,23 @@ export function Page({ title, user, nonce, tab, narrow, children }: PageProps) {
             </form>
           </dialog>
           <script nonce={nonce}>{raw(SCRIPT)}</script>
+          {script && <script type="module" nonce={nonce} src={script} />}
         </body>
       </html>
     </>
   );
 }
 
-const ADMIN_LINKS: [Tab, string, string][] = [
-  ["people", "/people", "People"],
-  ["reports", "/reports", "Reports"],
-];
-
 function Navigation({ user, tab }: { user: PageUser; tab?: Tab }) {
   const links: [Tab, string, string][] = [
     ["sites", "/", "Sites"],
     ["connect", "/connect", "Agents"],
-    ...(user.isAdmin ? ADMIN_LINKS : []),
+    ...(user.isAdmin
+      ? ([
+          user.accessUrl ? ["all", "/all", "All sites"] : ["people", "/people", "People"],
+          ["reports", "/reports", "Reports"],
+        ] as [Tab, string, string][])
+      : []),
     ["trash", "/trash", "Trash"],
   ];
   return (
@@ -165,6 +175,7 @@ export function pageHeaders(): { nonce: string; headers: Record<string, string> 
         "default-src 'none'",
         `script-src 'nonce-${nonce}'`,
         `style-src 'nonce-${nonce}'`,
+        "connect-src 'self'",
         "img-src data:",
         "form-action 'self'",
         "base-uri 'none'",

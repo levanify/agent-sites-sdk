@@ -2,7 +2,7 @@ import { getAuthTables } from "better-auth/db";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createAuth } from "../src/auth/index.ts";
 import { authSecret, createServer } from "../src/auth/server.ts";
-import type { AuthService, Services, UserActor } from "../src/contracts.ts";
+import type { AccountsService, AuthService, Services, UserActor } from "../src/contracts.ts";
 import { all } from "../src/db/sql.ts";
 import { createPlatform } from "../src/platform.ts";
 import type { Config, Outbound } from "../src/ports.ts";
@@ -18,6 +18,7 @@ const DAY = 24 * 60 * MINUTE;
 let ports: TestPorts;
 let config: Config;
 let auth: AuthService;
+let accounts: AccountsService;
 let services: Services;
 let deferred: Promise<unknown>[];
 
@@ -34,6 +35,7 @@ async function setup(options: Partial<Config> = {}, outbound?: Outbound) {
   ports.defer = (work) => void deferred.push(work);
   services = createPlatform(ports, config).services;
   auth = services.auth;
+  accounts = services.accounts as AccountsService;
 }
 
 beforeEach(async () => {
@@ -93,7 +95,7 @@ async function inviteTo(owner: UserActor, email: string, name = "Trip") {
 async function joinAsGuest(owner: UserActor, email = "gus@example.net") {
   const { site, page } = await inviteTo(owner, email);
   const browser = new Browser();
-  await browser.post(new URL((await auth.signInLinkFor(email, page)) as string).pathname);
+  await browser.post(new URL((await accounts.signInLinkFor(email, page)) as string).pathname);
   const guest = (await browser.user()) as UserActor;
   await services.sites.acceptInvite(guest, page.replace("/invites/", ""));
   return { browser, guest, site };
@@ -113,7 +115,7 @@ async function signInOwner(browser = new Browser()) {
 }
 /** Follow an admin's link as the person who received it. */
 async function signInMember(owner: UserActor, email = "mia@example.com") {
-  const { url } = await auth.createSignInLink(owner, { email, name: "Mia Member" });
+  const { url } = await accounts.createSignInLink(owner, { email, name: "Mia Member" });
   const browser = new Browser();
   await browser.post(new URL(url).pathname);
   return { browser, member: (await browser.user()) as UserActor };
@@ -140,7 +142,7 @@ describe("signing in", () => {
       ["email", "else@example.com"],
     ]);
     expect(await second.user()).toEqual(owner);
-    expect(await auth.listUsers(owner as UserActor)).toMatchObject([
+    expect(await accounts.listUsers(owner as UserActor)).toMatchObject([
       { email: "olive@example.com", isAdmin: true },
     ]);
 
@@ -192,7 +194,10 @@ describe("signing in", () => {
 
   test("forms from another origin, or from nowhere, are refused", async () => {
     const { browser, owner } = await signInOwner();
-    const { url } = await auth.createSignInLink(owner, { email: "mia@example.com", name: "Mia" });
+    const { url } = await accounts.createSignInLink(owner, {
+      email: "mia@example.com",
+      name: "Mia",
+    });
     for (const origin of ["https://evil.test", "http://notes.localhost:8787", "null", null])
       for (const path of ["/signin", "/signout", "/oauth2/consent", new URL(url).pathname])
         expect((await browser.post(path, ownerForm(), origin)).status, `${path} ${origin}`).toBe(
@@ -225,10 +230,13 @@ describe("signing in", () => {
 describe("sign-in links", () => {
   test("opening one changes nothing; continuing works once, within 7 days", async () => {
     const { owner } = await signInOwner();
-    const { url } = await auth.createSignInLink(owner, { email: "Mia@Example.com", name: "Mia" });
+    const { url } = await accounts.createSignInLink(owner, {
+      email: "Mia@Example.com",
+      name: "Mia",
+    });
     const path = new URL(url).pathname;
     for (let i = 0; i < 3; i++) expect((await new Browser().send(path)).status).toBe(200);
-    expect(await auth.findUserByEmail("mia@example.com")).toBeNull();
+    expect(await accounts.findUserByEmail("mia@example.com")).toBeNull();
 
     const tries = [new Browser(), new Browser()];
     await Promise.all(tries.map((browser) => browser.post(path)));
@@ -236,7 +244,7 @@ describe("sign-in links", () => {
     expect(users.filter(Boolean)).toMatchObject([{ email: "mia@example.com" }]);
     expect((await new Browser().send(path)).status).toBe(404);
 
-    const late = await auth.createSignInLink(owner, { email: "leo@example.com", name: "Leo" });
+    const late = await accounts.createSignInLink(owner, { email: "leo@example.com", name: "Leo" });
     setClock(7 * DAY + MINUTE);
     expect((await new Browser().post(new URL(late.url).pathname)).status).toBe(404);
   });
@@ -245,18 +253,20 @@ describe("sign-in links", () => {
     const { owner } = await signInOwner();
     const { member } = await signInMember(owner);
     const link = { email: "olive@example.com", name: "Olive" };
-    await expect(auth.createSignInLink(member, link)).rejects.toMatchObject({ code: "forbidden" });
-    await expect(auth.listUsers(member)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(accounts.createSignInLink(member, link)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(accounts.listUsers(member)).rejects.toMatchObject({ code: "forbidden" });
   });
 
   test("an invite makes a new account but never signs in to one that exists", async () => {
     const { owner } = await signInOwner();
     const forOwner = await inviteTo(owner, owner.email);
-    expect(await auth.signInLinkFor("Olive@example.com", forOwner.page)).toBeNull();
+    expect(await accounts.signInLinkFor("Olive@example.com", forOwner.page)).toBeNull();
 
     // Made before Mia's account existed, opened after.
     const { page } = await inviteTo(owner, "mia@example.com");
-    const early = (await auth.signInLinkFor("mia@example.com", page)) as string;
+    const early = (await accounts.signInLinkFor("mia@example.com", page)) as string;
     await signInMember(owner);
     const inviter = new Browser();
     const response = await inviter.post(new URL(early).pathname);
@@ -264,7 +274,7 @@ describe("sign-in links", () => {
     expect(await inviter.user()).toBeNull();
 
     const fresh = await inviteTo(owner, "new@example.com");
-    const link = (await auth.signInLinkFor("new@example.com", fresh.page)) as string;
+    const link = (await accounts.signInLinkFor("new@example.com", fresh.page)) as string;
     const guest = new Browser();
     expect(location(await guest.post(new URL(link).pathname))).toBe(`${APP}${fresh.page}`);
     expect(await guest.user()).toMatchObject({ email: "new@example.com" });
@@ -282,24 +292,24 @@ describe("sign-in links", () => {
       setClock(0);
       const { site, page } = await inviteTo(owner, email);
       setClock(MINUTE); // so the link outlasts the invite
-      const path = new URL((await auth.signInLinkFor(email, page)) as string).pathname;
+      const path = new URL((await accounts.signInLinkFor(email, page)) as string).pathname;
       expect((await new Browser().send(path)).status).toBe(200);
       await spoil(site.id);
       const browser = new Browser();
       expect((await browser.send(path)).status).toBe(404);
       expect((await browser.post(path)).status).toBe(404);
-      expect(await auth.findUserByEmail(email)).toBeNull();
+      expect(await accounts.findUserByEmail(email)).toBeNull();
     }
   });
 
   test("the owner's link takes an account back from whoever opened its invite first", async () => {
     const { owner } = await signInOwner();
     const { page } = await inviteTo(owner, "mia@example.com");
-    const invite = await auth.signInLinkFor("mia@example.com", page);
+    const invite = await accounts.signInLinkFor("mia@example.com", page);
     const inviter = new Browser();
     await inviter.post(new URL(invite as string).pathname);
     const intruder = (await inviter.user()) as UserActor;
-    const { key } = await auth.createApiKey(intruder, {
+    const { key } = await accounts.createApiKey(intruder, {
       name: "x",
       scopes: ["read"],
       siteIds: null,
@@ -328,7 +338,7 @@ describe("guests", () => {
     expect(guest.guest).toBe(true);
     const shared = await services.sites.create(owner, { name: "Payroll" });
     await services.sites.setVisibility(owner, shared.id, "organization");
-    const { key } = await auth.createApiKey(guest, {
+    const { key } = await accounts.createApiKey(guest, {
       name: "x",
       scopes: ["read", "write", "publish"],
       siteIds: null,
@@ -361,7 +371,7 @@ describe("guests", () => {
     const { guest, site } = await joinAsGuest(owner);
     const { member } = await signInMember(owner, guest.email);
     expect(member).toMatchObject({ userId: guest.userId, guest: false });
-    expect(await services.sites.unchecked.membership(site.id, member.userId)).toBe("viewer");
+    expect(await services.sites.unchecked.membership(site.id, member)).toBe("viewer");
     await services.sites.create(member, { name: "Mine" });
   });
 });
@@ -386,14 +396,18 @@ describe("removing a person", () => {
     });
     await services.sites.publish(member, theirs.id, 1);
     await services.sites.setVisibility(member, theirs.id, "public");
-    const { key } = await auth.createApiKey(member, { name: "x", scopes: ["read"], siteIds: null });
+    const { key } = await accounts.createApiKey(member, {
+      name: "x",
+      scopes: ["read"],
+      siteIds: null,
+    });
     const { clientId, access_token, refresh_token } = await connect(browser);
     const session = await auth.redeemSiteCode(
       theirs.id,
       await auth.createSiteCode(member.userId, theirs.id),
     );
     const code = await auth.createSiteCode(member.userId, theirs.id);
-    const link = await auth.createSignInLink(owner, { email: member.email, name: "Mia" });
+    const link = await accounts.createSignInLink(owner, { email: member.email, name: "Mia" });
     const byThem = await services.sites.invite(member, theirs.id, {
       email: "friend@example.com",
       role: "editor",
@@ -403,7 +417,7 @@ describe("removing a person", () => {
       role: "editor",
     });
 
-    await auth.removeUser(owner, member.userId);
+    await accounts.removeUser(owner, member.userId);
 
     expect(await browser.user()).toBeNull();
     expect(await agentWith(key)).toBeNull();
@@ -414,7 +428,7 @@ describe("removing a person", () => {
     expect((await new Browser().post(new URL(link.url).pathname)).status).toBe(404);
     for (const { url } of [byThem, forThem])
       expect(await services.sites.invitation(url.split("/").at(-1) as string)).toBeNull();
-    expect(await auth.listUsers(owner)).toMatchObject([{ id: owner.userId }]);
+    expect(await accounts.listUsers(owner)).toMatchObject([{ id: owner.userId }]);
 
     // Neither live for visitors nor trusted by the admin's agents, until the admin decides.
     await expect(services.sites.get(owner, theirs.id)).rejects.toMatchObject({ code: "not_found" });
@@ -440,15 +454,19 @@ describe("removing a person", () => {
   test("is for the admin, and never of the admin", async () => {
     const { owner } = await signInOwner();
     const { member } = await signInMember(owner);
-    await expect(auth.removeUser(member, owner.userId)).rejects.toMatchObject({
+    await expect(accounts.removeUser(member, owner.userId)).rejects.toMatchObject({
       code: "forbidden",
     });
-    await expect(auth.removeUser(member, member.userId)).rejects.toMatchObject({
+    await expect(accounts.removeUser(member, member.userId)).rejects.toMatchObject({
       code: "forbidden",
     });
-    await expect(auth.removeUser(owner, owner.userId)).rejects.toMatchObject({ code: "forbidden" });
-    await expect(auth.removeUser(owner, "user_gone")).rejects.toMatchObject({ code: "not_found" });
-    expect(await auth.listUsers(owner)).toHaveLength(2);
+    await expect(accounts.removeUser(owner, owner.userId)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(accounts.removeUser(owner, "user_gone")).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(await accounts.listUsers(owner)).toHaveLength(2);
   });
 });
 
@@ -456,7 +474,7 @@ describe("API keys", () => {
   test("work until revoked, are stored hashed, and note their use once a minute", async () => {
     const { owner } = await signInOwner();
     const { member } = await signInMember(owner);
-    const { key, connection } = await auth.createApiKey(owner, {
+    const { key, connection } = await accounts.createApiKey(owner, {
       name: "Nightly import",
       scopes: ["publish", "read"],
       siteIds: ["site_1"],
@@ -479,7 +497,7 @@ describe("API keys", () => {
 
     const lastUsed = async () => {
       await Promise.all(deferred);
-      return (await auth.connections(owner))[0]?.lastUsedAt;
+      return (await accounts.connections(owner))[0]?.lastUsedAt;
     };
     expect(await lastUsed()).toBe(START.toISOString());
     setClock(MINUTE / 2);
@@ -489,11 +507,13 @@ describe("API keys", () => {
     await agentWith(key);
     expect(await lastUsed()).toBe(ports.clock.toISOString());
 
-    await expect(auth.revoke(member, connection.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(accounts.revoke(member, connection.id)).rejects.toMatchObject({
+      code: "not_found",
+    });
     expect(await agentWith(key)).not.toBeNull();
-    await auth.revoke(owner, connection.id);
+    await accounts.revoke(owner, connection.id);
     expect(await agentWith(key)).toBeNull();
-    expect(await auth.connections(owner)).toEqual([]);
+    expect(await accounts.connections(owner)).toEqual([]);
   });
 });
 
@@ -631,7 +651,7 @@ async function connect(browser: Browser, scopes?: string[]) {
 
 describe("OAuth for MCP clients", () => {
   test("the whole way from a 401 to a revoked connection", async () => {
-    const refused = auth.challenge();
+    const refused = await auth.challenge();
     expect(refused.status).toBe(401);
     const wanted = refused.headers.get("www-authenticate") ?? "";
     expect(wanted).toContain('scope="read write publish"');
@@ -682,7 +702,7 @@ describe("OAuth for MCP clients", () => {
 
     const { body } = await exchange(clientId, back.searchParams.get("code"));
     expect(body.expires_in).toBeLessThanOrEqual(3600);
-    const [connection] = await auth.connections((await browser.user()) as UserActor);
+    const [connection] = await accounts.connections((await browser.user()) as UserActor);
     expect(connection).toMatchObject({ kind: "oauth", name: "Claude Code", siteIds: null });
     expect(await agentWith(body.access_token)).toMatchObject({
       email: "olive@example.com",
@@ -699,7 +719,7 @@ describe("OAuth for MCP clients", () => {
     expect(renewed.body.refresh_token).not.toBe(body.refresh_token);
     expect(await agentWith(renewed.body.access_token)).not.toBeNull();
 
-    await auth.revoke((await browser.user()) as UserActor, connection?.id as string);
+    await accounts.revoke((await browser.user()) as UserActor, connection?.id as string);
     expect(await agentWith(renewed.body.access_token)).toBeNull();
     expect((await refresh(clientId, renewed.body.refresh_token)).status).toBe(400);
   });
@@ -914,8 +934,8 @@ describe("OAuth for MCP clients", () => {
     const path = await authorizePath(clientId);
     const pending = (await allow(browser, path)).searchParams.get("code");
     const crossing = (await allow(browser, path)).searchParams.get("code");
-    const [connection] = await auth.connections(owner);
-    await auth.revoke(owner, connection?.id as string);
+    const [connection] = await accounts.connections(owner);
+    await accounts.revoke(owner, connection?.id as string);
     const crossed = await exchange(clientId, crossing);
 
     const back = await allow(browser, path);
@@ -985,7 +1005,7 @@ describe("links an agent made", () => {
     const { owner } = await signInOwner();
     const site = await withSite(owner);
     const scopes = ["read", "write"] as ("read" | "write")[];
-    const { key, connection } = await auth.createApiKey(owner, {
+    const { key, connection } = await accounts.createApiKey(owner, {
       name: "x",
       scopes,
       siteIds: null,
@@ -997,7 +1017,7 @@ describe("links an agent made", () => {
 
     await expect(
       services.transfer.receiveUpload(up, async () => {
-        await auth.revoke(owner, connection.id);
+        await accounts.revoke(owner, connection.id);
         return archive;
       }),
     ).rejects.toMatchObject(forbidden);
@@ -1022,13 +1042,13 @@ describe("links an agent made", () => {
     });
     expect((await services.transfer.sendDownload(first.down)).status).toBe(200);
 
-    const [connection] = await auth.connections(member);
-    await auth.revoke(member, connection?.id as string);
+    const [connection] = await accounts.connections(member);
+    await accounts.revoke(member, connection?.id as string);
     await allow(hers, await authorizePath(clientId));
     await expect(services.transfer.sendDownload(first.down)).rejects.toMatchObject(forbidden);
 
     const own = await services.transfer.createDownload(member, site.id, { includeData: true });
-    await auth.removeUser(owner, member.userId);
+    await accounts.removeUser(owner, member.userId);
     await expect(
       services.transfer.sendDownload(own.url.split("/").at(-1) as string),
     ).rejects.toMatchObject(forbidden);
@@ -1086,16 +1106,16 @@ describe("client registration", () => {
     const { clientId } = await connect(browser);
     setClock(5 * DAY);
     const again = await signInOwner();
-    const [connection] = await auth.connections(owner);
-    await auth.revoke(owner, connection?.id as string);
+    const [connection] = await accounts.connections(owner);
+    await accounts.revoke(owner, connection?.id as string);
     await register();
     await Promise.all(deferred);
     // The app still has its client id.
     const back = await allow(again.browser, await authorizePath(clientId));
     expect((await exchange(clientId, back.searchParams.get("code"))).status).toBe(200);
 
-    const [next] = await auth.connections(owner);
-    await auth.revoke(owner, next?.id as string);
+    const [next] = await accounts.connections(owner);
+    await accounts.revoke(owner, next?.id as string);
     setClock(6 * DAY + MINUTE);
     const last = await register();
     await Promise.all(deferred);
@@ -1334,7 +1354,7 @@ describe("sign-in through an OpenID provider", () => {
     const page = await browser.send(location(response));
     expect(await page.text()).toContain(reason);
     expect(await browser.user()).toBeNull();
-    expect(await auth.findUserByEmail(claims.email as string)).toBeNull();
+    expect(await accounts.findUserByEmail(claims.email as string)).toBeNull();
   });
 
   test("a site cannot plant the cookie that ties a sign-in to a browser", async () => {
@@ -1370,13 +1390,16 @@ describe("sign-in through an OpenID provider", () => {
   test("invites do not sign anyone in, even those sent before it was turned on", async () => {
     const { owner } = await signInOwner();
     const { page } = await inviteTo(owner, "new@example.com");
-    const link = (await auth.signInLinkFor("new@example.com", page)) as string;
-    auth = createAuth({ ports, config: { ...config, oidc }, services });
-    expect(await auth.signInLinkFor("new@example.com", page)).toBeNull();
+    const link = (await accounts.signInLinkFor("new@example.com", page)) as string;
+    ({ auth, accounts } = createAuth({
+      ...{ ports, services, access: null },
+      config: { ...config, oidc },
+    }));
+    expect(await accounts.signInLinkFor("new@example.com", page)).toBeNull();
     const browser = new Browser();
     await browser.post(new URL(link).pathname);
     expect(await browser.user()).toBeNull();
-    expect(await auth.findUserByEmail("new@example.com")).toBeNull();
+    expect(await accounts.findUserByEmail("new@example.com")).toBeNull();
   });
 });
 

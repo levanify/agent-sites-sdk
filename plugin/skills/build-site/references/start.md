@@ -4,6 +4,7 @@ A site is a folder of static files (HTML, CSS, JavaScript, images) with a `site.
 
 - **collections**: JSON documents the page can read and write, each with rules for who may do what
 - **sources**: data the host fetches from an API on a schedule and puts in a collection
+- **webhooks**: other services the host tells when data changes, such as a new form entry
 - **hosts**: other servers the page may load things from, once a person approves them
 
 There is no server code and no build step: files are served as you save them. Plain HTML, CSS and JavaScript modules are enough for most sites. If you use a bundler, upload its output.
@@ -11,7 +12,7 @@ There is no server code and no build step: files are served as you save them. Pl
 ## Steps
 
 1. `create_site` with all the files, or with `starter: "tracker"` for a working shared list to adapt. You get version 1 as a draft.
-2. Open the draft URL if you can, or ask the person to. It works for signed-in editors only.
+2. Look at it: open the draft URL if you have a browser, and show the person with `preview_site`. The draft URL works for signed-in editors only.
 3. Change it with `edit_files`: small replacements, with `base_version` set to the newest version. Every edit makes a new draft version.
 4. Fill collections with `write_data`. Do not put data that will change into the HTML.
 5. `publish_site` when the person wants it live. Tell them what the reply says about who can open it.
@@ -111,10 +112,12 @@ The "tracker" starter is a fuller example, with editing, undo and conflicts. Rea
 ## Not possible in this version
 
 - Code on the server, server-side rendering, or logic that must stay secret. Everything in the page can be read by whoever opens it.
-- Sending email or notifications, receiving webhooks, taking payments.
+- Receiving webhooks, sending email by itself, taking payments. A webhook can tell a service that sends email or chat messages.
 - File uploads by visitors. Keep small text or a link in a document instead.
 - Secrets in the page. A key can only be used in a source, which the host calls.
-- Live push. `watch` checks every few seconds, which suits lists and forms, not fast games.
-- Custom domains, service workers, and embedding the site in a page on another domain.
+- Fast games. `watch` shows what others change at once, but at most once a second.
+- Service workers, and embedding the site in a page on another domain.
+
+A domain of their own is possible: the site's owner connects it in the console, under Domains.
 
 If the person needs one of these, say so before building, and offer the closest thing that works.

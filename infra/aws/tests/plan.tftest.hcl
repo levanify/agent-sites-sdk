@@ -174,6 +174,33 @@ run "company_settings" {
   }
 }
 
+run "agent_access" {
+  command = plan
+
+  variables {
+    agent_access = {
+      url        = "https://access.example.com"
+      id         = "sites"
+      secret_arn = "arn:aws:secretsmanager:eu-west-1:123456789012:secret:access"
+    }
+  }
+
+  assert {
+    condition = {
+      for item in jsondecode(aws_ecs_task_definition.this.container_definitions)[0].environment : item.name => item.value if startswith(item.name, "AGENT_ACCESS_")
+      } == {
+      AGENT_ACCESS_URL = "https://access.example.com"
+      AGENT_ACCESS_ID  = "sites"
+    }
+    error_message = "The settings must reach the container, without the secret."
+  }
+
+  assert {
+    condition     = contains(jsondecode(aws_ecs_task_definition.this.container_definitions)[0].secrets, { name = "AGENT_ACCESS_SECRET", valueFrom = var.agent_access.secret_arn })
+    error_message = "The secret must come from Secrets Manager."
+  }
+}
+
 run "rejects_sites_on_the_console_domain" {
   command = plan
 

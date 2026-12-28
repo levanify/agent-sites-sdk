@@ -1,6 +1,6 @@
 /** The same paths as http.test.ts, with every real service behind them. */
 import { beforeEach, expect, it } from "vitest";
-import type { UserActor } from "../src/contracts.ts";
+import type { AccountsService, UserActor } from "../src/contracts.ts";
 import { createPlatform, type Platform } from "../src/platform.ts";
 import { Browser, httpsConfig } from "./http-support.ts";
 import { type TestPorts, testPorts } from "./support.ts";
@@ -90,6 +90,39 @@ it("opens a private site and its draft through the console session, until access
   expect((await owner.open(`${site.origin}/`)).status).toBe(404);
 });
 
+it("answers an open page once something changes, with what its reader may know", async () => {
+  const site = await publish("trip");
+  await platform.services.sites.setVisibility(actor, site.id, "public");
+  const data = `${site.origin}/_sites/data`;
+  const since = (known: unknown, browser = newBrowser()) =>
+    browser.once(`${data}?since=${encodeURIComponent(JSON.stringify(known))}`);
+  // Never heard of anything: answered at once. Null: not theirs to read, or not there.
+  expect(await (await since({ stops: -1, secrets: -1 })).json()).toEqual({
+    revisions: { stops: 0, secrets: null },
+  });
+
+  const waiting = since({ stops: 0, secrets: null });
+  const create = { op: "create", collection: "stops", data: { day: 2 } };
+  await newBrowser().once(data, write(site.origin, [create]));
+  const { revisions } = (await (await waiting).json()) as { revisions: Record<string, number> };
+  expect(revisions).toEqual({ stops: expect.any(Number), secrets: null });
+  expect(revisions.stops).toBeGreaterThan(0);
+
+  for (const wrong of [
+    "x",
+    { stops: "1" },
+    Object.fromEntries(
+      Array(51)
+        .fill(0)
+        .map((_, i) => [`c${i}`, 0]),
+    ),
+  ])
+    expect((await since(wrong)).status).toBe(400);
+  await platform.services.sites.setVisibility(actor, site.id, "private");
+  expect((await since({ stops: revisions.stops })).status).toBe(401);
+  expect((await since({ stops: revisions.stops }, owner)).status).not.toBe(200);
+});
+
 it("lets visitors of a public site write under its rules and limits, and report it", async () => {
   const site = await publish("trip");
   await platform.services.sites.setVisibility(actor, site.id, "public");
@@ -130,7 +163,7 @@ it("lets visitors of a public site write under its rules and limits, and report 
 
 it("moves a site out and in again over the transfer links", async () => {
   const site = await publish("trip");
-  const { auth, transfer } = platform.services;
+  const { accounts, transfer } = platform.services;
   const link = await transfer.createDownload(actor, site.id, { includeData: false });
   const archive = new Uint8Array(await (await newBrowser().once(link.url)).arrayBuffer());
 
@@ -146,7 +179,7 @@ it("moves a site out and in again over the transfer links", async () => {
   });
   expect((await newBrowser().once(upload.url, put)).ok).toBe(false);
 
-  const { key } = await auth.createApiKey(actor, {
+  const { key } = await (accounts as AccountsService).createApiKey(actor, {
     name: "CLI",
     scopes: ["read", "write"],
     siteIds: null,
@@ -164,4 +197,87 @@ it("moves a site out and in again over the transfer links", async () => {
     visibility: "private",
     role: "owner",
   });
+});
+
+it("serves a site at a domain once its DNS proves whose it is, sign-in included", async () => {
+  const { sites } = platform.services;
+  const site = await publish("trip");
+  const domain = "https://www.trip.example.org";
+  const HOST = "www.trip.example.org";
+  const prove = async (id: string) => {
+    const record = (await sites.domains(actor, id)).find(({ host }) => host === HOST)?.record;
+    if (!record) throw new Error("The domain was not added.");
+    ports.dns.set(record.name, ["something else", record.value]);
+  };
+  const certificate = async (name: string, from = "http://10.0.0.7") =>
+    (await platform.fetch(new Request(`${from}/_sites/domain-check?domain=${name}`))).status;
+
+  await sites.addDomain(actor, site.id, "HTTPS://WWW.Trip.example.org/some/page");
+  await expect(sites.checkDomain(actor, site.id, HOST)).rejects.toThrow("There is no TXT record");
+  expect((await owner.open(`${domain}/`)).status).toBe(404);
+  expect(await certificate(HOST)).toBe(404);
+
+  await prove(site.id);
+  await sites.checkDomain(actor, site.id, HOST);
+  expect([await certificate(HOST), await certificate("trip.example-sites.com")]).toEqual([
+    200, 404,
+  ]);
+  expect(await certificate("trip")).toBe(404);
+  // Whoever sets up the proxy may as well give the console's address.
+  expect(await certificate(HOST, APP)).toBe(200);
+  expect(await certificate("unknown.example.org", APP)).toBe(404);
+
+  // A private site sends to the console and back to the domain, not to its usual address.
+  const page = await owner.open(`${domain}/days/?x=1`);
+  expect(await page.text()).toBe("Days");
+  expect(new URL(owner.visited.at(-1) as string).href).toBe(`${domain}/days/?x=1`);
+  expect(await (await owner.once(`${domain}/_sites/me`)).json()).toMatchObject({ role: "owner" });
+  expect(await (await newBrowser().open(`${domain}/`)).text()).not.toContain("Live");
+
+  // Pages there write to their own origin only.
+  await sites.setVisibility(actor, site.id, "public");
+  const create = { op: "create", collection: "stops", data: { day: 2 } };
+  const post = (origin: string) =>
+    newBrowser().once(`${domain}/_sites/data`, write(origin, [create]));
+  expect([(await post(domain)).status, (await post(site.origin)).status]).toEqual([200, 403]);
+
+  // Whoever the DNS names now has it, and only they.
+  const other = await publish("other", "Other");
+  await sites.addDomain(actor, other.id, HOST);
+  expect(await (await newBrowser().open(`${domain}/`)).text()).toBe("<h1>Live</h1>");
+  await prove(other.id);
+  await sites.checkDomain(actor, other.id, HOST);
+  expect(await (await newBrowser().open(`${domain}/`)).text()).not.toContain("Live");
+  expect(await sites.domains(actor, site.id)).toEqual([]);
+
+  await sites.trash(actor, other.id);
+  expect((await newBrowser().open(`${domain}/`)).status).toBe(404);
+  await sites.restore(actor, other.id);
+  await sites.removeDomain(actor, other.id, HOST);
+  expect((await newBrowser().open(`${domain}/`)).status).toBe(404);
+});
+
+it("refuses domains that are not somebody's own", async () => {
+  const { sites } = platform.services;
+  const site = await publish("trip");
+  for (const wrong of [
+    "example.com", // The console is at app.example.com.
+    "app.example.com",
+    "example-sites.com",
+    "other.example-sites.com",
+    "localhost",
+    "10.0.0.7",
+    "intranet",
+    "",
+    "a b.example.org",
+  ])
+    await expect(sites.addDomain(actor, site.id, wrong), wrong).rejects.toThrow();
+  const agent = { ...actor, kind: "agent", scopes: ["read", "write", "publish"], siteIds: null };
+  await expect(
+    sites.addDomain(agent as never, site.id, "www.trip.example.org"),
+  ).rejects.toMatchObject({ code: "forbidden" });
+  await sites.addDomain(actor, site.id, "münchen.example.org");
+  expect((await sites.domains(actor, site.id)).map(({ host }) => host)).toEqual([
+    "xn--mnchen-3ya.example.org",
+  ]);
 });

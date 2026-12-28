@@ -41,7 +41,7 @@ export function readSettings(env: Env): Settings {
     dataDir,
     databaseUrl: env.DATABASE_URL || undefined,
     blobs: readBlobs(env),
-    showOwnerKey: !production && isLocalHost(new URL(config.appOrigin).hostname),
+    showOwnerKey: !production && !config.access && isLocalHost(new URL(config.appOrigin).hostname),
   };
 }
 

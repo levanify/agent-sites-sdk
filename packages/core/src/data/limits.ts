@@ -25,6 +25,77 @@ export async function limitStrangers(ports: Ports, ctx: DataContext, add: number
     );
 }
 
+/** Reading, for one network a minute, or for one person's agents. */
+const READS = { ms: 20_000, atOnce: 8 };
+/** What a read counts for at least: a database that answers at once still has work with it. */
+const LEAST_MS = 5;
+
+/**
+ * Limits how much of the database people without a role may use for reading. Counts time and not
+ * requests, because a whole office may watch a small site from one address, while a few queries on a
+ * huge one keep a database busy. Each server counts for itself: counting together would cost about as
+ * much as most reads do.
+ */
+export class ReadBudget {
+  readonly #now: () => Date;
+  #minute = "";
+  #spent = new Map<string, number>();
+  readonly #lines = new Map<string, { running: number; waiting: (() => void)[] }>();
+
+  constructor(now: () => Date) {
+    this.#now = now;
+  }
+
+  async run<T>(ctx: DataContext, read: () => Promise<T>): Promise<T> {
+    if (ctx.membership || ctx.actor.kind === "system") return read();
+    const who = `${ctx.siteId} ${ctx.address ?? attribute(ctx.actor, null).id}`;
+    await this.#enter(who);
+    try {
+      this.#check(who);
+      const started = this.#now().getTime();
+      try {
+        return await read();
+      } finally {
+        const took = Math.max(LEAST_MS, this.#now().getTime() - started);
+        this.#spent.set(who, (this.#spent.get(who) ?? 0) + took);
+      }
+    } finally {
+      this.#leave(who);
+    }
+  }
+
+  #check(who: string): void {
+    const now = this.#now();
+    const minute = now.toISOString().slice(0, 16);
+    if (minute !== this.#minute) {
+      this.#minute = minute;
+      this.#spent.clear();
+    }
+    if ((this.#spent.get(who) ?? 0) >= READS.ms)
+      throw new SiteError(
+        "too_many",
+        "Your network has read a lot from this site in the last minute. Try again in a minute.",
+        { retryAfterSeconds: 60 - now.getUTCSeconds() },
+      );
+  }
+
+  /** The rest wait, so that many reads at once are counted before the last ones start. */
+  async #enter(who: string): Promise<void> {
+    const line = this.#lines.get(who) ?? { running: 0, waiting: [] };
+    this.#lines.set(who, line);
+    if (line.running >= READS.atOnce)
+      return new Promise((resolve) => void line.waiting.push(resolve));
+    line.running++;
+  }
+
+  #leave(who: string): void {
+    const line = this.#lines.get(who);
+    const next = line?.waiting.shift();
+    if (next) next();
+    else if (line && --line.running === 0) this.#lines.delete(who);
+  }
+}
+
 /** Counts in the site's own database, so the caps hold across servers and Workers. */
 export async function withinLimits(
   ports: Ports,

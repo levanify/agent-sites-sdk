@@ -1,3 +1,5 @@
+import type { AccessSettings } from "@agent-access/client";
+
 /**
  * What a cloud has to supply. Everything else lives in this package and is identical everywhere.
  * Adding a cloud means implementing these and passing `test/conformance.ts`.
@@ -48,9 +50,16 @@ export interface Ports {
   control: Sql;
   /** Documents of one site. A Durable Object per site on Cloudflare, the same database elsewhere. */
   siteData(siteId: string): Sql;
+  /**
+   * True once somebody changes the documents of the site, false when `ms` have passed first or the
+   * server is stopping. True may come without a change. `Changes` in `data/changes.ts` does it.
+   */
+  nextChange(siteId: string, ms: number): Promise<boolean>;
   blobs: Blobs;
   outbound: Outbound;
   now(): Date;
+  /** The TXT records of a name in public DNS, each as one string. Empty when it has none. */
+  txtRecords(name: string): Promise<string[]>;
   /** Run work after the response where the platform needs to be told (Workers `waitUntil`). */
   defer(work: Promise<unknown>): void;
 }
@@ -63,7 +72,7 @@ export interface Config {
   sitesHost: string;
   /** At least 32 random bytes, base64. Signs sessions and encrypts secrets. */
   masterKey: string;
-  /** Signs the holder in as the server's owner. Needed for first sign-in. */
+  /** Signs the holder in as the server's owner. Needed for first sign-in. Unused with `access`. */
   ownerKey: string;
   /** Any OpenID Connect provider: Entra ID, Okta, Google, Cognito, Keycloak. */
   oidc?: {
@@ -73,4 +82,6 @@ export interface Config {
     label?: string;
     allowedDomains?: string[];
   };
+  /** Agent Access, which then has the people, organizations and agents instead of this server. */
+  access?: AccessSettings;
 }

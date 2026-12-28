@@ -10,12 +10,12 @@ const MB = 1024 * 1024;
 const count = (value: number) => value.toLocaleString("en-US");
 
 /** Sent to every client on connect. Clients cut long instructions, so it stays under 1,500 characters. */
-export const INSTRUCTIONS = `Agent Sites hosts small websites that people and several AI agents build and edit together. A site is a folder of static files plus site.json, which declares collections of JSON data and scheduled data sources. There is no server code.
+export const INSTRUCTIONS = `Agent Sites hosts small websites that people and several AI agents build and edit together. A site is a folder of static files plus site.json, which declares collections of JSON data, scheduled data sources and webhooks. There is no server code.
 
 Before building or changing a site, call get_guide (topic "start").
 
 New site: create_site, then check the draft URL.
-Edit: get_site -> read_files -> edit_files with base_version set to the version you read -> check the draft URL -> publish_site when the person wants it live.
+Edit: get_site -> read_files -> edit_files with base_version set to the version you read -> check it with preview_site or the draft URL -> publish_site when the person wants it live.
 
 Sites are shared: another agent or person may have changed one since you last looked, so read again before every edit. On a conflict, read the newest version and redo your change on top of it.
 
@@ -33,6 +33,7 @@ A site is a folder of static files (HTML, CSS, JavaScript, images) with a \`site
 
 - **collections**: JSON documents the page can read and write, each with rules for who may do what
 - **sources**: data the host fetches from an API on a schedule and puts in a collection
+- **webhooks**: other services the host tells when data changes, such as a new form entry
 - **hosts**: other servers the page may load things from, once a person approves them
 
 There is no server code and no build step: files are served as you save them. Plain HTML, CSS and JavaScript modules are enough for most sites. If you use a bundler, upload its output.
@@ -40,7 +41,7 @@ There is no server code and no build step: files are served as you save them. Pl
 ## Steps
 
 1. \`create_site\` with all the files, or with \`starter: "tracker"\` for a working shared list to adapt. You get version 1 as a draft.
-2. Open the draft URL if you can, or ask the person to. It works for signed-in editors only.
+2. Look at it: open the draft URL if you have a browser, and show the person with \`preview_site\`. The draft URL works for signed-in editors only.
 3. Change it with \`edit_files\`: small replacements, with \`base_version\` set to the newest version. Every edit makes a new draft version.
 4. Fill collections with \`write_data\`. Do not put data that will change into the HTML.
 5. \`publish_site\` when the person wants it live. Tell them what the reply says about who can open it.
@@ -140,11 +141,13 @@ ${count(LIMITS.filesPerSite)} files per site, ${LIMITS.fileBytes / MB} MB per fi
 ## Not possible in this version
 
 - Code on the server, server-side rendering, or logic that must stay secret. Everything in the page can be read by whoever opens it.
-- Sending email or notifications, receiving webhooks, taking payments.
+- Receiving webhooks, sending email by itself, taking payments. A webhook can tell a service that sends email or chat messages.
 - File uploads by visitors. Keep small text or a link in a document instead.
 - Secrets in the page. A key can only be used in a source, which the host calls.
-- Live push. \`watch\` checks every few seconds, which suits lists and forms, not fast games.
-- Custom domains, service workers, and embedding the site in a page on another domain.
+- Fast games. \`watch\` shows what others change at once, but at most once a second.
+- Service workers, and embedding the site in a page on another domain.
+
+A domain of their own is possible: the site's owner connects it in the console, under Domains.
 
 If the person needs one of these, say so before building, and offer the closest thing that works.
 `;
@@ -161,9 +164,10 @@ Unknown fields are refused, so spelling mistakes show up when you save.
 | \`fallback\` | File served when no file matches the address. Use \`"index.html"\` for a single-page app with its own routes. |
 | \`collections\` | Object of name -> collection. At most ${LIMITS.collections}. |
 | \`sources\` | Object of name -> source. At most ${LIMITS.sources}. See the topic "sources". |
+| \`webhooks\` | Object of name -> webhook. At most ${LIMITS.webhooks}. See [below](#a-webhook). |
 | \`hosts\` | Other hosts the page loads scripts, styles, images, fonts or data from, as bare names: \`["tile.openstreetmap.org"]\`. At most 20. Browsers block them until a person approves each one in the console. |
 
-Names of collections and sources: lowercase letters, digits, \`-\` and \`_\`, starting with a letter, at most 63 characters.
+Names of collections, sources and webhooks: lowercase letters, digits, \`-\` and \`_\`, starting with a letter, at most 63 characters.
 
 ## A collection
 
@@ -197,6 +201,48 @@ First someone must be able to open the site: a private site opens only for peopl
 | \`editor\` | Editors and owners |
 
 Editors and owners always pass. The host enforces the rules; hiding a button in the page does not protect anything. A person can make a site public later without looking at site.json, so choose rules that are still right then: \`viewer\` stays with the people who were added, \`anyone\` does not.
+
+## A webhook
+
+Tells another service when people or agents change a collection. Use it for "email me when someone replies": point it at a service that takes JSON and does the rest.
+
+\`\`\`json site.json
+{
+  "format": 1,
+  "name": "Dinner",
+  "collections": { "replies": { "access": { "read": "editor", "create": "anyone" } } },
+  "webhooks": {
+    "tell-the-kitchen": {
+      "url": "https://hooks.example.com/in/{{secret:HOOK_KEY}}",
+      "collection": "replies",
+      "on": ["create"]
+    }
+  }
+}
+\`\`\`
+
+| Field | Meaning |
+| --- | --- |
+| \`url\` | Required. An https address. May contain \`{{secret:NAME}}\` after the host. Put any key there that way, never in plain text. |
+| \`collection\` | Required. The collection to watch. |
+| \`on\` | Any of \`"create"\`, \`"update"\`, \`"delete"\`. Default \`["create"]\`. |
+| \`headers\` | Sent with each request. May contain secrets. |
+
+The service gets a POST with this JSON. Several changes that come close together arrive in one request:
+
+\`\`\`js
+{
+  webhook: "tell-the-kitchen",
+  site: { id, name, url },
+  collection: "replies",
+  text: "Dinner: 1 added in replies. https://dinner.sites.example.com",
+  changes: [{ key, change: "create", id, at, document: { id, rev, data, createdAt, updatedAt, by } }],
+}
+\`\`\`
+
+\`document\` is as it is when it is sent, and null once it is deleted. A change can arrive twice; its \`key\` is then the same.
+
+Webhooks work from the published version, and only after the site's owner allows the host in the console: tell them which data goes where. What cannot be sent is tried again for three days. \`get_site\` shows how the last attempt went. Refreshed sources and imports are not announced.
 
 ## Changing it later
 

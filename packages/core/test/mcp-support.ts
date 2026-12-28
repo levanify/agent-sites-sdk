@@ -8,6 +8,7 @@ import type { Config } from "../src/ports.ts";
 import { createSites } from "../src/sites/index.ts";
 import { createTransfer } from "../src/sites/transfer.ts";
 import { createSources } from "../src/sources/index.ts";
+import { createWebhooks } from "../src/webhooks/index.ts";
 import { testConfig, testPorts } from "./support.ts";
 
 export type Era = "legacy" | "modern";
@@ -32,7 +33,7 @@ export interface ToolResult {
 export async function setup(config: Config = testConfig) {
   const ports = await testPorts();
   const agents = new Map<string, AgentActor>();
-  const context: Context = { ports, config, services: {} as Services };
+  const context: Context = { ports, config, access: null, services: {} as Services };
   context.services.auth = {
     currentAgent: async (request: Request) =>
       agents.get(request.headers.get("authorization")?.replace("Bearer ", "") ?? "") ?? null,
@@ -44,6 +45,7 @@ export async function setup(config: Config = testConfig) {
   context.services.sites = createSites(context);
   context.services.data = createData(context);
   context.services.sources = createSources(context);
+  context.services.webhooks = createWebhooks(context);
   context.services.transfer = createTransfer(context);
 
   const responses: Response[] = [];

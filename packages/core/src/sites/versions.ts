@@ -1,10 +1,11 @@
 /** Commits, publishing and reading what was committed. */
 import {
   describeAccess,
+  hostsNeeded,
   MANIFEST_PATH,
   type Manifest,
   readStoredManifest,
-  secretsUsed,
+  secretsNeeded,
 } from "@agent-sites/format";
 import { atLeast, attribute, requireScope } from "../actors.ts";
 import type {
@@ -23,6 +24,7 @@ import { hashBytes } from "../ids.ts";
 import type { Context } from "../platform.ts";
 import { find } from "../search.ts";
 import { publishSources } from "../sources/schedule.ts";
+import { publishWebhooks } from "../webhooks/tables.ts";
 import { consoleUrl, newestReadable, open } from "./access.ts";
 import { logged } from "./activity.ts";
 import { checkFiles, checkMessage, readManifest } from "./check.ts";
@@ -282,6 +284,7 @@ export function createVersions(
           previous: site.liveVersion,
         }),
         ...publishSources(site.id, manifest, now),
+        ...publishWebhooks(site.id, manifest),
       ]);
 
       const approved = await services.sites.unchecked.approvedHosts(site.id);
@@ -291,12 +294,12 @@ export function createVersions(
         sql`SELECT name FROM secrets WHERE site_id = ${site.id}`,
       );
       const entered = new Set(secrets.map((secret) => secret.name));
-      const needed = new Set(Object.values(manifest.sources).flatMap(secretsUsed));
+      const needed = new Set(secretsNeeded(manifest).map(({ name }) => name));
       return {
         site: await open(context, actor, site.id),
         version: number,
         access: describeAccess(manifest),
-        hostsAwaitingApproval: manifest.hosts.filter((host) => !approved.includes(host)),
+        hostsAwaitingApproval: hostsNeeded(manifest).filter((host) => !approved.includes(host)),
         secretsMissing: [...needed].filter((name) => !entered.has(name)),
         consoleUrl: consoleUrl(config, site.id),
       };

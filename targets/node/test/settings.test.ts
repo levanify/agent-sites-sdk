@@ -16,6 +16,12 @@ const production = {
   OWNER_KEY: "0123456789abcdef01234567",
 };
 
+const access = {
+  AGENT_ACCESS_URL: "https://access.example.com",
+  AGENT_ACCESS_ID: "sites",
+  AGENT_ACCESS_SECRET: "secret-of-sites",
+};
+
 test("with nothing set it runs on localhost, and keeps the keys it makes", async () => {
   const first = readSettings({ DATA_DIR });
   expect(first).toMatchObject({
@@ -54,6 +60,17 @@ test.each([
   ["Azure without an account", { BLOBS: "azure" }, /AZURE_STORAGE_ACCOUNT_URL/],
   ["unknown storage", { BLOBS: "gcs" }, /files, s3 or azure/],
   ["a bad port", { PORT: "80a" }, /PORT/],
+  ["half of Agent Access", { AGENT_ACCESS_URL: "https://access.example" }, /AGENT_ACCESS_ID/],
+  [
+    "Agent Access over plain http",
+    { ...access, AGENT_ACCESS_URL: "http://access.example" },
+    /https/,
+  ],
+  [
+    "two ways to sign in",
+    { ...access, OIDC_ISSUER: "https://login.example" },
+    /remove OIDC_ISSUER/,
+  ],
 ])("production refuses %s and says what to set", (_, change, message) => {
   expect(() => readSettings({ ...production, ...change })).toThrow(message);
 });
@@ -62,4 +79,11 @@ test("a public address is held to production rules even without NODE_ENV", () =>
   const { NODE_ENV: _, ...env } = production;
   expect(() => readSettings({ ...env, SITES_HOST: "example.com" })).toThrow(/parent of/);
   expect(readSettings(env).showOwnerKey).toBe(false);
+});
+
+test("with Agent Access there is no owner key, to set or to print", () => {
+  const { config } = readSettings({ ...production, ...access, OWNER_KEY: undefined });
+  expect(config).toMatchObject({ ownerKey: "", access: { url: access.AGENT_ACCESS_URL } });
+  const local = { DATA_DIR, ...access, AGENT_ACCESS_URL: "http://localhost:8788" };
+  expect(readSettings(local).showOwnerKey).toBe(false);
 });

@@ -1,7 +1,7 @@
 /** Turns a Query into SQL. */
 import { LIMITS } from "@agent-sites/format";
 import type { Condition, Query } from "../contracts.ts";
-import { sql } from "../db/sql.ts";
+import { inList, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import type { Statement } from "../ports.ts";
 import { type DocumentRow, join } from "./documents.ts";
@@ -69,37 +69,18 @@ export async function compileQuery(
     }),
   );
 
-  // `d` is the documents, or the index rows of one "equals" filter, which are far fewer. It never
-  // joins the two: a planner without good statistics can turn a join into a quadratic scan.
   const [equal] = filters.flatMap(({ field, comparisons }) =>
     comparisons.flatMap(({ equalTo }) =>
       equalTo && equalTo !== NULL_KEY && !TIMES.has(field) ? { field, key: equalTo } : [],
     ),
   );
-  const documentColumn = (name: string): Statement =>
-    equal
-      ? {
-          sql: `(SELECT o.${name} FROM documents o WHERE o.site_id = ? AND o.collection = ? AND o.id = d.id)`,
-          params: [siteId, collection],
-        }
-      : { sql: `d.${name}` };
-  const readField = (field: string): Statement => {
-    const time = TIMES.get(field);
-    if (time) return documentColumn(time);
-    return field === equal?.field ? { sql: "d.value" } : fieldValue(siteId, collection, field);
+  const candidates = (order?: string) => {
+    const columns = filters.map(({ field }, index) => ({ field, name: `f${index}` }));
+    if (order) columns.push({ field: order, name: "sort_value" });
+    return equal
+      ? candidatesAmong(equal, siteId, collection, columns, authorId)
+      : allCandidates(siteId, collection, columns, authorId);
   };
-  const candidates = (...columns: Statement[]) =>
-    join(
-      "SELECT d.id",
-      ...filters.flatMap(({ field }, index) => [",", readField(field), `AS f${index}`]),
-      ...columns,
-      `FROM ${equal ? "document_fields" : "documents"} d`,
-      sql`WHERE d.site_id = ${siteId} AND d.collection = ${collection}`,
-      equal ? { sql: "AND d.field = ? AND d.value = ?", params: [equal.field, equal.key] } : "",
-      authorId === null
-        ? ""
-        : join("AND", documentColumn("author_id"), { sql: "= ?", params: [authorId] }),
-    );
   const matches = join(
     "1 = 1",
     ...filters.flatMap(({ comparisons }, index) =>
@@ -114,7 +95,7 @@ export async function compileQuery(
     // Ids first, then sizes, then contents, so that no step carries more documents than it must.
     page: join(
       `WITH page AS (SELECT d.id, ${key} AS sort_key FROM (`,
-      candidates(join(",", readField(orderBy), "AS sort_value")),
+      candidates(orderBy),
       ") AS d WHERE",
       matches,
       after ? { sql: `AND (${key}, d.id) ${past} (?, ?)`, params: after } : "",
@@ -134,6 +115,79 @@ export async function compileQuery(
     limit,
     cursorAfter: (row) => writeCursor([orderBy, direction, row.sort_key, row.id]),
   };
+}
+
+interface Column {
+  field: string;
+  name: string;
+}
+
+/**
+ * Every document of the collection with the wanted columns. The rows of both tables are put under each
+ * other and grouped, not joined: a planner without good statistics can turn a join into a quadratic
+ * scan, and looking up each document's field by itself is slow on Postgres.
+ */
+function allCandidates(
+  siteId: string,
+  collection: string,
+  columns: Column[],
+  authorId: string | null,
+): Statement {
+  const own = authorId === null ? "" : sql`AND author_id = ${authorId}`;
+  const isStored = ({ field }: Column) => !TIMES.has(field);
+  if (!columns.some(isStored))
+    return join(
+      "SELECT id",
+      ...columns.map(({ field, name }) => `, ${TIMES.get(field)} AS ${name}`),
+      sql`FROM documents WHERE site_id = ${siteId} AND collection = ${collection}`,
+      own,
+    );
+  const fields = [...new Set(columns.filter(isStored).map(({ field }) => field))];
+  return join(
+    "SELECT id",
+    ...columns.flatMap((column) =>
+      isStored(column)
+        ? [
+            sql`, COALESCE(MAX(CASE WHEN field = ${column.field} THEN value END),`,
+            `'${NULL_KEY}') AS ${column.name}`,
+          ]
+        : [`, MAX(${TIMES.get(column.field)}) AS ${column.name}`],
+    ),
+    `FROM (SELECT id, created_at, updated_at, NULL AS field, NULL AS value FROM documents`,
+    sql`WHERE site_id = ${siteId} AND collection = ${collection}`,
+    own,
+    "UNION ALL SELECT id, NULL, NULL, field, value FROM document_fields",
+    sql`WHERE site_id = ${siteId} AND collection = ${collection}`,
+    { sql: `AND field ${inList(fields)}`, params: fields },
+    // The rows of a field know no author, so a document of someone else has only those.
+    ") AS both_tables GROUP BY id HAVING MAX(created_at) IS NOT NULL",
+  );
+}
+
+/** Starts from the index rows of one "equals" filter, which are far fewer, and looks up the rest. */
+function candidatesAmong(
+  equal: { field: string; key: string },
+  siteId: string,
+  collection: string,
+  columns: Column[],
+  authorId: string | null,
+): Statement {
+  const ofDocument = (column: string): Statement => ({
+    sql: `(SELECT o.${column} FROM documents o WHERE o.site_id = ? AND o.collection = ? AND o.id = d.id)`,
+    params: [siteId, collection],
+  });
+  const fieldOf = (field: string): Statement => {
+    const time = TIMES.get(field);
+    if (time) return ofDocument(time);
+    return field === equal.field ? { sql: "d.value" } : fieldValue(siteId, collection, field);
+  };
+  return join(
+    "SELECT d.id",
+    ...columns.flatMap(({ field, name }) => [",", fieldOf(field), `AS ${name}`]),
+    sql`FROM document_fields d WHERE d.site_id = ${siteId} AND d.collection = ${collection}
+      AND d.field = ${equal.field} AND d.value = ${equal.key}`,
+    authorId === null ? "" : join("AND", ofDocument("author_id"), sql`= ${authorId}`),
+  );
 }
 
 /**

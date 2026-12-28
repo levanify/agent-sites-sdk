@@ -1,5 +1,6 @@
 import type { Child } from "hono/jsx";
 import type {
+  AccountsService,
   Attribution,
   Role,
   Services,
@@ -32,8 +33,13 @@ const DONE = {
   member: "Saved.",
   removed: "Removed. They can no longer open this site as a member.",
   "person-removed": "Removed from this server. Their sites are in your trash for 30 days.",
-  allowed: "Allowed. The page can load from that host now.",
-  blocked: "Removed. The page can no longer load from that host.",
+  allowed: "Allowed. The site can use that host now.",
+  blocked: "Removed. The site can no longer use that host.",
+  "data-restored":
+    "The data is as it was then. What was there before is in the list of copies too.",
+  "domain-added": "Added. Create the two DNS records, then check.",
+  "domain-connected": "Connected. The site is served at that domain now.",
+  "domain-removed": "Removed. The site is no longer served at that domain.",
   secret: "Secret saved. Refresh the source to use it now.",
   "secret-deleted": "Secret deleted.",
   refreshed: "Refreshed. The site has the new data.",
@@ -45,6 +51,12 @@ const DONE = {
   joined: "You have been added to this site.",
   disconnected: "Disconnected. It can no longer reach your sites.",
 } as const;
+
+/** For pages that exist only where this server has accounts of its own. */
+export function ownAccounts({ accounts }: Services): AccountsService {
+  if (!accounts) throw new SiteError("not_found", "There is no page at this address.");
+  return accounts;
+}
 
 export const redirect = (location: string) =>
   new Response(null, {
@@ -155,7 +167,7 @@ export function Plate({ site, big }: { site: SiteWithRole; big?: boolean }) {
 }
 
 export const OPEN_TO: Record<Visibility, string> = {
-  private: "Only people added to it",
+  private: "Only people it is shared with",
   organization: "Every member of this server",
   public: "Anyone with the address",
 };

@@ -19,7 +19,7 @@ import {
   test,
   vi,
 } from "vitest";
-import type { FileChange } from "../../core/src/contracts.ts";
+import type { FileChange, ImportParts } from "../../core/src/contracts.ts";
 import type { Archive } from "../src/archive.ts";
 import { compare } from "../src/commands.ts";
 import { run, shell, startServer, type TestServer } from "./support.ts";
@@ -301,8 +301,12 @@ describe("in a folder that someone else prepared", () => {
     const time = new Date().toISOString();
     await server.platform.services.data.importAll(
       { siteId: id, manifest, actor: server.owner, membership: "owner" },
-      "rows",
-      [{ id: "1", data: {}, createdAt: time, updatedAt: time, origin: "import" }],
+      [
+        {
+          collection: "rows",
+          documents: [{ id: "1", data: {}, createdAt: time, updatedAt: time, origin: "import" }],
+        },
+      ],
     );
     await put({ "home/.zshrc": "mine", "home/outside/rc": "mine", "home/precious.txt": "mine" });
   });
@@ -812,6 +816,14 @@ async function* withoutFirst<Item>(items: AsyncIterable<Item> | Iterable<Item>) 
   }
 }
 
+async function* losingOne(parts: ImportParts): ImportParts {
+  for await (const { collection, documents } of parts)
+    yield {
+      collection,
+      documents: collection === "stops" ? withoutFirst(documents) : documents,
+    };
+}
+
 describe("moving", () => {
   test("a site goes to another server with its data, and the copy is compared", async () => {
     const other = await newServer();
@@ -838,8 +850,7 @@ describe("moving", () => {
     // The other server loses a document on the way.
     const { data } = other.platform.services;
     const importAll = data.importAll.bind(data);
-    data.importAll = (context, collection, documents) =>
-      importAll(context, collection, collection === "stops" ? withoutFirst(documents) : documents);
+    data.importAll = (context, parts) => importAll(context, losingOne(parts));
     const { code, error } = await json(["move", id, "--to", other.origin]);
     expect(code).toBe(1);
     expect(error.compared.filter((row: { same: boolean }) => !row.same)).toMatchObject([

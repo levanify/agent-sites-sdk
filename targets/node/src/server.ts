@@ -1,8 +1,9 @@
 import { mkdirSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { type Blobs, createPlatform, migrate, type Sql } from "@agent-sites/core";
+import { type Blobs, Changes, createPlatform, migrate, type Sql } from "@agent-sites/core";
 import { fileBlobs } from "./blobs/files.ts";
+import { txtRecords } from "./dns.ts";
 import { createHttpServer } from "./http.ts";
 import { createOutbound } from "./outbound.ts";
 import type { Settings } from "./settings.ts";
@@ -21,13 +22,17 @@ export async function startServer(settings: Settings): Promise<RunningServer> {
   const db = await openDatabase(settings);
   await migrateAll(db);
 
+  // Several servers may share Postgres, so ours is not the only one that changes it.
+  const changes = new Changes(settings.databaseUrl ? db : undefined);
   const deferred = new Set<Promise<unknown>>();
   const platform = createPlatform(
     {
       control: db,
-      siteData: () => db,
+      siteData: (siteId) => changes.announcing(db, siteId),
+      nextChange: (siteId, ms) => changes.next(siteId, ms),
       blobs: await openBlobs(settings),
       outbound: createOutbound(),
+      txtRecords,
       now: () => new Date(),
       defer(work) {
         const tracked = work
@@ -69,6 +74,7 @@ export async function startServer(settings: Settings): Promise<RunningServer> {
     async close() {
       closing = true;
       clearTimeout(timer);
+      changes.close();
       // Otherwise a connection that has just been answered stays open for minutes, and so do we.
       server.keepAliveTimeout = 1;
       await new Promise((resolve) => server.close(resolve));

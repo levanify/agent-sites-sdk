@@ -6,7 +6,7 @@ import { errorPage, type PageUser } from "./layout.tsx";
 import { connectPage } from "./pages/connect.tsx";
 import { dataPage } from "./pages/data.tsx";
 import { importPage, invitePage, reportsPage, trashPage } from "./pages/other.tsx";
-import { peoplePage } from "./pages/people.tsx";
+import { administeredPage, peoplePage } from "./pages/people.tsx";
 import { type PageHandler, redirect, signIn } from "./pages/shared.tsx";
 import { sitePage } from "./pages/site.tsx";
 import { sitesPage } from "./pages/sites.tsx";
@@ -15,6 +15,7 @@ const FIXED: Record<string, PageHandler> = {
   "/": sitesPage,
   "/connect": connectPage,
   "/people": peoplePage,
+  "/all": administeredPage,
   "/reports": reportsPage,
   "/trash": trashPage,
   "/import": importPage,
@@ -29,7 +30,7 @@ function route(path: string): PageHandler | null {
 
 /** Every form posts to the address of the page it is on, so going back there is always right. */
 export async function handleConsole(context: Context, request: Request): Promise<Response> {
-  const { services, config, ports } = context;
+  const { services, config, ports, access } = context;
   const url = new URL(request.url);
   const path = url.pathname;
   const posted = request.method === "POST";
@@ -40,7 +41,12 @@ export async function handleConsole(context: Context, request: Request): Promise
   try {
     if (posted) requireSameOrigin(request, config.appOrigin);
     const user = await services.auth.currentUser(request);
-    if (user) viewer = { ...user, isAdmin: (await services.auth.user(user.userId))?.isAdmin };
+    if (user)
+      viewer = {
+        ...user,
+        isAdmin: (await services.auth.user(user.userId))?.isAdmin,
+        accessUrl: access?.settings.url,
+      };
 
     const token = /^\/invites\/([A-Za-z0-9_-]+)$/.exec(path)?.[1];
     if (token)

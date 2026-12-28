@@ -30,6 +30,7 @@ function announce({ config, databaseUrl, blobs, showOwnerKey, dataDir }: Setting
   console.log(`Agent Sites is running at ${config.appOrigin}`);
   console.log(`Sites are served at ${config.appOrigin.split("//")[0]}//{name}.${config.sitesHost}`);
   console.log(`Data: ${database}. Files: ${blobs.kind}.`);
+  if (config.access) console.log(`People sign in at Agent Access: ${config.access.url}`);
   if (!showOwnerKey) return;
   console.log(
     `\nSign in at ${config.appOrigin}/signin with the owner key:\n  ${config.ownerKey}\n`,

@@ -70,7 +70,8 @@ export async function compareWithReference(
   await migrate(db, "site_data");
   let clock = START;
   const data = createData({
-    ports: { siteData: () => db, now: () => new Date(clock) },
+    ports: { siteData: () => db, now: () => new Date(clock), defer: () => {} },
+    services: { webhooks: { changed: async () => {} } },
   } as unknown as Context);
   const ctx: DataContext = {
     siteId: `site_${crypto.randomUUID()}`,

@@ -1,7 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  Changes,
   GuardFailed,
   migrate,
+  raisesRevision,
   type Sql,
   type SqlResult,
   type SqlValue,
@@ -14,6 +16,8 @@ type Reply = { results: SqlResult[] } | "guard failed";
 
 /** The documents of one site: one object, one SQLite database, one batch at a time. */
 export class SiteData extends DurableObject<unknown> {
+  readonly #changes = new Changes();
+
   constructor(ctx: DurableObjectState, env: unknown) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(() =>
@@ -37,18 +41,25 @@ export class SiteData extends DurableObject<unknown> {
           return { rows, changes: changesSoFar() - before };
         }),
       );
+      if (raisesRevision(statements)) this.#changes.tell("");
       return { results };
     } catch (error) {
       if (isGuardFailure(error)) return "guard failed";
       throw error;
     }
   }
+
+  nextChange(ms: number): Promise<boolean> {
+    return this.#changes.next("", ms);
+  }
 }
+
+export const siteObject = (namespace: DurableObjectNamespace<SiteData>, siteId: string) =>
+  namespace.get(namespace.idFromName(siteId));
 
 export const siteSql = (namespace: DurableObjectNamespace<SiteData>, siteId: string): Sql =>
   replyToSql(async (statements) => {
-    const stub = namespace.get(namespace.idFromName(siteId));
-    return (await stub.batch(statements)) as Reply;
+    return (await siteObject(namespace, siteId).batch(statements)) as Reply;
   });
 
 const replyToSql = (send: (statements: Statement[]) => Reply | Promise<Reply>): Sql => ({

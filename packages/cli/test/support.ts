@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
-import type { Scope, UserActor } from "../../core/src/contracts.ts";
+import type { AccountsService, Scope, UserActor } from "../../core/src/contracts.ts";
 import { createPlatform, type Platform } from "../../core/src/platform.ts";
 import { testConfig, testPorts } from "../../core/test/support.ts";
 
@@ -72,7 +72,7 @@ export async function startServer(): Promise<TestServer> {
     ...{ origin, platform, owner, seen },
     async key(scopes = ["read", "write", "publish"]) {
       const input = { name: "Laptop", scopes, siteIds: null };
-      return (await platform.services.auth.createApiKey(owner, input)).key;
+      return (await (platform.services.accounts as AccountsService).createApiKey(owner, input)).key;
     },
     loseReplyTo(method) {
       losing = method;

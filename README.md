@@ -67,14 +67,16 @@ The same server runs in Docker, on Cloudflare, on AWS and on Azure, with your ow
 Okta, Google or any OpenID Connect provider). [Running your own server](docs/self-hosting.md) covers
 each, and domains, keys, backups and upgrades.
 
+If you run several products for your agents, one [Agent Access](docs/self-hosting.md#agent-access) server can
+keep the people, organizations and sharing for all of them.
+
 ## Status
 
 This is version 0.1 and has not had production use. [What has been tested, and what has
 not](docs/status.md) is written down.
 
-Not there yet: custom domains per site, live updates pushed to open pages, more than one organization per
-server, SAML and SCIM, and server code inside a site. Sites are static pages with data; anything that
-needs its own backend does not fit.
+Not there yet: more than one organization per server without Agent Access, SAML and SCIM, and server code
+inside a site. Sites are static pages with data; anything that needs its own backend does not fit.
 
 ## How it is built
 

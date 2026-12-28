@@ -32,7 +32,7 @@ export const LIMITS = {
   /** A .tar.gz sent to a host, compressed. An export is never refused, whatever its size. */
   archiveBytes: 60 * 1024 * 1024,
   /** Documents in an archive being imported, unpacked, on top of `siteBytes` of files. */
-  importDataBytes: 50 * 1024 * 1024,
+  importDataBytes: 250 * 1024 * 1024,
   manifestBytes: 200 * 1024,
   pathLength: 300,
   collections: 50,
@@ -51,6 +51,7 @@ export const LIMITS = {
   sourceResponseBytes: 5 * 1024 * 1024,
   sourceRows: 2_000,
   sourceTimeoutMs: 15_000,
+  webhooks: 10,
   /** Shortest time between two scheduled refreshes of one source. */
   sourceMinIntervalMinutes: 5,
 } as const;
@@ -129,16 +130,18 @@ const Collections = z.record(name, Collection).superRefine((collections, ctx) =>
 /** `{{secret:NAME}}` in a header value is filled in by the host and never reaches the site. */
 export const SECRET_REFERENCE = /\{\{secret:([A-Z][A-Z0-9_]{0,62})\}\}/g;
 
+const RequestHeaders = z
+  .record(z.string().regex(/^[A-Za-z0-9-]+$/), z.string().max(2_000))
+  .refine((headers) => Object.keys(headers).length <= LIMITS.headersPerSource, {
+    error: `at most ${LIMITS.headersPerSource} headers are sent. Remove some`,
+  })
+  .default({});
+
 export const Source = z
   .strictObject({
     description: z.string().max(500).optional(),
     url: z.url({ protocol: /^https$/, error: "use an https:// URL" }).max(2_000),
-    headers: z
-      .record(z.string().regex(/^[A-Za-z0-9-]+$/), z.string().max(2_000))
-      .refine((headers) => Object.keys(headers).length <= LIMITS.headersPerSource, {
-        error: `a source sends at most ${LIMITS.headersPerSource} headers. Remove some`,
-      })
-      .default({}),
+    headers: RequestHeaders,
     /** Five-field cron. Leave out to refresh only on request. */
     schedule: z.string().max(100).optional(),
     timezone: z.string().max(64).default("UTC"),
@@ -166,6 +169,29 @@ export const Source = z
   });
 export type Source = z.infer<typeof Source>;
 
+export const ChangeKind = z.enum(["create", "update", "delete"]);
+export type ChangeKind = z.infer<typeof ChangeKind>;
+
+/** The one host a webhook sends to. Empty when the address does not say it plainly. */
+export const hostOf = ({ url }: { url: string }): string =>
+  /^https:\/\/([^/?#{}:@\\\s]+)(?=[/?#]|$)/.exec(url)?.[1] ?? "";
+
+/** Tells another service about changes that people and agents make in one collection. */
+export const Webhook = z.strictObject({
+  description: z.string().max(500).optional(),
+  /** May contain `{{secret:NAME}}` after the host, because many services put a key in the address. */
+  url: z
+    .string()
+    .max(2_000)
+    .refine((url) => host.safeParse(hostOf({ url })).success, {
+      error: "use an https:// URL with a public host name and no port or password",
+    }),
+  headers: RequestHeaders,
+  collection: name,
+  on: z.array(ChangeKind).min(1).default(["create"]),
+});
+export type Webhook = z.infer<typeof Webhook>;
+
 export const Manifest = z
   .strictObject({
     $schema: z.string().optional(),
@@ -176,6 +202,7 @@ export const Manifest = z
     fallback: z.string().optional(),
     collections: Collections.default({}),
     sources: z.record(name, Source).default({}),
+    webhooks: z.record(name, Webhook).default({}),
     /** Other hosts the page may load scripts, styles, images, fonts or data from. Each one needs
      * the owner's approval in the console before browsers are told to allow it. */
     hosts: z.array(host).max(20).default([]),
@@ -189,6 +216,15 @@ export const Manifest = z
           code: "custom",
           path: ["sources", key, "into"],
           message: `collection "${source.into}" is not declared in "collections"`,
+        });
+    if (Object.keys(m.webhooks).length > LIMITS.webhooks)
+      ctx.addIssue({ code: "custom", path: ["webhooks"], message: `at most ${LIMITS.webhooks}` });
+    for (const [key, { collection }] of Object.entries(m.webhooks))
+      if (!Object.hasOwn(m.collections, collection))
+        ctx.addIssue({
+          code: "custom",
+          path: ["webhooks", key, "collection"],
+          message: `collection "${collection}" is not declared in "collections"`,
         });
   });
 export type Manifest = z.infer<typeof Manifest>;
@@ -275,13 +311,34 @@ export function describeAccess(manifest: Manifest): string[] {
   });
 }
 
-/** Secret names a source refers to. */
-export function secretsUsed(source: Source): string[] {
-  const names = Object.values(source.headers).flatMap((value) =>
-    [...value.matchAll(SECRET_REFERENCE)].map((match) => match[1] as string),
-  );
-  return [...new Set(names)];
-}
+const secretsIn = (texts: string[]): string[] => [
+  ...new Set(
+    texts.flatMap((text) =>
+      [...text.matchAll(SECRET_REFERENCE)].map((match) => match[1] as string),
+    ),
+  ),
+];
+
+/** Every secret a manifest refers to, with the one host that each is for. */
+export const secretsNeeded = ({
+  sources,
+  webhooks,
+}: Manifest): { name: string; host: string }[] => [
+  ...Object.values(sources).flatMap(({ url, headers }) =>
+    secretsIn(Object.values(headers)).map((name) => ({ name, host: new URL(url).hostname })),
+  ),
+  ...Object.values(webhooks).flatMap((webhook) =>
+    secretsIn([webhook.url, ...Object.values(webhook.headers)]).map((name) => ({
+      name,
+      host: hostOf(webhook),
+    })),
+  ),
+];
+
+/** Every outside host that a person has to approve: the page's, and those that webhooks send to. */
+export const hostsNeeded = ({ hosts, webhooks }: Manifest): string[] => [
+  ...new Set([...hosts, ...Object.values(webhooks).map(hostOf)]),
+];
 
 /** Returns the reason a path cannot be a site file, or null when it is fine. */
 export function pathProblem(path: string): string | null {

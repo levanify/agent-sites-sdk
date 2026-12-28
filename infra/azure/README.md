@@ -76,6 +76,7 @@ The ones you may want, all in [`variables.tf`](variables.tf):
 | `network_cidr` | `10.80.0.0/24` | Change it before the first apply if it overlaps a network you will peer |
 | `allowed_cidrs` | everyone | Who may reach the server |
 | `oidc` | none | Company sign-in |
+| `agent_access` | none | People and sharing from [Agent Access](../../docs/self-hosting.md#agent-access), instead of `oidc`: `url`, `id` and `secret_name` |
 | `replicas` | `2` | Number of containers |
 | `database_sku` | `B_Standard_B1ms` | |
 | `storage_replication` | `LRS` | `ZRS` keeps copies in several zones |

@@ -330,9 +330,15 @@ test("a rev is not used twice for one id, however the document was replaced", as
     () => data.write(editor, [remove, create("items", "x")]),
     () => data.write(editor, [remove]).then(() => data.write(editor, [create("items", "x")])),
     () => data.write(editor, [change, remove, create("items", "x"), change]),
-    () => data.importAll(owner, "items", [{ ...archived, origin: "member" }]),
+    () =>
+      data.importAll(owner, [
+        { collection: "items", documents: [{ ...archived, origin: "member" }] },
+      ]),
     () => data.write(editor, [change]),
-    () => data.importAll(owner, "items", [{ ...archived, origin: "member" }]),
+    () =>
+      data.importAll(owner, [
+        { collection: "items", documents: [{ ...archived, origin: "member" }] },
+      ]),
   ];
   for (const step of steps) {
     const stale = [...seen];
@@ -445,11 +451,9 @@ test("a site cannot pass its document limit, but a full one can still be changed
   const time = "2027-01-01T00:00:00.000Z";
   const archived = { data: {}, createdAt: time, updatedAt: time, origin: "member" } as const;
   await expect(
-    data.importAll(
-      owner,
-      "more",
-      ["a", "b", "c"].map((id) => ({ ...archived, id })),
-    ),
+    data.importAll(owner, [
+      { collection: "more", documents: ["a", "b", "c"].map((id) => ({ ...archived, id })) },
+    ]),
   ).rejects.toMatchObject({ code: "limit" });
 });
 
@@ -473,7 +477,7 @@ test("an export imports elsewhere with ids and times, but gives nobody authorshi
 
   await to.data.write(to.editor, [create("notes", "old")]);
   const revision = await to.data.revision(to.editor, "notes");
-  await to.data.importAll(to.owner, "notes", archive);
+  await to.data.importAll(to.owner, [{ collection: "notes", documents: archive }]);
   expect(await to.data.query(to.editor, "notes", { where: { n: { gte: 58 } } })).toMatchObject({
     total: 2,
   });
@@ -517,10 +521,15 @@ test("what outsiders wrote stays marked until someone trusted writes the whole d
   const [own] = await collect(data.exportAll(editor, "notes"));
   expect(own?.outside).toBe(false);
   const archived = own as ArchivedDocument;
-  await data.importAll(owner, "notes", [
-    { ...archived, id: "clean" },
-    { ...archived, id: "marked", outside: true },
-    { ...archived, id: "unknown", outside: undefined },
+  await data.importAll(owner, [
+    {
+      collection: "notes",
+      documents: [
+        { ...archived, id: "clean" },
+        { ...archived, id: "marked", outside: true },
+        { ...archived, id: "unknown", outside: undefined },
+      ],
+    },
   ]);
   const marks = (await collect(data.exportAll(editor, "notes"))).map((one) => [
     one.id,
@@ -538,7 +547,9 @@ test("export is for editors, import for the owner", async () => {
   await expect(collect(data.exportAll(as(user("vic"), "viewer"), "items"))).rejects.toMatchObject({
     code: "forbidden",
   });
-  await expect(data.importAll(editor, "items", [])).rejects.toMatchObject({ code: "forbidden" });
+  await expect(
+    data.importAll(editor, [{ collection: "items", documents: [] }]),
+  ).rejects.toMatchObject({ code: "forbidden" });
 });
 
 test("an import that dies midway leaves the old collection as it was", async () => {
@@ -560,13 +571,15 @@ test("an import that dies midway leaves the old collection as it was", async () 
     }),
   );
   dying = true;
-  await expect(data.importAll(owner, "items", documents)).rejects.toThrow("server died");
+  await expect(
+    data.importAll(owner, [{ collection: "items", documents: documents }]),
+  ).rejects.toThrow("server died");
   dying = false;
   expect((await data.query(editor, "items", {})).documents.map(({ id }) => id)).toEqual(["old"]);
   expect(await data.stats(editor)).toEqual([
     { collection: "items", documents: 1, undeclared: false },
   ]);
-  await data.importAll(owner, "items", documents);
+  await data.importAll(owner, [{ collection: "items", documents: documents }]);
   expect((await data.query(editor, "items", {})).total).toBe(250);
   expect(await all(sql, { sql: "SELECT DISTINCT collection FROM documents" })).toEqual([
     { collection: "items" },
@@ -584,15 +597,19 @@ const archivedAs = (id: string, data = {}): ArchivedDocument => ({
 
 test("a move carries along collections that site.json no longer declares", async () => {
   const { data, owner, editor } = await dataFixture({});
-  await data.importAll(owner, "old", [archivedAs("a", { n: 1 })]);
+  await data.importAll(owner, [{ collection: "old", documents: [archivedAs("a", { n: 1 })] }]);
   expect(await collect(data.exportAll(editor, "old"))).toEqual([
     { ...archivedAs("a", { n: 1 }), origin: "import", outside: true },
   ]);
   expect(await data.stats(editor)).toEqual([{ collection: "old", documents: 1, undeclared: true }]);
   await expect(data.write(owner, [create("old", "b")])).rejects.toThrow(/site\.json/);
-  await expect(data.importAll(editor, "old", [])).rejects.toMatchObject({ code: "forbidden" });
+  await expect(
+    data.importAll(editor, [{ collection: "old", documents: [] }]),
+  ).rejects.toMatchObject({ code: "forbidden" });
   for (const name of ["", "a~b", "a b", "nul\0"])
-    await expect(data.importAll(owner, name, [])).rejects.toMatchObject({ code: "invalid" });
+    await expect(
+      data.importAll(owner, [{ collection: name, documents: [] }]),
+    ).rejects.toMatchObject({ code: "invalid" });
 });
 
 test("an import reads its documents as it stores them, not all at once", async () => {
@@ -604,11 +621,11 @@ test("an import reads its documents as it stores them, not all at once", async (
   async function* documents() {
     for (; made < 120; ) yield archivedAs(`d${made}`, { n: made++ });
   }
-  await data.importAll(owner, "items", documents());
+  await data.importAll(owner, [{ collection: "items", documents: documents() }]);
   expect(madeAtInsert).toEqual([50, 100, 120]);
   expect((await data.query(editor, "items", { where: { n: 119 } })).documents[0]?.id).toBe("d119");
   expect((await data.query(editor, "items", {})).total).toBe(120);
-  await data.importAll(owner, "items", []);
+  await data.importAll(owner, [{ collection: "items", documents: [] }]);
   expect((await data.query(editor, "items", {})).total).toBe(0);
 });
 
@@ -623,7 +640,9 @@ test("a refused import changes nothing and leaves nothing behind", async () => {
     { ...archivedAs("x"), createdAt: "yesterday" },
     { ...archivedAs("x"), data: [] as unknown as Record<string, unknown> },
   ])
-    await expect(data.importAll(owner, "items", [...good, bad])).rejects.toMatchObject({
+    await expect(
+      data.importAll(owner, [{ collection: "items", documents: [...good, bad] }]),
+    ).rejects.toMatchObject({
       code: "invalid",
       message: expect.stringContaining("document 61"),
     });

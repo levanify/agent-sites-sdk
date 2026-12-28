@@ -1,17 +1,31 @@
+import { SiteError } from "../../errors.ts";
 import { Field, htmlPage } from "../layout.tsx";
-import { Act, done, Flash, once, type PageHandler, Section, text, unknownForm } from "./shared.tsx";
+import {
+  Act,
+  done,
+  Flash,
+  once,
+  ownAccounts,
+  type PageHandler,
+  Plate,
+  Section,
+  text,
+  unknownForm,
+  When,
+} from "./shared.tsx";
 
-/** The auth service refuses these calls for anyone who is not an admin. */
+/** The accounts service refuses these calls for anyone who is not an admin. */
 export const peoplePage: PageHandler = async (visit, form) => {
   const { services, config, user, viewer, url } = visit;
+  const accounts = ownAccounts(services);
   if (form?.get("do") === "remove") {
-    await services.auth.removeUser(user, text(form, "user", "the person"));
+    await accounts.removeUser(user, text(form, "user", "the person"));
     return done("/people", "person-removed");
   }
   if (form) {
     if (form.get("do") !== "create-link") throw unknownForm();
     const email = text(form, "email", "an email address");
-    const link = await services.auth.createSignInLink(user, {
+    const link = await accounts.createSignInLink(user, {
       email,
       name: text(form, "name", "a name"),
     });
@@ -29,7 +43,7 @@ export const peoplePage: PageHandler = async (visit, form) => {
       ),
     });
   }
-  const people = await services.auth.listUsers(user);
+  const people = await accounts.listUsers(user);
   return htmlPage({
     title: "People",
     user: viewer,
@@ -85,6 +99,45 @@ export const peoplePage: PageHandler = async (visit, form) => {
             </button>
           </form>
         </Section>
+      </>
+    ),
+  });
+};
+
+/** With Agent Access: for the admins of an organization, also what nobody shared with them. */
+export const administeredPage: PageHandler = async ({ services, user, viewer, now }) => {
+  const sites = await services.sites.listAdministered(user);
+  if (!viewer.accessUrl || !viewer.isAdmin)
+    throw new SiteError("not_found", "There is no page at this address.");
+  return htmlPage({
+    title: "All sites",
+    user: viewer,
+    tab: "all",
+    children: (
+      <>
+        <div class="stack prose">
+          <h1>All sites</h1>
+          <p>
+            {sites.length
+              ? "Every site of the organizations you are an admin of. You can manage each one, for example when its owner has left. To open a private one, share it with yourself first. Its other owners can see that you did."
+              : "Nobody in your organization has made a site yet."}
+          </p>
+        </div>
+        <ul class="sites">
+          {sites.map((site) => (
+            <li>
+              <Plate site={site} />
+              <div class="stack tight">
+                <h2>
+                  <a href={`/sites/${site.id}`}>{site.name}</a>
+                </h2>
+                <small>
+                  Changed <When at={site.updatedAt} now={now} />
+                </small>
+              </div>
+            </li>
+          ))}
+        </ul>
       </>
     ),
   });

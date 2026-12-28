@@ -178,6 +178,29 @@ run "second_apply" {
   }
 }
 
+run "agent_access" {
+  command = plan
+
+  variables {
+    agent_access = {
+      url         = "https://access.example.com"
+      id          = "sites"
+      secret_name = "agent-access-secret"
+    }
+  }
+
+  assert {
+    condition = {
+      for item in azurerm_container_app.this.template[0].container[0].env : item.name => coalesce(item.secret_name, item.value) if startswith(item.name, "AGENT_ACCESS_")
+      } == {
+      AGENT_ACCESS_URL    = "https://access.example.com"
+      AGENT_ACCESS_ID     = "sites"
+      AGENT_ACCESS_SECRET = "agent-access-secret"
+    }
+    error_message = "The settings must reach the container, the secret by reference."
+  }
+}
+
 run "internal" {
   command = plan
 

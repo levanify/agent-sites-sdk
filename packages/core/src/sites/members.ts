@@ -1,16 +1,37 @@
 /** Who may open a site, and which outside hosts it may reach. People only. */
+
+import type { Access, Principal } from "@agent-access/client";
+import { hostsNeeded } from "@agent-sites/format";
+import { asked } from "../access.ts";
 import { atLeast, attribute, requireMember, requirePerson } from "../actors.ts";
-import type { Attribution, Role, SitesService, UncheckedSites, User } from "../contracts.ts";
-import { all, first, guard, guarded, sql } from "../db/sql.ts";
+import type {
+  Attribution,
+  Member,
+  Role,
+  SitesService,
+  UncheckedSites,
+  User,
+} from "../contracts.ts";
+import { all, chunks, first, guard, guarded, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { hashToken, newId, newToken } from "../ids.ts";
 import type { Context } from "../platform.ts";
 import type { Statement } from "../ports.ts";
-import { consoleUrl, membership, open } from "./access.ts";
+import { retryWebhooks } from "../webhooks/tables.ts";
+import { consoleUrl, isFromOutside, membership, open } from "./access.ts";
 import { logged } from "./activity.ts";
 
 const INVITE_DAYS = 7;
 const DAY = 24 * 60 * 60 * 1000;
+
+/** For what the share dialog of Agent Access does instead. */
+export function refuseWithAccess({ access }: Context): void {
+  if (access)
+    throw new SiteError(
+      "invalid",
+      "This server shares sites through Agent Access. Use the Share button on the site's page.",
+    );
+}
 
 const dropInvites = (siteId: string, email: string): Statement =>
   sql`DELETE FROM invites WHERE site_id = ${siteId} AND email = ${email} AND accepted_at IS NULL`;
@@ -41,6 +62,24 @@ export function leaveEverySite(
     sql`UPDATE sites SET owner_id = ${heir}, visibility = 'private', updated_at = ${at},
       trashed_at = COALESCE(trashed_at, ${at}) WHERE owner_id = ${id}`,
   ];
+}
+
+/** Agent Access knows the names behind the principals that a site is shared with. */
+async function describe(
+  access: Access,
+  rows: { user_id: string; role: Role }[],
+): Promise<Member[]> {
+  const parts = await Promise.all(
+    chunks(rows, 500).map(async (some) => {
+      const principals = some.map((row) => row.user_id as Principal);
+      const listed = await asked(access.call("describe", { principals }));
+      return some.map(({ user_id: userId, role }, at) => ({
+        ...{ userId, role },
+        ...{ name: listed[at]?.name ?? "Somebody", email: listed[at]?.detail ?? "" },
+      }));
+    }),
+  );
+  return parts.flat();
 }
 
 export function createMembers(
@@ -81,6 +120,7 @@ export function createMembers(
         control,
         sql`SELECT user_id, role FROM members WHERE site_id = ${site.id} ORDER BY added_at, user_id`,
       );
+      if (context.access) return isFromOutside(actor, site) ? [] : describe(context.access, rows);
       return Promise.all(
         rows.map(async ({ user_id: userId, role }) => {
           const user = await services.auth.user(userId);
@@ -90,6 +130,7 @@ export function createMembers(
     },
 
     async setMember(actor, siteId, userId, role) {
+      refuseWithAccess(context);
       requirePerson(actor, "change who a site is shared with", consoleUrl(config, siteId));
       const site = await open(context, actor, siteId, "owner");
       if (userId === site.ownerId)
@@ -126,6 +167,7 @@ export function createMembers(
     },
 
     async invite(actor, siteId, input) {
+      refuseWithAccess(context);
       requirePerson(actor, "invite people", consoleUrl(config, siteId));
       requireMember(actor, "invite people");
       const site = await open(context, actor, siteId, "owner");
@@ -153,6 +195,7 @@ export function createMembers(
     },
 
     async acceptInvite(actor, token) {
+      refuseWithAccess(context);
       const unusable = () =>
         new SiteError(
           "not_found",
@@ -165,7 +208,7 @@ export function createMembers(
           "forbidden",
           `This invite is for ${invite.email}, but you are signed in as ${actor.email}. Sign in with the invited address, or ask the site's owner to invite this one.`,
         );
-      const current = await membership(control, invite.site_id, actor.userId);
+      const current = await membership(control, invite.site_id, actor);
       const role = current && atLeast(current, invite.role) ? current : invite.role;
       const hash = await hashToken(token);
       const at = now();
@@ -194,8 +237,8 @@ export function createMembers(
           numbers.map((number) => services.sites.unchecked.version(site.id, number as number)),
         );
         // Approved hosts end up in a response header, so only names the format accepted get in.
-        if (!versions.some(({ manifest }) => manifest.hosts.includes(host)))
-          throw new SiteError("invalid", `"${host}" is not in the "hosts" list of site.json.`);
+        if (!versions.some(({ manifest }) => hostsNeeded(manifest).includes(host)))
+          throw new SiteError("invalid", `site.json does not use the host "${host}".`);
       }
       const at = now();
       await control.batch([
@@ -203,6 +246,7 @@ export function createMembers(
           ? sql`INSERT INTO approved_hosts (site_id, host, approved_by, approved_at)
               VALUES (${site.id}, ${host}, ${actor.userId}, ${at}) ON CONFLICT (site_id, host) DO NOTHING`
           : sql`DELETE FROM approved_hosts WHERE site_id = ${site.id} AND host = ${host}`,
+        retryWebhooks(site.id, at),
         logged(
           site.id,
           at,

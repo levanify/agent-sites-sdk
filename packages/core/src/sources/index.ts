@@ -11,7 +11,7 @@ import type { Context } from "../platform.ts";
 import type { Statement } from "../ports.ts";
 import { consoleUrl } from "../sites/access.ts";
 import { containsSecret } from "./echo.ts";
-import { fetchJson } from "./fetch.ts";
+import { fetchJson, toHeaders } from "./fetch.ts";
 import { mapRows, mapSnapshot } from "./map.ts";
 import { nextRun } from "./schedule.ts";
 import { createSecrets } from "./secrets.ts";
@@ -91,7 +91,7 @@ export function createSources(context: Context): SourcesService {
     let secrets: string[] = [];
     let outcome: Outcome;
     try {
-      const resolved = await resolve(siteId, source);
+      const resolved = await resolve(siteId, new URL(source.url).hostname, source.headers);
       secrets = resolved.values;
       if (resolved.missing.length)
         return {
@@ -100,7 +100,7 @@ export function createSources(context: Context): SourcesService {
         };
       const response = await fetchJson(ports.outbound, config, {
         url: source.url,
-        headers: resolved.headers,
+        headers: toHeaders(resolved),
       });
       if (secrets.length && containsSecret(JSON.stringify(response), secrets))
         throw new SiteError(

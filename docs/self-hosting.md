@@ -57,6 +57,43 @@ sites under it belong to different people, a hostile site can set a cookie for a
 read another site's cookies or data that way, but enough large cookies lock that visitor out of every
 site until they clear them. For a family or a company, where you know who makes sites, it is not needed.
 
+### Domains for single sites
+
+The owner of a site can also serve it at a domain of their own, such as `www.china-trip.com`. They add it on
+the site's page in the console, which shows two DNS records to create: a `CNAME` that points the domain at
+the site's usual address, and a `TXT` record that proves the domain is theirs. The usual address goes on
+working, and drafts are only there.
+
+The server cannot make certificates, so the proxy in front of it has to have one for that domain:
+
+- **Caddy** gets them by itself. Let it ask the server first, or anybody could make it request certificates
+  for any name. Add to the [`Caddyfile`](#docker):
+
+  ```
+  {
+  	on_demand_tls {
+  		ask http://localhost:8787/_sites/domain-check
+  	}
+  }
+
+  https:// {
+  	tls {
+  		on_demand
+  	}
+  	reverse_proxy localhost:8787
+  }
+  ```
+
+- **Cloudflare**, for a domain on the same account: add `{ "pattern": "www.china-trip.com", "custom_domain": true }`
+  to `routes` and deploy. For domains of other people, use [Cloudflare for
+  SaaS](https://developers.cloudflare.com/cloudflare-for-platforms/cloudflare-for-saas/).
+- **AWS**: request a certificate for the domain in Certificate Manager and add it to the load balancer's
+  HTTPS listener.
+- **Azure**: add the domain to the container app, with a managed certificate.
+
+A visitor is signed in at one address at a time, and what somebody wrote without signing in is theirs only at
+the address where they wrote it.
+
 ## Settings
 
 Environment variables, the same on every target except where noted. Cloudflare sets data and files
@@ -67,10 +104,11 @@ in `wrangler.jsonc`; the AWS and Azure modules set all of these for you.
 | `APP_ORIGIN` | yes | Address of the console: `https://sites.example.com` |
 | `SITES_HOST` | yes | Host sites are served under: `example-sites.com` |
 | `MASTER_KEY` | yes | `openssl rand -base64 32`. [Keep a copy](#the-two-keys) |
-| `OWNER_KEY` | yes | `openssl rand -hex 24`. Signs you in as the server's owner |
+| `OWNER_KEY` | yes, unless you use Agent Access | `openssl rand -hex 24`. Signs you in as the server's owner |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | no | [Company sign-in](#company-sign-in). All three or none |
 | `OIDC_LABEL` | no | Name on the sign-in button |
 | `OIDC_ALLOWED_DOMAINS` | no | Email domains that may sign in, separated by commas. Empty means any |
+| `AGENT_ACCESS_URL`, `AGENT_ACCESS_ID`, `AGENT_ACCESS_SECRET` | no | [Agent Access](#agent-access), instead of the sign-in above. All three or none |
 
 For the container only:
 
@@ -238,13 +276,48 @@ OIDC_ALLOWED_DOMAINS=example.com
 Set the consent screen's audience to *Internal*, and set `OIDC_ALLOWED_DOMAINS` as well. Without either,
 anyone with a Google account could sign in.
 
+## Agent Access
+
+Agent Access is a separate server that keeps the people, organizations and groups for several products at
+once. With it, a site can be shared with one person, a group, an organization, somebody outside by email, or
+everyone on the internet, and people are added and removed in one place for every product.
+
+Decide this when you set the server up. Sites made without it belong to no organization and cannot be opened
+after you turn it on. To keep them, export them first and import them again.
+
+1. In Agent Access, open *Projects* and connect a project:
+
+   | | |
+   | --- | --- |
+   | Address | `https://sites.example.com` |
+   | Sign-in address | `https://sites.example.com/access/callback` |
+   | MCP address | `https://sites.example.com/mcp` |
+   | Agents may be allowed to | read, write and publish |
+
+2. Give this server the three values it shows, and remove `OIDC_ISSUER` and the settings that go with it.
+   `OWNER_KEY` is no longer used. On Cloudflare, put `AGENT_ACCESS_URL` and `AGENT_ACCESS_ID` under `vars` in
+   `wrangler.jsonc`, name `AGENT_ACCESS_SECRET` in place of `OWNER_KEY` under `secrets`, and set it with
+   `wrangler secret put AGENT_ACCESS_SECRET`.
+
+What changes:
+
+- **People and Company sign-in** move to Agent Access, and so do API keys and the list of connected agents.
+- **Every site belongs to an organization.** Someone in no organization can open what is shared with them and
+  make nothing.
+- **Admins of an organization** see all its sites under *All sites* and can manage and share them, so none is
+  lost when its owner leaves. To open a private one they share it with themselves, which its activity shows.
+- **An organization can forbid** public sites or sharing outside it. Public sites then close, within a minute.
+- **Someone who is removed** loses access here within a minute. If Agent Access cannot be reached, people who
+  were here in the last ten minutes carry on until those are over; nobody else can sign in. Keep it running
+  as carefully as this server.
+
 ## The two keys
 
-**Master key.** It encrypts the secrets that people enter for data sources, and signs sessions. It is in no
+**Master key.** It encrypts the secrets that people enter for data sources and webhooks, and signs sessions. It is in no
 backup of the database. Keep a copy in a password manager, apart from the backups.
 
 If you lose it, sites, files, data and people are all still there. The stored source secrets cannot be read
-again, by anyone: each has to be entered again in the console, and until then sources that use one fail.
+again, by anyone: each has to be entered again in the console, and until then sources and webhooks that use one fail.
 Everybody has to sign in to the console again. The same happens if you change it, so change it only if it
 has leaked.
 
@@ -254,6 +327,10 @@ the connections and keys in the console and revoke anything you did not make. Wh
 console for up to 30 days unless you change the master key too, which costs what is described above.
 
 ## Backups
+
+**Daily copies of each site's data** are made by the server itself and kept for two weeks beside the site's
+files. The owner can bring one back in the console, under **Data**. They help after a mistake. They are no
+backup of the server: whoever loses the files loses them too.
 
 Back up the **database first and the files second**. Files are named by their content and never
 change, so files copied later always include everything the database refers to.
@@ -295,10 +372,25 @@ keep deleted files as long. A restore always makes a *new* database server. The 
 beside the old one, stop the containers, copy the data across with `pg_dump` and `pg_restore`, start them
 again. Practise this once before you depend on it.
 
-**Cloudflare.** There is no backup of a whole server. D1 (people, sites, versions) can be
+**Cloudflare.** Durable Objects, which hold each site's documents, cannot be copied from outside. The daily
+copies in R2 stand in for them, so D1 and R2 together are a whole backup, with documents up to a day old:
+
+```sh
+pnpm exec wrangler d1 export agent-sites --remote --output database.sql
+```
+
+Then copy the bucket with any tool that speaks S3, such as rclone. D1 can also be
 [rolled back](https://developers.cloudflare.com/d1/reference/time-travel/) up to 30 days on the paid plan.
-The documents of each site, in Durable Objects, cannot be rolled back by any command here yet. Export the
-sites you cannot lose.
+
+To restore into an empty account, set the same `MASTER_KEY`, copy the files into the new bucket, load the
+database before the first deployment and have every site looked at now:
+
+```sh
+pnpm exec wrangler d1 execute agent-sites --remote --file database.sql
+pnpm exec wrangler d1 execute agent-sites --remote --command "UPDATE sites SET snapshot_at = NULL"
+```
+
+A site whose documents are gone gets them from its newest copy. The server does five sites a minute.
 
 **Any server.** An export has a site's files and all its data, and imports into any other server:
 

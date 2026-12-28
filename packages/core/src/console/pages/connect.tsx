@@ -8,6 +8,7 @@ import {
   done,
   Flash,
   once,
+  ownAccounts,
   type PageHandler,
   Section,
   text,
@@ -20,7 +21,7 @@ export const connectPage: PageHandler = async (visit, form) => {
   const { services, user, viewer, url, config } = visit;
   if (form) return change(visit, form);
   const [connections, sites] = await Promise.all([
-    services.auth.connections(user),
+    services.accounts?.connections(user) ?? null,
     services.sites.list(user),
   ]);
   return htmlPage({
@@ -41,27 +42,53 @@ export const connectPage: PageHandler = async (visit, form) => {
         <Section id="agents" title="How to connect">
           <AgentInstructions appOrigin={config.appOrigin} />
         </Section>
-        <Section id="connections" title="Connected now">
-          {connections.length === 0 && (
-            <p>Nothing yet. An agent shows up here once you allow it.</p>
-          )}
-          <ul class="list">
-            {connections.map((connection) => (
-              <ConnectionRow connection={connection} sites={sites} now={visit.now} />
-            ))}
-          </ul>
-        </Section>
-        <Section id="keys" title="API keys">
-          <p class="prose">
-            For scripts, and for agents that cannot sign in through a browser. Send the key as{" "}
-            <code>Authorization: Bearer</code>. Anyone who has the key can use it as you.
-          </p>
-          <KeyForm sites={sites} />
-        </Section>
+        {connections ? (
+          <OwnConnections connections={connections} sites={sites} now={visit.now} />
+        ) : (
+          <Section id="connections" title="Connected now">
+            <p class="prose">
+              Agent Access lists the agents you let in and makes API keys for scripts. You can end
+              either there at any time.
+            </p>
+            <a class="button" href={`${viewer.accessUrl}/agents`}>
+              Open Agent Access
+            </a>
+          </Section>
+        )}
       </>
     ),
   });
 };
+
+function OwnConnections({
+  connections,
+  sites,
+  now,
+}: {
+  connections: Connection[];
+  sites: SiteWithRole[];
+  now: Date;
+}) {
+  return (
+    <>
+      <Section id="connections" title="Connected now">
+        {connections.length === 0 && <p>Nothing yet. An agent shows up here once you allow it.</p>}
+        <ul class="list">
+          {connections.map((connection) => (
+            <ConnectionRow connection={connection} sites={sites} now={now} />
+          ))}
+        </ul>
+      </Section>
+      <Section id="keys" title="API keys">
+        <p class="prose">
+          For scripts, and for agents that cannot sign in through a browser. Send the key as{" "}
+          <code>Authorization: Bearer</code>. Anyone who has the key can use it as you.
+        </p>
+        <KeyForm sites={sites} />
+      </Section>
+    </>
+  );
+}
 
 function ConnectionRow({
   connection,
@@ -155,10 +182,10 @@ function KeyForm({ sites }: { sites: SiteWithRole[] }) {
 }
 
 async function change(visit: Visit, form: FormData): Promise<Response> {
-  const { auth } = visit.services;
+  const accounts = ownAccounts(visit.services);
   switch (form.get("do")) {
     case "disconnect":
-      await auth.revoke(visit.user, text(form, "connection", "the connection"));
+      await accounts.revoke(visit.user, text(form, "connection", "the connection"));
       return done("/connect", "disconnected");
     case "create-key": {
       const asked = form.getAll("scope");
@@ -169,7 +196,7 @@ async function change(visit: Visit, form: FormData): Promise<Response> {
       const siteIds = form.get("where") === "all" ? null : (form.getAll("site") as string[]);
       if (siteIds?.length === 0)
         throw new SiteError("invalid", "Choose at least one site, or all your sites.");
-      const { connection, key } = await auth.createApiKey(visit.user, {
+      const { connection, key } = await accounts.createApiKey(visit.user, {
         name: text(form, "name", "a name for the key"),
         scopes,
         siteIds,

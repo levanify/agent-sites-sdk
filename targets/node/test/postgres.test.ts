@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Changes } from "@agent-sites/core";
 import { conformance } from "@agent-sites/core/testing";
 import pg from "pg";
 import { expect, test, vi } from "vitest";
@@ -39,6 +40,32 @@ if (url)
       },
     };
   });
+
+test.runIf(url)("a change made by one server reaches those who wait on another", async () => {
+  const [here, there] = [openPostgres(url as string), openPostgres(url as string)];
+  await migrateAll(here);
+  const [ours, theirs] = [new Changes(here), new Changes(there)];
+  const siteId = randomUUID();
+  const change = () =>
+    theirs.announcing(there, siteId).batch([
+      {
+        sql: `INSERT INTO collections (site_id, collection, revision) VALUES (?, 'stops', 1)
+          ON CONFLICT (site_id, collection) DO UPDATE SET revision = collections.revision + 1`,
+        params: [siteId],
+      },
+    ]);
+  await change();
+  // The first look may tell without a change.
+  await ours.next(siteId, 5_000);
+  expect(await ours.next(siteId, 2_500)).toBe(false);
+  const waiting = ours.next(siteId, 10_000);
+  const started = Date.now();
+  await change();
+  expect(await waiting).toBe(true);
+  expect(Date.now() - started).toBeLessThan(3_000);
+  await here.close();
+  await there.close();
+});
 
 test.runIf(url)("a connection lost in the middle of a query fails that query only", async () => {
   const db = openPostgres(url as string);

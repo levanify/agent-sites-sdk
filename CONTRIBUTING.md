@@ -17,6 +17,7 @@ pnpm check    # lint, types and tests: run this before you push
 | If you change | Also run |
 | --- | --- |
 | Storage or SQL | `pnpm --filter @agent-sites/node test:containers` |
+| The Agent Access client in `vendor` | `pnpm --filter @agent-sites/core build`, and commit what it writes |
 | `packages/cli/plugin` or the guide in `packages/core/src/mcp` | `node scripts/build-plugin.ts`, and commit what it writes |
 | `infra` | `infra/check.sh` |
 

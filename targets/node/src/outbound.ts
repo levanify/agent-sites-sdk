@@ -59,8 +59,8 @@ export function isPublicAddress(address: string): boolean {
 export function createOutbound(options: { allowPrivateHostsForTests?: string[] } = {}): Outbound {
   return async (request) => {
     const url = new URL(request.url);
-    if (url.protocol !== "https:" || request.method !== "GET")
-      throw new SiteError("upstream", "Only GET requests to https:// addresses are allowed.");
+    if (url.protocol !== "https:" || !["GET", "POST"].includes(request.method))
+      throw new SiteError("upstream", "Only GET and POST to https:// addresses are allowed.");
     const host = url.hostname.replace(/^\[|\]$/g, "");
     const addresses = await dns.lookup(host, { all: true });
     if (
@@ -69,9 +69,10 @@ export function createOutbound(options: { allowPrivateHostsForTests?: string[] }
     )
       throw new SiteError(
         "upstream",
-        `${host} leads to a private or reserved network address, which sources cannot fetch from.`,
+        `${host} leads to a private or reserved network address, which this server does not connect to.`,
       );
-    return send(request, url, host, addresses);
+    const body = new Uint8Array(await request.arrayBuffer());
+    return send(request, url, host, addresses, body);
   };
 }
 
@@ -80,10 +81,12 @@ function send(
   url: URL,
   host: string,
   addresses: LookupAddress[],
+  body: Uint8Array,
 ): Promise<Response> {
   const headers = new Headers(request.headers);
   headers.delete("host");
   headers.set("accept-encoding", "gzip, br");
+  if (body.length) headers.set("content-length", String(body.length));
   const lookup: LookupFunction = (_host, { all }, callback) => {
     const [first] = addresses as [LookupAddress];
     if (all) callback(null, addresses);
@@ -92,6 +95,7 @@ function send(
   return new Promise((resolve, reject) => {
     httpsRequest(
       {
+        method: request.method,
         host,
         port: url.port || 443,
         path: url.pathname + url.search,
@@ -112,7 +116,7 @@ function send(
       },
     )
       .on("error", reject)
-      .end();
+      .end(body);
   });
 }
 

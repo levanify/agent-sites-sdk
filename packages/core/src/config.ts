@@ -1,4 +1,5 @@
 /** Reads and checks `Config` from environment variables. Every target uses the same names. */
+import { readAccessSettings } from "@agent-access/client";
 import type { Config } from "./ports.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -40,13 +41,41 @@ export function readConfig(env: Env, options: { production: boolean }): Config {
     throw new ConfigError(
       "MASTER_KEY must be at least 32 random bytes in base64. Make one with: openssl rand -base64 32",
     );
+  const access = readAccess(env, options.production);
+  const base = { appOrigin: app.origin, sitesHost: sites.host, masterKey };
+  if (access) return { ...base, ownerKey: "", access };
   const ownerKey = need(env, "OWNER_KEY", "the key for the first sign-in: openssl rand -hex 24");
   if (ownerKey.length < 24)
     throw new ConfigError(
       "OWNER_KEY must be at least 24 characters, because it signs its holder in as the server's owner. " +
         "Make one with: openssl rand -hex 24",
     );
-  return { appOrigin: app.origin, sitesHost: sites.host, masterKey, ownerKey, oidc: readOidc(env) };
+  return { ...base, ownerKey, oidc: readOidc(env) };
+}
+
+function readAccess(env: Env, production: boolean): Config["access"] {
+  const settings = accessSettings(env);
+  if (!settings) return undefined;
+  const url = URL.canParse(settings.url) ? new URL(settings.url) : null;
+  const local = url?.protocol === "http:" && !production && isLocalHost(url.hostname);
+  // Our secret and every agent's token go there.
+  if (url?.protocol !== "https:" && !local)
+    throw new ConfigError(
+      `AGENT_ACCESS_URL must be a full address that starts with https://, not "${settings.url}".`,
+    );
+  if (env.OIDC_ISSUER)
+    throw new ConfigError(
+      "Agent Access signs people in here, so set your OpenID Connect provider there and remove OIDC_ISSUER from this server.",
+    );
+  return settings;
+}
+
+function accessSettings(env: Env) {
+  try {
+    return readAccessSettings(env);
+  } catch (error) {
+    throw new ConfigError((error as Error).message);
+  }
 }
 
 function readOidc(env: Env): Config["oidc"] {

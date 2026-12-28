@@ -17,7 +17,7 @@ const siteJson = (extra: object = {}) => ({
 const page = { path: "index.html", content: "<h1>Hello</h1>\n<p>Beijing</p>\n" };
 
 describe.each<Era>(["modern", "legacy"])("%s clients", (era) => {
-  test("see the 13 designed tools, each with a title, hints and described inputs", async () => {
+  test("see the 15 designed tools, each with a title, hints and described inputs", async () => {
     const { connect } = await setup();
     const { client } = await connect(ann, { era });
     expect(client.getProtocolEra()).toBe(era);
@@ -26,7 +26,7 @@ describe.each<Era>(["modern", "legacy"])("%s clients", (era) => {
     const design = await readFile(new URL("../../../docs/design.md", import.meta.url), "utf8");
     const designed = [...design.matchAll(/^\| `(\w+)` +\| (\w+)/gm)];
     expect(tools.map((tool) => tool.name).sort()).toEqual(designed.map(([, name]) => name).sort());
-    expect(tools).toHaveLength(13);
+    expect(tools).toHaveLength(15);
 
     const kinds = new Map(designed.map(([, name, kind]) => [name, kind]));
     for (const { name, title, annotations, inputSchema, outputSchema } of tools) {
@@ -197,7 +197,7 @@ describe("editing", () => {
     ])
       expect((await ok("get_site", { site })).data.id, site).toBe(id);
     const elsewhere = await call("get_site", { site: "https://trip.example.com" });
-    expect(elsewhere.text).toContain("not the address of a site on this server");
+    expect(elsewhere.text).toContain("There is no site");
   });
 });
 
@@ -405,7 +405,7 @@ describe("permissions", () => {
   test("a tool without its scope is listed but fails with what to ask for", async () => {
     const { connect } = await setup();
     const { client, call } = await connect(ann, { scopes: ["read"] });
-    expect((await client.listTools()).tools).toHaveLength(13);
+    expect((await client.listTools()).tools).toHaveLength(15);
     for (const [name, args, scope] of [
       ["create_site", { name: "Trip" }, "write"],
       ["publish_site", { site: "trip" }, "publish"],
@@ -580,7 +580,7 @@ describe("permissions", () => {
       console_url: `http://localhost:8787/sites/${id}`,
     });
     expect(text).toContain(
-      "Only people added to the site can open it. Only a person can change that",
+      "Only people it is shared with can open it. Only a person can change that",
     );
     expect(text).toContain(
       "signups: anyone who can open the site can add; only editors can read, change and delete.",

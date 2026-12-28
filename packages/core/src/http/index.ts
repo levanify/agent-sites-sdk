@@ -5,6 +5,7 @@ import { handleMcp } from "../mcp/index.ts";
 import type { Context } from "../platform.ts";
 import { handleOpen } from "./open.ts";
 import { failure, json, limitBody, methodNotAllowed, notFoundPage } from "./respond.ts";
+import { handleSharing } from "./sharing.ts";
 import { handleSite } from "./site.ts";
 
 const MB = 1024 * 1024;
@@ -16,7 +17,8 @@ const BODY = {
 };
 
 /** Addresses that answer in JSON whatever happens. Everything else answers people with a page. */
-const FOR_PROGRAMS = /^\/(mcp|transfer|oauth2\/(token|register|revoke)|\.well-known)(\/|$)/;
+const FOR_PROGRAMS =
+  /^\/(mcp|transfer|oauth2\/(token|register|revoke)|\.well-known|sites\/[^/]+\/sharing)(\/|$)/;
 
 export function createApp(context: Context): { fetch(request: Request): Promise<Response> } {
   const { config } = context;
@@ -33,11 +35,26 @@ export function createApp(context: Context): { fetch(request: Request): Promise<
         const [, slug, draft] = /^([a-z0-9-]+?)(--draft)?$/.exec(label) ?? [];
         return slug ? handleSite(context, request, slug, draft !== undefined) : notFoundPage();
       }
-      if (host !== appHost) return notFoundPage();
+      if (pathname === "/_sites/domain-check") return checkDomain(context, request);
+      if (host !== appHost) {
+        // Perhaps a domain that somebody connected to their site.
+        return host.includes(".") ? handleSite(context, request, host, false) : notFoundPage();
+      }
       const api = FOR_PROGRAMS.test(pathname);
       return handleApp(context, request).catch((error) => failure(request, error, api));
     },
   };
+}
+
+/**
+ * For a proxy that gets certificates by itself, which must ask first: otherwise anybody could make it
+ * request them for any name. Says nothing about sites on their usual address, because that would tell
+ * which private ones exist.
+ */
+async function checkDomain({ services }: Context, request: Request): Promise<Response> {
+  const domain = new URL(request.url).searchParams.get("domain") ?? "";
+  const known = domain.includes(".") && (await services.sites.unchecked.find(domain));
+  return new Response(known ? "yes\n" : "no\n", { status: known ? 200 : 404 });
 }
 
 async function handleApp(context: Context, incoming: Request): Promise<Response> {
@@ -54,14 +71,16 @@ async function handleApp(context: Context, incoming: Request): Promise<Response>
 
   const handled = await auth.handle(request);
   if (handled) return handled;
+  const shared = await handleSharing(context, request);
+  if (shared) return shared;
   if (pathname === "/mcp") return handleMcp(context, request);
   if (transfer === "import") return importSite(context, request, searchParams.get("name"));
   if (transfer) return handleTransfer(context, request, transfer);
 
-  const siteId = /^\/open\/([^/]+)$/.exec(pathname)?.[1];
-  if (siteId)
+  const address = /^\/open\/([^/]+)$/.exec(pathname)?.[1];
+  if (address)
     return request.method === "GET" || request.method === "POST"
-      ? handleOpen(context, request, siteId)
+      ? handleOpen(context, request, address)
       : methodNotAllowed("GET", "POST");
   return handleConsole(context, request);
 }

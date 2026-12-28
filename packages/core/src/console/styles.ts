@@ -7,6 +7,7 @@
  * that is what signs are set in.
  */
 export const STYLES = `
+agent-share { --agent-share-accent: var(--plate); --agent-share-accent-ink: var(--plate-ink); }
 :root {
   color-scheme: light dark;
   --ground: #f2f5f4;

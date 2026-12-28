@@ -8,7 +8,7 @@ Written on 24 December 2026, for version 0.1. "Not tested" means nobody has seen
 | --- | --- |
 | Claude Code 2.1.356 | Built and published a trip site from one sentence, with an API key |
 | Antigravity CLI | Added a packing list to that site and published it. Another agent changed the site while it worked; it built on the change and lost nothing |
-| Codex 0.179.0 | Its own MCP client signed in through the browser (OAuth), saw all 13 tools, read and edited the site, and had an edit from an old version refused. **Its model has not driven the tools yet** |
+| Codex 0.179.0 | Its own MCP client signed in through the browser (OAuth), saw all 13 tools it had then, read and edited the site, and had an edit from an old version refused. **Its model has not driven the tools yet** |
 | Claude on the web, ChatGPT, Manus, VS Code, Grok Build | Not tested. The cloud ones need a server on the internet |
 
 The plugins pass Claude's and Antigravity's validators and install into empty Claude and Codex homes.
@@ -37,7 +37,25 @@ Owner key, one-use links, invites, API keys and the OAuth server are tested, the
 client and Chrome. OpenID Connect was tested with a stand-in provider, not with Entra ID, Okta or
 Google.
 
+With Agent Access: signing in, an agent connecting over OAuth, and sharing with a person, an organization,
+everyone and somebody invited by email were tested in Chrome against a real Agent Access server on the same
+machine, with Agent Sites on Node with Postgres and on Cloudflare's runtime. Groups, the rules of an
+organization and removal are tested with a stand-in. Agent Access itself is version 0.1.
+
+## Newer features
+
+| | Seen working | Not tested |
+| --- | --- | --- |
+| Live updates | In Chrome on Node and on Cloudflare's runtime, and between two servers on one Postgres | Many watchers at once |
+| Preview in the chat | In Chrome, in a stand-in for a chat app with VS Code's strict page policy | Claude, ChatGPT or VS Code themselves |
+| Webhooks | Against a stand-in receiver, with failures, retries and giving up | A real outside service |
+| Domains for single sites | With made-up DNS answers, sign-in included. The real DNS lookup runs on Node and on Cloudflare's runtime | A domain somebody owns, and its certificate |
+| Daily copies | Brought back in the console with Chrome. On Cloudflare's runtime, with all Durable Objects deleted, a site got its 100 documents back | A real Cloudflare account |
+
 ## Security
+
+Everything under "Newer features" and the connection to Agent Access are newer than the reviews below, and
+nobody has attacked them yet.
 
 Two AI reviewers that had not written the code attacked it, and then attacked the fixes. What they
 found is fixed, except the limits listed below. The last round of fixes is tested but was not attacked
@@ -46,17 +64,19 @@ again. No person outside the project has reviewed it.
 ## Known limits
 
 - **Whoever imports an archive trusts it**, its files and its data alike.
-- **Reading has no rate limit.** A public site with tens of thousands of documents can be made to work
-  hard by strangers. Put a CDN or proxy limit in front of a busy server.
-- **Sorting a large collection is slow on Postgres:** about a third of a second for 20,000 documents.
-- **A site with more than 50 MB of data** can always be exported, but not imported in one piece.
+- **The limit on reading is per network and per server process.** Strangers from one network get 20 seconds
+  of database time a minute from a site. Many networks together can still keep a server busy, so put a CDN
+  or proxy limit in front of a busy one.
+- **Sorting a large collection on Postgres** takes about a tenth of a second for 20,000 documents, and up to
+  half a second right after a large import, until Postgres has looked at the new rows.
+- **A site with more than 250 MB of data**, or whose archive is over 60 MB, can always be exported, but not
+  imported in one piece.
 - **The reply to an import that takes more than four minutes is lost on AWS and Azure**, whose load
   balancers hang up after that. The import may still finish, so look at your sites before you try again.
 - **An export is not a snapshot.** Documents written while it runs may or may not be in it.
 - **Outsiders with a public site's address** can tell when its data changes, even data they cannot read.
-- **Cloudflare has no backup of a whole server** yet. Export the sites you cannot lose.
+- **On Cloudflare a backup has documents up to a day old.** See [Backups](self-hosting.md#backups).
 - **One site can lock a visitor out of its sibling sites** with large cookies, unless the sites domain is on
   the Public Suffix List. See [Domains](self-hosting.md#domains).
-- **Files from a failed import stay in storage.** They cannot be opened, but take up space.
 - **A large job from a member can slow a small server** for up to a few seconds. Budgets keep it there.
 - **No malware scanning** of files that agents or people upload.

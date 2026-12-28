@@ -12,6 +12,8 @@
     "SITES_HOST": "example-sites.com"
     // Optional sign-in with your identity provider. OIDC_CLIENT_SECRET is a secret, see 4.
     // "OIDC_ISSUER": "", "OIDC_CLIENT_ID": "", "OIDC_LABEL": "", "OIDC_ALLOWED_DOMAINS": ""
+    // Or people, organizations and sharing from Agent Access. AGENT_ACCESS_SECRET is a secret, see 4.
+    // "AGENT_ACCESS_URL": "", "AGENT_ACCESS_ID": ""
   },
 
   // 2. Send both to this Worker. The wildcard needs a proxied DNS record: AAAA * -> 100::
@@ -40,7 +42,8 @@
   //    MASTER_KEY          openssl rand -base64 32
   //    OWNER_KEY           openssl rand -hex 24     signs you in as the server's owner
   //    OIDC_CLIENT_SECRET  only with OIDC
-  //    `deploy` refuses to go live without the first two.
+  //    AGENT_ACCESS_SECRET only with Agent Access. List it below in place of OWNER_KEY
+  //    `deploy` refuses to go live without the ones listed here.
   "secrets": { "required": ["MASTER_KEY", "OWNER_KEY"] },
 
   // Scheduled sources.

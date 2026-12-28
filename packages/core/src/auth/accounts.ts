@@ -6,6 +6,7 @@ import { SiteError } from "../errors.ts";
 import { hashToken, newId, newToken } from "../ids.ts";
 import { networkOf } from "../network.ts";
 import type { Ports, Statement } from "../ports.ts";
+import { createSiteSessions } from "./site-sessions.ts";
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
@@ -78,6 +79,7 @@ export interface SignInLink {
 
 export function createAccounts(ports: Ports) {
   const { control } = ports;
+  const sessions = createSiteSessions(ports);
   const inMs = (ms: number) => new Date(ports.now().getTime() + ms).toISOString();
   const timestamp = () => ports.now().toISOString();
 
@@ -87,6 +89,11 @@ export function createAccounts(ports: Ports) {
       sql`SELECT * FROM auth_user WHERE email = ${email.trim().toLowerCase()}`,
     );
   const admin = () => first<UserRow>(control, sql`SELECT * FROM auth_user WHERE is_admin = 1`);
+
+  async function actor(id: string): Promise<UserActor | null> {
+    const row = await first<UserRow>(control, sql`SELECT * FROM auth_user WHERE id = ${id}`);
+    return row && toActor(row);
+  }
 
   /** Null when the address already has an account. */
   async function create(person: { email: string; name: string }, verified: boolean) {
@@ -136,10 +143,7 @@ export function createAccounts(ports: Ports) {
       const row = await first<UserRow>(control, sql`SELECT * FROM auth_user WHERE id = ${id}`);
       return row && toUser(row);
     },
-    async actor(id: string): Promise<UserActor | null> {
-      const row = await first<UserRow>(control, sql`SELECT * FROM auth_user WHERE id = ${id}`);
-      return row && toActor(row);
-    },
+    actor,
     /** `elsewhere` are the changes other tables need, made in the same moment. */
     async remove({ id, email }: User, elsewhere: Statement[]): Promise<void> {
       await guarded(
@@ -231,34 +235,11 @@ export function createAccounts(ports: Ports) {
       return most.all !== undefined && (await tries("all")) > most.all;
     },
 
-    async createSiteCode(userId: string, siteId: string): Promise<string> {
-      const code = newToken("code");
-      await control.batch([
-        sql`INSERT INTO auth_site_code (code_hash, site_id, user_id, expires_at)
-            VALUES (${await hashToken(code)}, ${siteId}, ${userId}, ${inMs(MINUTE)})`,
-      ]);
-      return code;
-    },
+    createSiteCode: sessions.createSiteCode,
     async redeemSiteCode(siteId: string, code: string) {
-      const claimed = await first<{ user_id: string }>(
-        control,
-        sql`DELETE FROM auth_site_code
-            WHERE code_hash = ${await hashToken(code)} AND site_id = ${siteId}
-              AND expires_at > ${timestamp()}
-            RETURNING user_id`,
-      );
-      if (!claimed) return null;
-      const user = await first<UserRow>(
-        control,
-        sql`SELECT * FROM auth_user WHERE id = ${claimed.user_id}`,
-      );
-      if (!user) return null;
-      const token = newToken("site");
-      await control.batch([
-        sql`INSERT INTO auth_site_session (token_hash, site_id, user_id, expires_at)
-            VALUES (${await hashToken(token)}, ${siteId}, ${user.id}, ${inMs(7 * DAY)})`,
-      ]);
-      return { token, user: toActor(user) };
+      const userId = await sessions.claimCode(siteId, code);
+      const user = userId && (await actor(userId));
+      return user ? { token: await sessions.start(siteId, user.userId), user } : null;
     },
     async siteUser(siteId: string, token: string): Promise<UserActor | null> {
       const row = await first<UserRow>(
@@ -269,12 +250,7 @@ export function createAccounts(ports: Ports) {
       );
       return row && toActor(row);
     },
-    async endSiteSession(siteId: string, token: string): Promise<void> {
-      await control.batch([
-        sql`DELETE FROM auth_site_session
-            WHERE token_hash = ${await hashToken(token)} AND site_id = ${siteId}`,
-      ]);
-    },
+    endSiteSession: sessions.endSiteSession,
   };
 }
 

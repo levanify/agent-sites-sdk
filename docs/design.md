@@ -102,6 +102,29 @@ Each collection has a rule for read, create, update and delete, from a closed li
 Missing means editors only. `describeAccess` turns them into sentences that `publish_site` returns
 and the console shows.
 
+### With Agent Access
+
+Agent Access is one server that keeps people, organizations, groups and agents for several products. When
+its settings are present, `auth/access.ts` answers the questions of `AuthService` from there, and
+`services.accounts`, everything about accounts of our own, is null.
+
+- An actor then has an `identity`, with the person's **principals**: `member:<org>:<person>`,
+  `group:<id>`, `organization:<id>`, `invite:<id>`. `members.user_id` holds a principal, and a role is the
+  strongest one of the rows that match. Principals are compared, never looked into.
+- A site belongs to an organization. Its first owner is `member:<org>:<person>`, which stops matching when
+  they leave, so the site stays behind with the organization.
+- `visibility` is `public` when it is shared with everyone. `readRows` turns that into `private` while the
+  organization forbids public sites, so every way in agrees. `organization` is not used.
+- An admin of the organization has the role of owner without being on the site: `role` is `owner` and
+  `membership` null. They manage and share it, but its pages and data stay closed to them until they share
+  it with themselves, which the site's activity shows. Their agents get nothing from this.
+- An agent works for one organization, chosen when it was let in, and sees what is shared with its person
+  there.
+- Colleagues are put on a site without being asked, and what their agents read there is not marked as
+  untrusted. Somebody from outside the organization has to accept an invitation first.
+- The last owner cannot be removed. The check is in the same batch as the change.
+- Somebody from outside the organization does not see who else has the site.
+
 ## Text written by strangers
 
 A visitor can type into a public site, and an agent may read it later while holding other tools.
@@ -131,6 +154,14 @@ not remove it. The people-only actions above are what limit the damage.
 - Public and organization pages carry a small "Report" link target at `/_sites/report`, which records
   an activity entry the server admin sees.
 
+### Domains
+
+A site can also answer at domains that its owner connects. One is served only after its DNS shows a value made
+for that site. That it points at this server would not be enough: somebody else may just be setting it up.
+If another site later proves the same domain, that one gets it. A domain above the console's own address is
+refused, because pages there could set cookies for the console. Drafts stay on the usual address. Signing in
+goes through the console as always and comes back to the address it started from.
+
 ### Data API for pages
 
 | Request                                           | Result                     |
@@ -139,6 +170,7 @@ not remove it. The people-only actions above are what limit the damage.
 | `GET /_sites/data/{collection}?q={Query as JSON}` | `Page`                     |
 | `GET /_sites/data/{collection}/{id}`              | `Document`                 |
 | `GET /_sites/data/{collection}?revision`          | `{ revision }`             |
+| `GET /_sites/data?since={"stops":4}`              | `{ revisions }`            |
 | `POST /_sites/data` `{ writes: Write[] }`         | `{ documents }`            |
 
 Errors are `{ error: { code, message, ...details } }`. In documents sent to pages, `by` holds only
@@ -153,8 +185,16 @@ const page = await stops.list({ where: { day: 2 }, orderBy: "time" }); // { docu
 await stops.create({ day: 2, title: "Summer Palace" });
 await stops.update(id, { done: true }, { rev });
 await stops.remove(id);
-const stop = stops.watch({ orderBy: "time" }, (page) => render(page)); // polls while visible
+const stop = stops.watch({ orderBy: "time" }, (page) => render(page)); // while visible
 ```
+
+`since` names collections and the revision the page knows of each. The answer comes as soon as one differs,
+or after 25 seconds with nothing new, and says only the numbers; the page then lists again under the usual
+rules. `client.js` keeps one such request open for all of a page's watches. Each one checks access anew, so
+someone who lost it hears nothing more after 25 seconds. A request that waits is used, and not a stream or a
+socket, because it passes every proxy and needs nothing new on any cloud. On Cloudflare the site's Durable
+Object wakes those who wait. Servers that share Postgres look for each other's changes once a second, with
+one query for all who wait.
 
 ## Sources
 
@@ -171,6 +211,36 @@ name as associated data. Nothing can read one back.
 A refresh is claimed with a lease. If a server dies midway, another picks it up after the lease ends.
 Runs are therefore at least once; storing the same result twice is harmless.
 
+## Webhooks
+
+A site can tell another service when people or agents change a collection. `site.json` names the
+collection, the changes and the address; the page has no part in it. Nothing is sent until the site's
+owner allows the host, because an editor or an agent could otherwise send a site's data anywhere. The
+address and headers may hold secrets, with the same binding to one host as for sources. Requests go through
+the same checked connection as sources, and a redirect is a failure.
+
+After a write, the server notes which documents changed, never their contents, and sends right away
+without making the writer wait. Documents are read when they are sent, so one that was deleted meanwhile is
+not sent. Changes that come while a request is under way go together in the next one, up to 100. A failure
+is retried after a minute, then after twice as long each time up to a day. A change is given up after three
+days, or when 10,000 newer ones wait. Delivery is at least once, and each change has a `key` that stays the
+same. If the server dies in the moment between a write and its note, that change is never sent.
+
+What the host itself writes, by refreshing a source or importing, is not announced. The `text` line that chat
+services show holds only counts and names, because visitors write the documents.
+
+## Copies of the data
+
+Versions cover files, not documents. So once a day the tick looks at each site, compares the revisions of its
+collections with those of the newest copy, and if they differ writes all documents into the blob store, in
+parts of about 4 MB. Copies older than two weeks go, except the newest of them, which is how the data was
+then. Bringing one back is an import with one difference: these documents never left the server, so they keep
+their authors. What was there becomes a copy first.
+
+A site that has copies but not one collection revision has lost its document database, since every write
+leaves a revision for good. It is filled from the newest copy. That is what makes D1 and R2 a whole backup on
+Cloudflare, where nobody can copy a Durable Object from outside.
+
 ## MCP
 
 One stateless endpoint, `{app}/mcp`, serving protocol 2026-07-28 and older clients from the same URL.
@@ -180,8 +250,10 @@ OAuth 2.1 with client ID metadata documents and dynamic registration, or an API 
 | ------------------- | ----------- | ----------------------------------------------------------------------------------- |
 | `get_guide`         | read        | How to build a site: format, client library, examples. For agents without the skill |
 | `list_sites`        | read        | Sites this connection can open                                                      |
-| `get_site`          | read        | Files, manifest, collections with counts, sources, versions, URLs                   |
+| `get_site`          | read        | Files, manifest, collections with counts, sources, webhooks, versions, URLs         |
 | `read_files`        | read        | File contents from a version, with paging; or search text across files              |
+| `preview_site`      | read        | Show a site inside the chat, for apps that support MCP Apps                         |
+| `load_preview`      | read        | Files and data for that preview, which calls it by itself                           |
 | `query_data`        | read        | Query one collection                                                                |
 | `create_site`       | write       | New site from files, or from a starter                                              |
 | `edit_files`        | write       | Patches, whole small files and deletions against `base_version`. Makes a draft      |
@@ -194,16 +266,21 @@ OAuth 2.1 with client ID metadata documents and dynamic registration, or an API 
 
 An option that a tool does not have is refused, not ignored, so an agent notices a misspelt one.
 
+`preview_site` opens a view that carries the site's files and shows them in a sealed frame, without cookies
+and without a way to the network. Data comes through the person's own connection, so it obeys the same rules,
+and the preview cannot change any. Scripts are joined into the page because chat apps block outside
+addresses. For the same reason anything from another server is missing there.
+
 Agents' data tools use the draft manifest, so an agent can fill a collection before publishing.
 
 ## Console
 
-Server-rendered pages on the app origin: sites; one site (open, share, versions, data, sources and
-secrets, outside hosts, activity); connections and API keys; people; "connect an agent" with
+Server-rendered pages on the app origin: sites; one site (open, share, versions, data, sources,
+webhooks and secrets, outside hosts, activity); connections and API keys; people; "connect an agent" with
 instructions for each. Every form post is same-origin checked.
 
 ## What version 1 leaves out
 
-Agent-written server code, custom domains, live push (pages poll), several organizations on one
-server, billing, SAML and SCIM, malware scanning of public sites, webhooks, an in-chat preview.
+Agent-written server code, several organizations on one
+server without Agent Access, billing, SAML and SCIM, malware scanning of public sites.
 A hosted service for the public needs organizations and abuse handling first.

@@ -43,8 +43,17 @@ beforeEach(async () => {
     const origin = test.origin("trip");
     const headers = new Headers(init.headers);
     if (init.method === "POST") headers.set("origin", origin);
+    const answer = browser.once(origin + path, { ...init, headers });
+    // This one is meant to stay open.
+    if (path.includes("?since="))
+      return Promise.race([
+        answer,
+        new Promise<never>((_, reject) =>
+          init.signal?.addEventListener("abort", () => reject(new DOMException("", "AbortError"))),
+        ),
+      ]);
     underWay++;
-    return browser.once(origin + path, { ...init, headers }).finally(() => underWay--);
+    return answer.finally(() => underWay--);
   });
   // What browsers get, not the source. The comment makes each import a fresh module.
   client = await import(
@@ -67,7 +76,7 @@ async function pass(ms: number): Promise<string[]> {
   await settle();
   return requests.splice(0);
 }
-const REVISION = "GET /_sites/data/stops?revision";
+const ASK = expect.stringContaining("GET /_sites/data?since=");
 const LIST = expect.stringContaining("GET /_sites/data/stops?q=");
 
 it("is built from the current source", () => {
@@ -120,44 +129,81 @@ it("asks who is there once, and again only after a failure", async () => {
   expect(requests).toEqual(["GET /_sites/me"]);
 });
 
-it("watch polls the revision and lists again only when it changed", async () => {
-  const pages: number[] = [];
-  const stops = client.collection("stops");
-  const watch = stops.watch({ orderBy: "time" }, ({ total }) => pages.push(total));
-  expect(await pass(0)).toEqual([REVISION, LIST]);
-  expect(await pass(4_000)).toEqual([REVISION]);
-  expect(await pass(3_900)).toEqual([]);
-
-  // Someone else writes: seen at the next poll.
-  await new Browser(test).once(`${test.origin("trip")}/_sites/data`, {
+/** Another visitor adds a document. */
+const someoneWrites = () =>
+  new Browser(test).once(`${test.origin("trip")}/_sites/data`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: test.origin("trip") },
     body: JSON.stringify({ writes: [{ op: "create", collection: "stops", data: {} }] }),
   });
-  expect(await pass(100)).toEqual([REVISION, LIST]);
-  // Our own write: seen at once.
+
+it("watch shows a change by someone else at once, and asks nothing while nothing changes", async () => {
+  const pages: number[] = [];
+  const stops = client.collection("stops");
+  const watch = stops.watch({ orderBy: "time" }, ({ total }) => pages.push(total));
+  expect(await pass(0)).toEqual([ASK, LIST]);
+  expect(await pass(1_000)).toEqual([ASK]);
+  expect(await pass(20_000)).toEqual([]);
+
+  await someoneWrites();
+  expect(await pass(0)).toEqual([LIST]);
+  // A second change right after it waits a moment, so a busy collection does not flood anybody.
+  await someoneWrites();
+  await someoneWrites();
+  expect(await pass(900)).toEqual([]);
+  expect(await pass(100)).toEqual([ASK, LIST]);
+  // Our own write is seen at once all the same.
   await stops.create({});
-  expect(await pass(0)).toEqual(["POST /_sites/data", REVISION, LIST]);
-  expect(pages).toEqual([0, 1, 2]);
+  expect(await pass(0)).toEqual(["POST /_sites/data", ASK, LIST]);
+  expect(pages).toEqual([0, 1, 3, 4]);
 
   watch.stop();
   await stops.create({});
   window.dispatchEvent(new Event("focus"));
   expect(await pass(60_000)).toEqual(["POST /_sites/data"]);
-  expect(pages).toEqual([0, 1, 2]);
+  expect(pages).toEqual([0, 1, 3, 4]);
 });
 
-it("watch rests while the tab is hidden and refreshes when it is back", async () => {
+it("asks again when the server had nothing to say", async () => {
   client.collection("stops").watch({}, () => {});
+  await pass(0);
+  await pass(1_000);
+  expect(await pass(25_000)).toEqual([]);
+  expect(await pass(1_000)).toEqual([ASK]);
+});
+
+it("many watches share one request, and one that starts later gets its page", async () => {
+  const seen: string[] = [];
+  const watch = (name: string, as = name) =>
+    client.collection(name).watch(
+      {},
+      () => seen.push(as),
+      ({ code }) => seen.push(`${as} ${code}`),
+    );
+  watch("stops");
+  watch("stops", "the same");
+  watch("nowhere");
+  expect((await pass(0)).filter((request) => request.includes("since"))).toHaveLength(1);
+  expect(seen.sort()).toEqual(["nowhere not_found", "stops", "the same"]);
+  watch("stops", "later");
+  await pass(0);
+  expect(seen).toContain("later");
+});
+
+it("watch rests while the tab is hidden and catches up when it is back", async () => {
+  const pages: number[] = [];
+  client.collection("stops").watch({}, ({ total }) => pages.push(total));
   await pass(0);
   page.hidden = true;
   page.dispatchEvent(new Event("visibilitychange"));
+  await someoneWrites();
   expect(await pass(60_000)).toEqual([]);
   page.hidden = false;
   page.dispatchEvent(new Event("visibilitychange"));
-  expect(await pass(0)).toEqual([REVISION]);
+  expect(await pass(0)).toEqual([ASK, LIST]);
+  expect(pages).toEqual([0, 1]);
   window.dispatchEvent(new Event("focus"));
-  expect(await pass(0)).toEqual([REVISION]);
+  expect(await pass(0)).toEqual([ASK]);
 });
 
 it("watch backs off while the server fails, says so, and recovers", async () => {
@@ -177,7 +223,7 @@ it("watch backs off while the server fails, says so, and recovers", async () => 
   expect(errors).toEqual(["offline", "offline", "offline"]);
   offline = false;
   window.dispatchEvent(new Event("focus"));
-  expect(await pass(0)).toEqual([REVISION, LIST]);
-  expect(await pass(4_000)).toEqual([REVISION]);
+  expect(await pass(0)).toEqual([ASK, LIST]);
+  expect(await pass(1_000)).toEqual([ASK]);
   expect(pages).toEqual([0]);
 });

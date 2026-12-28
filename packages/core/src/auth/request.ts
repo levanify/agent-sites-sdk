@@ -4,6 +4,14 @@ import { requireSameOrigin } from "../http/respond.ts";
 /** Enough for any form, registration or client metadata document we accept. */
 const MAX_BODY = 64 * 1024;
 
+/** For MCP clients that run in a web page. Only on routes that ignore cookies, so any origin may ask. */
+export const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type, MCP-Protocol-Version",
+  "Access-Control-Max-Age": "86400",
+};
+
 /** Read a body we have no reason to trust, without letting its sender decide how much. */
 export async function readText(source: Request | Response, limit = MAX_BODY): Promise<string> {
   const decoder = new TextDecoder();

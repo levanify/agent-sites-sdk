@@ -1,4 +1,4 @@
-/** Everything on `{slug}.{sitesHost}` and `{slug}--draft.{sitesHost}`. Site files are untrusted. */
+/** Everything on `{slug}.{sitesHost}`, `{slug}--draft.{sitesHost}` and domains. Site files are untrusted. */
 import { CLIENT_JS } from "@agent-sites/client";
 import { atLeast } from "../actors.ts";
 import type { Role, Site, UserActor, Version } from "../contracts.ts";
@@ -34,7 +34,8 @@ interface Arrival {
   url: URL;
   /** The site's own origin, live or draft. */
   origin: string;
-  slug: string;
+  /** The slug or the connected domain that they came to. */
+  address: string;
   /** Null where there is no site, which only someone who signed in may be told. */
   site: Site | null;
   draft: boolean;
@@ -51,12 +52,12 @@ export interface Visit extends Arrival {
 export async function handleSite(
   context: Context,
   request: Request,
-  slug: string,
+  address: string,
   draft: boolean,
 ): Promise<Response> {
   const path = new URL(request.url).pathname;
   const api = path === "/_sites/me" || /^\/_sites\/data(\/|$)/.test(path);
-  const response = await route(context, request, slug, draft).catch((error) =>
+  const response = await route(context, request, address, draft).catch((error) =>
     failure(request, error, api),
   );
   const headers = new Headers(response.headers);
@@ -79,7 +80,7 @@ export async function handleSite(
 async function route(
   context: Context,
   incoming: Request,
-  slug: string,
+  address: string,
   draft: boolean,
 ): Promise<Response> {
   const { config, services } = context;
@@ -101,13 +102,15 @@ async function route(
         })
       : methodNotAllowed("GET", "HEAD");
 
-  const site = await services.sites.unchecked.find(slug);
+  const site = await services.sites.unchecked.find(address);
+  if (!site && address.includes(".")) return notFoundPage();
   const token = readCookie(request, cookieName(config, SESSION));
   const user = site && token ? await services.auth.siteUser(site.id, token) : null;
-  const membership =
-    site && user && (await services.sites.unchecked.membership(site.id, user.userId));
-  const origin = siteOrigin(config, slug, draft);
-  const arrival: Arrival = { context, request, url, origin, slug, site, draft, user, membership };
+  const membership = site && user && (await services.sites.unchecked.membership(site.id, user));
+  const origin = siteOrigin(config, address, draft);
+  const arrival: Arrival = {
+    ...{ context, request, url, origin, address, site, draft, user, membership },
+  };
 
   // These work without access: they are how someone gets it, or gives it up.
   switch (url.pathname) {
@@ -138,7 +141,7 @@ async function route(
         : "The people making this site have not published it. Come back later.",
       ...(!draft &&
         atLeast(membership, "editor") && {
-          link: { href: siteOrigin(config, slug, true), label: "Open the draft" },
+          link: { href: siteOrigin(config, site.slug, true), label: "Open the draft" },
         }),
     });
   const version = await services.sites.unchecked.version(site.id, number);
@@ -234,7 +237,7 @@ async function refuse(arrival: Arrival): Promise<Response> {
 function startSignIn(arrival: Arrival, returnTo: string): Response {
   const { config } = arrival.context;
   const state = readCookie(arrival.request, cookieName(config, SIGN_IN_STATE)) ?? newToken("state");
-  const open = new URL(`${config.appOrigin}/open/${arrival.slug}`);
+  const open = new URL(`${config.appOrigin}/open/${arrival.address}`);
   open.searchParams.set("return", returnTo);
   open.searchParams.set("state", state);
   if (arrival.draft) open.searchParams.set("draft", "1");

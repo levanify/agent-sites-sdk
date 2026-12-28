@@ -23,6 +23,7 @@ locals {
     var.oidc == null ? {} : { OIDC_ISSUER = var.oidc.issuer, OIDC_CLIENT_ID = var.oidc.client_id },
     try(var.oidc.label, null) == null ? {} : { OIDC_LABEL = var.oidc.label },
     length(try(var.oidc.allowed_domains, [])) == 0 ? {} : { OIDC_ALLOWED_DOMAINS = join(",", var.oidc.allowed_domains) },
+    var.agent_access == null ? {} : { AGENT_ACCESS_URL = var.agent_access.url, AGENT_ACCESS_ID = var.agent_access.id },
   )
 
   # Environment variable to name in the key vault.
@@ -33,6 +34,7 @@ locals {
       PGPASSWORD = "database-password"
     },
     var.oidc == null ? {} : { OIDC_CLIENT_SECRET = var.oidc.client_secret_name },
+    var.agent_access == null ? {} : { AGENT_ACCESS_SECRET = var.agent_access.secret_name },
   )
 }
 

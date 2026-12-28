@@ -23,8 +23,8 @@ conformance("Cloudflare: D1, Durable Objects and R2 in workerd", async () => {
     ],
   });
   await server.listen();
-  const url = (path: string, name = "") =>
-    `http://ports/${path}?${new URLSearchParams({ name }).toString()}`;
+  const url = (path: string, name = "", ms = 0) =>
+    `http://ports/${path}?${new URLSearchParams({ name, ms: String(ms) }).toString()}`;
 
   const sql = (path: string, name?: string): Sql => ({
     dialect: "sqlite",
@@ -58,8 +58,11 @@ conformance("Cloudflare: D1, Durable Objects and R2 in workerd", async () => {
     ports: {
       control,
       siteData: (siteId) => sql("site", siteId),
+      nextChange: async (siteId, ms) =>
+        (await (await server.fetch(url("wait", siteId, ms))).json()) as boolean,
       blobs,
       outbound: async () => new Response("no network in tests", { status: 502 }),
+      txtRecords: async () => [],
       now: () => new Date(),
       defer: (work) => void work,
     },

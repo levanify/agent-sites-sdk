@@ -45,6 +45,9 @@ export async function guarded(
   }
 }
 
+/** `IN (?, ?)` for as many values as there are. */
+export const inList = (values: unknown[]) => `IN (${values.map(() => "?").join(", ")})`;
+
 /** For lists too long for the parameters of one statement, or for one batch. */
 export function chunks<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];

@@ -74,8 +74,8 @@ export interface Collection<T> {
   upsert(id: string, data: T): Promise<Document<T>>;
   remove(id: string, options?: { rev?: number }): Promise<void>;
   /**
-   * Calls `onPage` now and after every change, while the tab is visible. Keeps trying after an
-   * error, less and less often; `onError` hears about each one.
+   * Calls `onPage` now and as soon as anybody changes the collection, while the tab is visible.
+   * Keeps trying after an error, less and less often; `onError` hears about each one.
    */
   watch(
     query: Query,
@@ -94,8 +94,10 @@ export class SiteDataError extends Error {
   }
 }
 
-const POLL_MS = 4_000;
-const SLOWEST_POLL_MS = 60_000;
+/** At least this long between two looks at a collection that others keep changing. */
+const PAUSE_MS = 1_000;
+const RETRY_MS = 4_000;
+const SLOWEST_RETRY_MS = 60_000;
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
@@ -113,8 +115,74 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   );
 }
 
-/** Collection name -> what to run after this page has changed it. */
-const watchers = new Map<string, Set<() => void>>();
+interface Watcher {
+  refresh(): void;
+  fail(error: SiteDataError): void;
+}
+/** By collection. */
+const watchers = new Map<string, Set<Watcher>>();
+/** The last revision heard of each watched collection. None yet for one that is to be shown anew. */
+const known = new Map<string, number | null>();
+let asking: AbortController | undefined;
+let nextAsk: ReturnType<typeof setTimeout> | undefined;
+let failures = 0;
+
+const retryAfter = (failed: number) => Math.min(RETRY_MS * 2 ** failed, SLOWEST_RETRY_MS);
+
+function askSoon(ms = 0) {
+  asking?.abort();
+  asking = undefined;
+  clearTimeout(nextAsk);
+  nextAsk = setTimeout(ask, ms);
+}
+
+/**
+ * The server answers once a collection differs from what we know, or after a while. One request for
+ * the whole page, because browsers allow only a few at a time.
+ */
+async function ask() {
+  if (!watchers.size || document.hidden) return;
+  const request = new AbortController();
+  asking = request;
+  const since = Object.fromEntries(
+    [...watchers.keys()].map((name) => [name, known.get(name) ?? -1]),
+  );
+  let pause = PAUSE_MS;
+  let tell: () => void = () => {};
+  try {
+    const { revisions } = await call<{ revisions: Record<string, number | null> }>(
+      `data?since=${encodeURIComponent(JSON.stringify(since))}`,
+      { signal: request.signal },
+    );
+    if (asking !== request) return;
+    failures = 0;
+    const changed = Object.entries(revisions).filter(
+      ([name, revision]) => !known.has(name) || known.get(name) !== revision,
+    );
+    for (const [name, revision] of changed) known.set(name, revision);
+    tell = () => {
+      for (const [name] of changed)
+        for (const watcher of watchers.get(name) ?? []) watcher.refresh();
+    };
+  } catch (error) {
+    if (asking !== request) return;
+    pause = retryAfter(++failures);
+    tell = () => {
+      for (const each of watchers.values())
+        for (const watcher of each) watcher.fail(error as SiteDataError);
+    };
+  }
+  askSoon(pause);
+  tell();
+}
+
+let listening = false;
+function listen() {
+  if (listening) return;
+  listening = true;
+  document.addEventListener("visibilitychange", () => askSoon());
+  window.addEventListener("focus", () => askSoon());
+}
 
 /** All of the writes happen, in order, or none do. Deletes give null. */
 export async function batch(writes: Write[]): Promise<(Document | null)[]> {
@@ -123,8 +191,7 @@ export async function batch(writes: Write[]): Promise<(Document | null)[]> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ writes }),
   });
-  for (const name of new Set(writes.map((write) => write.collection)))
-    for (const refresh of watchers.get(name) ?? []) refresh();
+  if (writes.some((write) => watchers.has(write.collection))) askSoon();
   return documents;
 }
 
@@ -158,58 +225,52 @@ export function collection<T extends object = Record<string, unknown>>(
       await write({ op: "delete", collection: name, id, rev });
     },
     watch(query, onPage, onError = (error) => console.warn(error)) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let shown: number | undefined;
-      let failures = 0;
-      let checking = false;
-      let checkAgain = false;
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      let failed = 0;
+      let busy = false;
+      let again = false;
       let stopped = false;
 
-      const check = async () => {
-        clearTimeout(timer);
-        if (stopped) return;
-        if (checking) {
-          checkAgain = true;
+      const refresh = async () => {
+        clearTimeout(retry);
+        if (busy) {
+          again = true;
           return;
         }
-        checking = true;
+        busy = true;
+        again = false;
         let page: Page<T> | undefined;
         let problem: SiteDataError | undefined;
         try {
-          // The number is read first: a change in between shows up as a new number next time.
-          const { revision } = await call<{ revision: number }>(`${path}?revision`);
-          if (revision !== shown) page = await list(query);
-          shown = revision;
-          failures = 0;
+          page = await list(query);
+          failed = 0;
         } catch (error) {
           problem = error as SiteDataError;
-          failures++;
         }
-        checking = false;
+        busy = false;
         if (stopped) return;
-        if (checkAgain) {
-          checkAgain = false;
-          void check();
-        } else if (!document.hidden)
-          timer = setTimeout(check, Math.min(POLL_MS * 2 ** failures, SLOWEST_POLL_MS));
+        if (again) void refresh();
+        else if (problem) retry = setTimeout(refresh, retryAfter(++failed));
         // Last, so that an error thrown by the page's own code does not end the watch.
         if (page) onPage(page);
         if (problem) onError(problem);
       };
-      const onVisibility = () => (document.hidden ? clearTimeout(timer) : check());
+      const watcher: Watcher = { refresh, fail: (error) => onError(error) };
 
       const others = watchers.get(name) ?? new Set();
-      watchers.set(name, others.add(check));
-      document.addEventListener("visibilitychange", onVisibility);
-      window.addEventListener("focus", check);
-      void check();
+      watchers.set(name, others.add(watcher));
+      known.delete(name);
+      listen();
+      askSoon();
       return {
         stop() {
           stopped = true;
-          clearTimeout(timer);
-          others.delete(check);
-          document.removeEventListener("visibilitychange", onVisibility);
-          window.removeEventListener("focus", check);
+          clearTimeout(retry);
+          others.delete(watcher);
+          if (others.size || watchers.get(name) !== others) return;
+          watchers.delete(name);
+          known.delete(name);
+          askSoon();
         },
       };
     },

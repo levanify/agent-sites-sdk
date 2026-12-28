@@ -52,6 +52,39 @@ const CONTROL: string[][] = [
     `CREATE INDEX invites_by_site ON invites (site_id)`,
     `CREATE INDEX activity_by_action ON activity (action, site_id, at)`,
   ],
+  // With Agent Access, a site belongs to an organization and `members.user_id` holds principals.
+  [
+    `ALTER TABLE sites ADD COLUMN organization_id TEXT`,
+    `CREATE INDEX sites_by_organization ON sites (organization_id)`,
+  ],
+  [
+    // As the live version declares them. `changes` is the JSON of its `on`.
+    `CREATE TABLE webhooks (
+      site_id TEXT NOT NULL, name TEXT NOT NULL, collection TEXT NOT NULL, changes TEXT NOT NULL,
+      next_run_at TEXT, lease_until TEXT, last_run_at TEXT, state TEXT NOT NULL,
+      message TEXT NOT NULL, failures INTEGER NOT NULL, PRIMARY KEY (site_id, name))`,
+    `CREATE INDEX webhooks_due ON webhooks (next_run_at)`,
+    // What is still to be told. Ids sort by time. Documents are read when they are sent.
+    `CREATE TABLE webhook_changes (
+      site_id TEXT NOT NULL, webhook TEXT NOT NULL, id TEXT NOT NULL {bytes}, change TEXT NOT NULL,
+      document_id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (site_id, webhook, id))`,
+  ],
+  [
+    // `proof` is what the DNS of `host` must show before the site is served there.
+    `CREATE TABLE domains (
+      site_id TEXT NOT NULL, host TEXT NOT NULL, proof TEXT NOT NULL, added_at TEXT NOT NULL,
+      verified_at TEXT, PRIMARY KEY (site_id, host))`,
+    // Any site may ask for a domain, and one has it.
+    `CREATE UNIQUE INDEX domains_in_use ON domains (host) WHERE verified_at IS NOT NULL`,
+  ],
+  [
+    // The documents of a site as they were, in `parts` files.
+    `CREATE TABLE snapshots (
+      site_id TEXT NOT NULL, id TEXT NOT NULL, at TEXT NOT NULL, revisions TEXT NOT NULL,
+      parts INTEGER NOT NULL, documents INTEGER NOT NULL, PRIMARY KEY (site_id, id))`,
+    // When to look next. Null: now.
+    `ALTER TABLE sites ADD COLUMN snapshot_at TEXT`,
+  ],
 ];
 
 const SITE_DATA: string[][] = [

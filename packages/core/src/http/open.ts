@@ -1,4 +1,4 @@
-/** `{app}/open/{siteId}`: hands a console sign-in to a site, which cannot see the console's cookie. */
+/** `{app}/open/{id, slug or domain}`: hands a console sign-in to a site, which cannot see the console's cookie. */
 
 import { atLeast, isOpenTo } from "../actors.ts";
 import type { Role, Site } from "../contracts.ts";
@@ -19,7 +19,7 @@ export function canOpen(
 export async function handleOpen(
   { config, services }: Context,
   request: Request,
-  siteId: string,
+  address: string,
 ): Promise<Response> {
   const url = new URL(request.url);
   const user = await services.auth.currentUser(request);
@@ -28,8 +28,8 @@ export async function handleOpen(
       `${config.appOrigin}/signin?return=${encodeURIComponent(url.pathname + url.search)}`,
     );
 
-  const site = await services.sites.unchecked.find(siteId);
-  const role = site && (await services.sites.unchecked.membership(site.id, user.userId));
+  const site = await services.sites.unchecked.find(address);
+  const role = site && (await services.sites.unchecked.membership(site.id, user));
   const draft = url.searchParams.get("draft") === "1";
   if (!site || !canOpen(site, draft, !user.guest, role))
     return page({
@@ -38,7 +38,9 @@ export async function handleOpen(
       text: `It does not exist, or it has not been shared with you. You are signed in as ${user.email}. If someone sent you the link, ask them to add you.`,
     });
 
-  const origin = siteOrigin(config, site.slug, draft);
+  // Back to the address they came from.
+  const domain = !draft && address.includes(".");
+  const origin = siteOrigin(config, domain ? address : site.slug, draft);
   const returnTo = encodeURIComponent(returnPath(url.searchParams.get("return")));
   const state = url.searchParams.get("state");
   // The site must start the exchange, so that nobody can sign you in as themselves with a link.

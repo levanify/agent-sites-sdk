@@ -84,11 +84,14 @@ function* readDocuments(path: string, bytes: Uint8Array): Generator<ArchivedDocu
   }
 }
 
-/** All parts of a collection, one in memory at a time, in whatever order they are. */
-async function* documentsOf(archive: Archive, collection: string) {
+/** One part in memory at a time, in whatever order they are. */
+async function* dataOf(archive: Archive) {
   for await (const { place, bytes } of archive.entries())
-    if (place.kind === "data" && place.collection === collection)
-      yield* readDocuments(dataPath(place.collection, place.part), await bytes());
+    if (place.kind === "data")
+      yield {
+        collection: place.collection,
+        documents: readDocuments(dataPath(place.collection, place.part), await bytes()),
+      };
 }
 
 const isManifest = (place: ArchivePlace) => place.kind === "file" && place.path === MANIFEST_PATH;
@@ -162,7 +165,15 @@ export function createTransfer(context: Context): TransferService {
     yield await services.sites.unchecked.readFile(siteId, entry);
   }
 
-  /** Stores the site files of an archive, holding only a few at a time. */
+  /** Emptying the trash deletes what versions name, so files that none came to name would stay. */
+  async function forgetFiles(siteId: string, hashes: Set<string>): Promise<void> {
+    // A version can be there although saving it seemed to fail, when only the answer was lost.
+    if (await first(ports.control, sql`SELECT 1 AS saved FROM versions WHERE site_id = ${siteId}`))
+      return;
+    await ports.blobs.delete([...hashes].map((hash) => blobKey(siteId, hash)));
+  }
+
+  /** Stores the site files of an archive, holding only a few at a time. Adds their hashes to `stored`. */
   async function storeFiles(
     archive: Archive,
     siteId: string,
@@ -171,26 +182,31 @@ export function createTransfer(context: Context): TransferService {
     const files = new Map<string, FileEntry>();
     const sending = new Set<Promise<void>>();
     let held = 0;
-    for await (const { place, bytes: read } of archive.entries()) {
-      if (place.kind !== "file") continue;
-      const bytes = await read();
-      const { length: size } = bytes;
-      const hash = await hashBytes(bytes);
-      files.set(place.path, { hash, size });
-      if (stored.has(hash)) continue;
-      stored.add(hash);
-      while (sending.size && (sending.size >= PARALLEL_UPLOADS || held + size > HELD_BYTES))
-        await Promise.race(sending);
-      held += size;
-      const sent = ports.blobs.put(blobKey(siteId, hash), bytes).then(() => {
-        held -= size;
-        sending.delete(sent);
-      });
-      sent.catch(() => {}); // Reported by the next race, or by the end.
-      sending.add(sent);
+    try {
+      for await (const { place, bytes: read } of archive.entries()) {
+        if (place.kind !== "file") continue;
+        const bytes = await read();
+        const { length: size } = bytes;
+        const hash = await hashBytes(bytes);
+        files.set(place.path, { hash, size });
+        if (stored.has(hash)) continue;
+        stored.add(hash);
+        while (sending.size && (sending.size >= PARALLEL_UPLOADS || held + size > HELD_BYTES))
+          await Promise.race(sending);
+        held += size;
+        const sent = ports.blobs.put(blobKey(siteId, hash), bytes).then(() => {
+          held -= size;
+          sending.delete(sent);
+        });
+        sent.catch(() => {}); // Reported by the next race, or by the end.
+        sending.add(sent);
+      }
+      await Promise.all(sending);
+      return files;
+    } finally {
+      // After a failure too, so that whoever removes the files does not miss a late one.
+      await Promise.allSettled(sending);
     }
-    await Promise.all(sending);
-    return files;
   }
 
   async function* exportEntries(
@@ -341,13 +357,6 @@ export function createTransfer(context: Context): TransferService {
           "limit",
           `The documents in data/ are ${archive.dataBytes} bytes unpacked; an import can have at most ${LIMITS.importDataBytes}. The site's files are within their limit.`,
         );
-      // Each of these takes another pass over the archive. Every part but the last is a full one, so
-      // an export that is small enough cannot have more.
-      const inParts = [...archive.collections]
-        .filter(([, parts]) => parts > 1)
-        .map(([name]) => name);
-      if (inParts.length > LIMITS.importDataBytes / PART_BYTES)
-        throw new SiteError("invalid", "The files in data/ are not as an export makes them.");
       const texts = { manifest: "", info: null as string | null };
       let count = 0;
       for await (const { place, bytes } of archive.entries()) {
@@ -368,17 +377,13 @@ export function createTransfer(context: Context): TransferService {
 
       const site = await services.sites.create(actor, {
         name: input.name ?? origin?.name ?? manifest.name,
+        organization: input.organization,
       });
+      const stored = new Set<string>();
       try {
         const ctx: DataContext = { siteId: site.id, manifest, actor, membership: "owner" };
-        const files = await storeFiles(archive, site.id, new Set());
-        for await (const { place, bytes } of archive.entries())
-          if (place.kind === "data" && !inParts.includes(place.collection)) {
-            const documents = readDocuments(dataPath(place.collection, place.part), await bytes());
-            await services.data.importAll(ctx, place.collection, documents);
-          }
-        for (const collection of inParts)
-          await services.data.importAll(ctx, collection, documentsOf(archive, collection));
+        const files = await storeFiles(archive, site.id, stored);
+        await services.data.importAll(ctx, dataOf(archive));
         await saveVersion(context, actor, site, {
           baseVersion: 0,
           message: origin ? `Imported from ${origin.slug}, version ${origin.version}` : "Imported",
@@ -387,6 +392,7 @@ export function createTransfer(context: Context): TransferService {
         });
       } catch (error) {
         await moveToTrash(context, actor, site.id);
+        await forgetFiles(site.id, stored).catch(() => {});
         const known = error instanceof SiteError;
         throw new SiteError(
           known ? error.code : "upstream",

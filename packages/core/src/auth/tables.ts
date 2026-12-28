@@ -84,4 +84,6 @@ export const AUTH_TABLES: string[][] = [
       token_hash TEXT PRIMARY KEY, site_id TEXT NOT NULL, user_id TEXT NOT NULL, expires_at TEXT NOT NULL)`,
     `CREATE TABLE auth_attempt (bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at TEXT NOT NULL)`,
   ],
+  // With Agent Access: when the person had last signed out everywhere, as this session began.
+  [`ALTER TABLE auth_site_session ADD COLUMN signed_out_at TEXT`],
 ];

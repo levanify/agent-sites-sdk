@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Blobs, Ports, Sql } from "@agent-sites/core";
+import { type Blobs, Changes, type Ports, type Sql } from "@agent-sites/core";
 import type { Harness } from "@agent-sites/core/testing";
 import { AwsClient } from "aws4fetch";
 import { test } from "vitest";
@@ -9,11 +9,17 @@ import { migrateAll } from "../src/server.ts";
 import { openSqlite } from "../src/sqlite.ts";
 
 /** The Node ports, without a network. */
-export const portsFrom = (db: Sql, blobs: Blobs): Ports => ({
+export const portsFrom = (
+  db: Sql,
+  blobs: Blobs,
+  changes = new Changes(db.dialect === "postgres" ? db : undefined),
+): Ports => ({
   control: db,
-  siteData: () => db,
+  siteData: (siteId) => changes.announcing(db, siteId),
+  nextChange: (siteId, ms) => changes.next(siteId, ms),
   blobs,
   outbound: async () => new Response("no network in tests", { status: 502 }),
+  txtRecords: async () => [],
   now: () => new Date(),
   defer: (work) => void work,
 });

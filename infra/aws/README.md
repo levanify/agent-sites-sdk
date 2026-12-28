@@ -66,6 +66,7 @@ The six above are required. The ones you may want, all in [`variables.tf`](varia
 | `internal` | `false` | Load balancer on the private network only |
 | `allowed_cidrs` | everyone | Who may reach the load balancer |
 | `oidc` | none | Company sign-in |
+| `agent_access` | none | People and sharing from [Agent Access](../../docs/self-hosting.md#agent-access), instead of `oidc`: `url`, `id` and `secret_arn` |
 | `kms_key_arn` | keys managed by AWS | Your own key for the bucket, database, secrets and logs |
 | `tasks` | `2` | Number of containers |
 | `database_instance_class` | `db.t4g.small` | |

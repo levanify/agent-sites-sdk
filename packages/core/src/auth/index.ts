@@ -7,7 +7,13 @@
  */
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { attribute } from "../actors.ts";
-import { type AuthService, OAUTH_SCOPES, SCOPES, type UserActor } from "../contracts.ts";
+import {
+  type AccountsService,
+  type AuthService,
+  OAUTH_SCOPES,
+  SCOPES,
+  type UserActor,
+} from "../contracts.ts";
 import { first, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import { hashToken } from "../ids.ts";
@@ -17,7 +23,7 @@ import { createAccounts, expiredRows } from "./accounts.ts";
 import { readRegistration } from "./clients.ts";
 import { clientLabel, createConnections } from "./connections.ts";
 import { consentPage, linkPage, messagePage, signInPage } from "./pages.tsx";
-import { readForm, readText, redirect, returnUrl } from "./request.ts";
+import { CORS, readForm, readText, redirect, returnUrl } from "./request.ts";
 import { type AuthServer, authSecret, createServer, mcpResource } from "./server.ts";
 
 /** Where the console shows an invite. The rest of the path is its token. */
@@ -25,14 +31,6 @@ const INVITES = /^\/invites\//;
 
 const METHODS = ["GET", "POST"] as const;
 type Handler = (request: Request, url: URL) => Promise<Response>;
-
-/** For MCP clients that run in a web page. Only on routes that ignore cookies, so any origin may ask. */
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type, MCP-Protocol-Version",
-  "Access-Control-Max-Age": "86400",
-};
 
 const ERRORS: Record<string, string> = {
   invalid_client:
@@ -47,7 +45,7 @@ const ERRORS: Record<string, string> = {
     "Your address has an account here that was never confirmed. Ask the server's owner for a sign-in link, open it, and then try again.",
 };
 
-export function createAuth(context: Context): AuthService {
+export function createAuth(context: Context): { auth: AuthService; accounts: AccountsService } {
   const { ports, config } = context;
   const { appOrigin, oidc } = config;
   const resource = mcpResource(config);
@@ -353,7 +351,7 @@ export function createAuth(context: Context): AuthService {
     }
   }
 
-  return {
+  const auth: AuthService = {
     async handle(request) {
       const url = new URL(request.url);
       const route = url.pathname.startsWith("/signin/link/") ? linkRoute : routes[url.pathname];
@@ -365,7 +363,7 @@ export function createAuth(context: Context): AuthService {
     },
     currentUser,
     currentAgent: connections.agent,
-    challenge: () =>
+    challenge: async () =>
       Response.json(
         { error: "invalid_token", error_description: "Connect to this server to continue." },
         {
@@ -378,6 +376,21 @@ export function createAuth(context: Context): AuthService {
       ),
 
     user: accounts.user,
+    async currentActor(actor) {
+      const person = await accounts.actor(actor.userId);
+      if (!person || actor.kind === "user") return person;
+      const connection = (await connections.list(person)).find(({ id }) => id === actor.clientId);
+      if (!connection) return null;
+      const scopes = actor.scopes.filter((scope) => connection.scopes.includes(scope));
+      return { ...actor, ...person, kind: "agent", scopes };
+    },
+
+    createSiteCode: accounts.createSiteCode,
+    redeemSiteCode: accounts.redeemSiteCode,
+    siteUser: accounts.siteUser,
+    endSiteSession: accounts.endSiteSession,
+  };
+  const own: AccountsService = {
     findUserByEmail: accounts.findByEmail,
     async listUsers(actor) {
       await requireAdmin(actor);
@@ -396,14 +409,6 @@ export function createAuth(context: Context): AuthService {
         leaveEverySite(user, actor.userId, ports.now().toISOString(), by),
       );
     },
-    async currentActor(actor) {
-      const person = await accounts.actor(actor.userId);
-      if (!person || actor.kind === "user") return person;
-      const connection = (await connections.list(person)).find(({ id }) => id === actor.clientId);
-      if (!connection) return null;
-      const scopes = actor.scopes.filter((scope) => connection.scopes.includes(scope));
-      return { ...actor, ...person, kind: "agent", scopes };
-    },
     async createSignInLink(actor, input) {
       await requireAdmin(actor);
       return { url: `${appOrigin}/signin/link/${await accounts.createAdminLink(input)}` };
@@ -415,12 +420,8 @@ export function createAuth(context: Context): AuthService {
     connections: connections.list,
     createApiKey: connections.createKey,
     revoke: connections.revoke,
-
-    createSiteCode: accounts.createSiteCode,
-    redeemSiteCode: accounts.redeemSiteCode,
-    siteUser: accounts.siteUser,
-    endSiteSession: accounts.endSiteSession,
   };
+  return { auth, accounts: own };
 
   async function requireAdmin(actor: UserActor) {
     if (!(await accounts.user(actor.userId))?.isAdmin)
