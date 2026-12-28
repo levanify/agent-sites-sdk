@@ -427,7 +427,7 @@ export const siteTools: RegisterTool[] = [
     name: "get_download_link",
     title: "Get a download link",
     description:
-      "A short-lived link to a site as a .tar.gz, to work on it in your shell, back it up or move it to another server. Anyone with the link can use it until it expires.",
+      "A short-lived link to a site as a .tar.gz, to work on it in your shell, back it up or move it to another server. To go back to an older version as a new draft, download that version and send the same archive to an upload link in replace mode. Anyone with the link can use it until it expires.",
     scope: "read",
     hints: READ,
     input: z.object({
