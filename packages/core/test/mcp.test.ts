@@ -211,6 +211,8 @@ describe("editing", () => {
     const late = await claude.call("edit_files", edit("Chengdu", 1));
     expect(late.isError).toBe(true);
     expect(late.text).toMatch(/^Error \(conflict\)/);
+    // The newer version can be the agent's own.
+    expect(late.text).not.toContain("Someone else");
     expect(late.text).toContain("Call read_files with version 2");
     expect(late.text).toContain('{"currentVersion":2}');
     expect((await claude.ok("read_files", { site: "trip" })).text).toContain("Xi'an");
