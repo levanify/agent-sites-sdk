@@ -1,7 +1,7 @@
 /** `/_sites/data`: documents for the page's own scripts. The data service applies the rules. */
 import { LIMITS, type Manifest } from "@agent-sites/format";
 import { z } from "zod";
-import type { Actor, DataContext, Document } from "../contracts.ts";
+import type { Actor, DataContext, DataService, Document } from "../contracts.ts";
 import { withinLimits } from "../data/limits.ts";
 import { SiteError } from "../errors.ts";
 import { hashToken, newToken } from "../ids.ts";
@@ -98,6 +98,9 @@ export async function handleData(visit: Visit, manifest: Manifest): Promise<Resp
   if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET", "HEAD");
 
   const ctx = context(user ?? (await visitor(visit)).actor);
+  return json(await readData(service, ctx, url));
+}
+export async function readData(service: DataService, ctx: DataContext, url: URL) {
   const [collection, id, ...rest] = url.pathname
     .slice("/_sites/data/".length)
     .split("/")
@@ -107,15 +110,15 @@ export async function handleData(visit: Visit, manifest: Manifest): Promise<Resp
       "not_found",
       "Use /_sites/data/{collection} or /_sites/data/{collection}/{id}.",
     );
-  if (id !== undefined) return json(forPage(visit, await service.get(ctx, collection, id)));
+  if (id !== undefined) return forPage(ctx.membership, await service.get(ctx, collection, id));
   if (url.searchParams.has("revision"))
-    return json({ revision: await service.revision(ctx, collection) });
+    return { revision: await service.revision(ctx, collection) };
   const result = await service.query(
     ctx,
     collection,
     parse(QueryInput, url.searchParams.get("q") ?? "{}", "The query"),
   );
-  return json({ ...result, documents: result.documents.map((found) => forPage(visit, found)) });
+  return { ...result, documents: result.documents.map((found) => forPage(ctx.membership, found)) };
 }
 
 async function write(visit: Visit, context: (actor: Actor) => DataContext): Promise<Response> {
@@ -132,7 +135,7 @@ async function write(visit: Visit, context: (actor: Actor) => DataContext): Prom
     writes,
   );
   return json(
-    { documents: documents.map((written) => written && forPage(visit, written)) },
+    { documents: documents.map((written) => written && forPage(visit.role, written)) },
     200,
     newCookie
       ? {
@@ -157,13 +160,13 @@ async function visitor(
 }
 
 /** Pages learn what kind of writer it was, and a name only if the site is shared with the reader. */
-const forPage = (visit: Visit, document: Document) => ({
+const forPage = (role: DataContext["membership"], document: Document) => ({
   id: document.id,
   rev: document.rev,
   data: document.data,
   createdAt: document.createdAt,
   updatedAt: document.updatedAt,
-  by: { origin: document.by.origin, label: visit.role ? document.by.label : null },
+  by: { origin: document.by.origin, label: role ? document.by.label : null },
   mine: document.mine,
 });
 

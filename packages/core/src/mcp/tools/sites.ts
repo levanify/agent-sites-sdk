@@ -296,6 +296,19 @@ export const siteTools: RegisterTool[] = [
     input: z.object({
       site: siteInput,
       version: z.number().int().positive().optional().describe("Default: the newest version."),
+      expected_draft: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("Draft version reviewed before publishing. Pair with expected_live."),
+      expected_live: z
+        .number()
+        .int()
+        .positive()
+        .nullable()
+        .optional()
+        .describe("Live version reviewed, or null for first publication."),
     }),
     output: z.object({
       version: z.number(),
@@ -307,13 +320,16 @@ export const siteTools: RegisterTool[] = [
       secrets_missing: z.array(z.string()),
       console_url: z.string(),
     }),
-    async run({ site: ref, version }, call) {
+    async run({ site: ref, version, expected_draft: draft, expected_live: live }, call) {
+      if ((draft === undefined) !== (live === undefined))
+        throw new SiteError("invalid", "Supply both expected_draft and expected_live.");
       const site = await openSite(call, ref, "editor");
       const { sites } = call.context.services;
       const result = await sites.publish(
         call.agent,
         site.id,
         version ?? (await sites.readVersion(site)).number,
+        draft !== undefined && live !== undefined ? { draft, live } : undefined,
       );
       const { visibility, url } = result.site;
       const text = [

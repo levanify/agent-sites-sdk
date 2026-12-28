@@ -269,20 +269,35 @@ export function createVersions(
       return saveVersion(context, actor, site, { baseVersion, files, manifest, message });
     },
 
-    async publish(actor, siteId, number) {
+    async publish(actor, siteId, number, expected) {
       requireScope(actor, "publish");
       const site = await open(context, actor, siteId, "editor");
       const { manifest } = await version(site.id, number);
       const now = ports.now();
       const at = now.toISOString();
-      await control.batch([
-        sql`UPDATE sites SET live_version = ${number}, updated_at = ${at} WHERE id = ${site.id}`,
-        logged(site.id, at, attribute(actor, site.role), "version.published", {
-          version: number,
-          previous: site.liveVersion,
-        }),
-        ...publishSources(site.id, manifest, now),
-      ]);
+      await guarded(
+        control,
+        [
+          ...(expected
+            ? [
+                guard(
+                  sql`EXISTS (SELECT 1 FROM sites WHERE id = ${site.id} AND draft_version = ${expected.draft} AND COALESCE(live_version,0) = ${expected.live ?? 0} AND trashed_at IS NULL)`,
+                ),
+              ]
+            : []),
+          sql`UPDATE sites SET live_version = ${number}, updated_at = ${at} WHERE id = ${site.id}`,
+          logged(site.id, at, attribute(actor, site.role), "version.published", {
+            version: number,
+            previous: site.liveVersion,
+          }),
+          ...publishSources(site.id, manifest, now),
+        ],
+        () =>
+          new SiteError(
+            "conflict",
+            "The draft or live version changed. Read the site again before publishing.",
+          ),
+      );
 
       const approved = await services.sites.unchecked.approvedHosts(site.id);
       // Not listSecrets, which only people may call.

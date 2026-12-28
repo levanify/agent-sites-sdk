@@ -17,7 +17,7 @@ const siteJson = (extra: object = {}) => ({
 const page = { path: "index.html", content: "<h1>Hello</h1>\n<p>Beijing</p>\n" };
 
 describe.each<Era>(["modern", "legacy"])("%s clients", (era) => {
-  test("see the 13 designed tools, each with a title, hints and described inputs", async () => {
+  test("see the 15 designed tools, each with a title, hints and described inputs", async () => {
     const { connect } = await setup();
     const { client } = await connect(ann, { era });
     expect(client.getProtocolEra()).toBe(era);
@@ -26,7 +26,7 @@ describe.each<Era>(["modern", "legacy"])("%s clients", (era) => {
     const design = await readFile(new URL("../../../docs/design.md", import.meta.url), "utf8");
     const designed = [...design.matchAll(/^\| `(\w+)` +\| (\w+)/gm)];
     expect(tools.map((tool) => tool.name).sort()).toEqual(designed.map(([, name]) => name).sort());
-    expect(tools).toHaveLength(13);
+    expect(tools).toHaveLength(15);
 
     const kinds = new Map(designed.map(([, name, kind]) => [name, kind]));
     for (const { name, title, annotations, inputSchema, outputSchema } of tools) {
@@ -40,6 +40,21 @@ describe.each<Era>(["modern", "legacy"])("%s clients", (era) => {
     }
   });
 
+  test("a publication for a reviewed draft refuses a later edit or another publication", async () => {
+    const { connect } = await setup();
+    const { ok, call } = await connect(ann, { era });
+    await ok("create_site", { name: "Trip", files: [page] });
+    const publish = { site: "trip", version: 1, expected_draft: 1, expected_live: null };
+    await ok("publish_site", publish);
+    expect((await call("publish_site", publish)).isError).toBe(true);
+    await ok("edit_files", {
+      site: "trip",
+      base_version: 1,
+      message: "Edit after review",
+      changes: [{ path: "index.html", content: "later" }],
+    });
+    expect((await call("publish_site", { ...publish, expected_live: 1 })).isError).toBe(true);
+  });
   test("build, edit and publish a site over plain JSON responses", async () => {
     const { connect, responses } = await setup();
     const { ok } = await connect(ann, { era });
@@ -405,7 +420,7 @@ describe("permissions", () => {
   test("a tool without its scope is listed but fails with what to ask for", async () => {
     const { connect } = await setup();
     const { client, call } = await connect(ann, { scopes: ["read"] });
-    expect((await client.listTools()).tools).toHaveLength(13);
+    expect((await client.listTools()).tools).toHaveLength(15);
     for (const [name, args, scope] of [
       ["create_site", { name: "Trip" }, "write"],
       ["publish_site", { site: "trip" }, "publish"],

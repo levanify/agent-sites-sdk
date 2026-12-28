@@ -175,7 +175,12 @@ export interface SitesService {
     input: { baseVersion: number; changes: FileChange[]; message: string; replaceAll?: boolean },
   ): Promise<Version>;
   /** Point visitors at a version; an older one is a rollback. Data is not rolled back. */
-  publish(actor: Actor, siteId: string, version: number): Promise<PublishResult>;
+  publish(
+    actor: Actor,
+    siteId: string,
+    version: number,
+    expected?: { draft: number; live: number | null },
+  ): Promise<PublishResult>;
 
   // People only: these throw `forbidden` for agents, whatever their scopes.
   /**

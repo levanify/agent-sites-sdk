@@ -27,6 +27,7 @@ interface Definition<I extends z.ZodObject, O extends z.ZodObject> {
   };
   /** Claude Code cuts results at 25,000 tokens unless a tool asks for more. */
   maxResultChars?: number;
+  ui?: { resourceUri: string; visibility: ("app" | "model")[] };
   input: I;
   output: O;
   run(args: z.output<I>, call: Call): Promise<{ text: string; data: z.input<O> }>;
@@ -56,7 +57,10 @@ export function tool<I extends z.ZodObject, O extends z.ZodObject>(
         inputSchema: input.strict() as z.ZodObject,
         outputSchema: output as z.ZodObject,
         annotations: { title, ...hints },
-        ...(maxResultChars && { _meta: { "anthropic/maxResultSizeChars": maxResultChars } }),
+        _meta: {
+          ...(maxResultChars && { "anthropic/maxResultSizeChars": maxResultChars }),
+          ...(definition.ui && { ui: definition.ui }),
+        },
       },
       async (args) => {
         try {

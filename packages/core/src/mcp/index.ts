@@ -11,6 +11,7 @@ import type { Context } from "../platform.ts";
 import { INSTRUCTIONS } from "./guide.ts";
 import { dataTools } from "./tools/data.ts";
 import { fileTools } from "./tools/files.ts";
+import { previewTools, registerPreview } from "./tools/preview.ts";
 import { siteTools } from "./tools/sites.ts";
 
 /** The HTTP layer stops larger bodies first; without this the SDK would stop at 4 MB. */
@@ -99,10 +100,11 @@ async function serve(context: Context, agent: AgentActor, request: Request): Pro
 
 function createServer(context: Context, agent: AgentActor): McpServer {
   const server = new McpServer(
-    { name: "agent-sites", title: "Agent Sites", version: "0.1.0" },
+    { name: "agent-sites", title: "Agent Sites", version: "0.2.0" },
     { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } },
   );
-  for (const register of [...siteTools, ...fileTools, ...dataTools])
+  for (const register of [...siteTools, ...fileTools, ...dataTools, ...previewTools])
     register(server, { context, agent });
+  registerPreview(server);
   return server;
 }

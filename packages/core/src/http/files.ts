@@ -42,6 +42,7 @@ const TYPES: Record<string, string> = {
   gltf: "model/gltf+json",
 };
 
+export const typeOf = (path: string) => TYPES[/\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""];
 export interface FoundFile {
   path: string;
   entry: FileEntry;
@@ -78,7 +79,7 @@ export async function fileResponse(
   extraHeaders: Record<string, string>,
 ): Promise<Response> {
   const etag = `"${entry.hash}"`;
-  const type = TYPES[/\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""];
+  const type = typeOf(path);
   const headers = new Headers({
     ...extraHeaders,
     etag,

@@ -197,6 +197,8 @@ there works as a bearer token too.
 | Tool                | Kind        | Does                                                                                |
 | ------------------- | ----------- | ----------------------------------------------------------------------------------- |
 | `get_guide`         | read        | How to build a site: format, client library, examples. For agents without the skill |
+| `preview_site`      | read        | Show a version in an MCP App, with a link for text clients                           |
+| `load_preview`      | read        | App callback for authorized files and data                                         |
 | `list_sites`        | read        | Sites this connection can open                                                      |
 | `get_site`          | read        | Files, manifest, collections with counts, sources, versions, URLs                   |
 | `read_files`        | read        | File contents from a version, with paging; or search text across files              |
