@@ -1,6 +1,6 @@
 {
   "name": "@agent-sites/core",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Everything that must behave the same on every cloud.",
   "type": "module",
   "private": true,

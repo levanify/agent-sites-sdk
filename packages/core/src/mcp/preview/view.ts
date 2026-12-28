@@ -31,6 +31,7 @@ interface Loaded {
 interface ToolResult {
   isError?: boolean;
   structuredContent?: unknown;
+  content?: { text?: string }[];
 }
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -52,12 +53,13 @@ function request<T>(method: string, params: object): Promise<T> {
 }
 
 async function load<T>(shown: Shown, path?: string): Promise<T> {
-  const { isError, structuredContent } = await request<ToolResult>("tools/call", {
+  const { isError, structuredContent, content } = await request<ToolResult>("tools/call", {
     name: "load_preview",
     arguments: { site: shown.site_id, version: shown.version, ...(path && { path }) },
   });
-  if (isError || !structuredContent) throw new Error("The site could not be loaded.");
-  return structuredContent as T;
+  if (isError) throw new Error("The site could not be loaded.");
+  // The Code tab of Claude hands over only the text.
+  return (structuredContent ?? JSON.parse(content?.[0]?.text ?? "")) as T;
 }
 
 let shown: Shown | undefined;

@@ -1,6 +1,6 @@
 {
   "name": "@agent-sites/cli",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Move sites between a folder and any Agent Sites server.",
   "type": "module",
   "license": "Apache-2.0",

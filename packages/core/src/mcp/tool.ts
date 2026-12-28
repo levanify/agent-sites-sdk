@@ -116,7 +116,7 @@ function explain(error: unknown, toolName: string): string {
   const current = details.currentVersion;
   const next =
     code === "conflict" && typeof current === "number"
-      ? `Someone else changed the site. Call read_files with version ${current} for the files you are changing, redo your change on top of them, and retry with base_version ${current}.`
+      ? `The site has a newer version, by you or by someone else. Call read_files with version ${current} for the files you are changing, redo your change on top of them, and retry with base_version ${current}.`
       : NEXT_STEP[code];
   const extra = Object.keys(details).length ? `\nDetails: ${JSON.stringify(details)}` : "";
   return `Error (${code}): ${message}\nNext step: ${next}${extra}`;

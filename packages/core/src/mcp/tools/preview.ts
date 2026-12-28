@@ -10,7 +10,7 @@ import type { SiteWithRole, Version } from "../../contracts.ts";
 import { SiteError } from "../../errors.ts";
 import { findFile, typeOf } from "../../http/files.ts";
 import { readData } from "../../http/site-data.ts";
-import { PREVIEW_HTML } from "../preview/generated.ts";
+import { PREVIEW_HTML, PREVIEW_URI } from "../preview/generated.ts";
 import type { PreviewFiles } from "../preview/shared.ts";
 import {
   type Call,
@@ -23,7 +23,6 @@ import {
   untrusted,
 } from "../tool.ts";
 
-const PREVIEW_URI = "ui://agent-sites/preview";
 const MIME_TYPE = "text/html;profile=mcp-app";
 /** All files of a preview together. They pass through the chat as one message. */
 const MAX_BYTES = 3 * 1024 * 1024;
@@ -192,11 +191,12 @@ export const previewTools: RegisterTool[] = [
     async run({ site: ref, version: number, path }, call) {
       const site = await openSite(call, ref);
       const version = await call.context.services.sites.readVersion(site, number);
-      const text = "For the preview only.";
-      if (path) return { text, data: await answerPage(call, site, version, path) };
+      // Some chats hand the preview only the text, so the text has everything.
+      const whole = <T>(data: T) => ({ text: JSON.stringify(data), data });
+      if (path) return whole(await answerPage(call, site, version, path));
       const { files, tooLarge } = await filesOf(call, site, version);
       const fallback = version.manifest.fallback ?? null;
-      return { text, data: { name: site.name, files, fallback, too_large: tooLarge } };
+      return whole({ name: site.name, files, fallback, too_large: tooLarge });
     },
   }),
 ];

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import { expect, it } from "vitest";
@@ -108,6 +109,12 @@ it("shows a site in chats that can, and gives the address to others", async () =
     tools.find((tool) => tool.name === name)?._meta?.ui as { resourceUri: string };
   expect(uiOf("load_preview")).toMatchObject({ visibility: ["app"] });
   const { contents } = await client.readResource({ uri: uiOf("preview_site").resourceUri });
+  // Chats keep a page by its address, so another page needs another address.
+  const [page] = contents as { text: string }[];
+  const hash = createHash("sha256")
+    .update(page?.text ?? "")
+    .digest("hex");
+  expect(uiOf("preview_site").resourceUri).toContain(hash.slice(0, 12));
   expect(contents).toMatchObject([
     { mimeType: "text/html;profile=mcp-app", text: expect.stringContaining("<!doctype html>") },
   ]);
@@ -124,6 +131,8 @@ it("the preview gets the files without site.json, and data under the site's rule
   );
   expect(data.files["dot.png"]).toEqual({ type: "image/png", base64: "iVBORw0KGgo=" });
   expect(data.too_large).toEqual([]);
+  // Some chats hand the preview only the text of an answer.
+  expect(JSON.parse((await ok("load_preview", { site: site.id })).text)).toEqual(data);
 
   const read = async (path: string, who = call) => {
     const answer = await who("load_preview", { site: site.id, path });
