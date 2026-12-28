@@ -111,7 +111,9 @@ it("shows a site in chats that can, and gives the address to others", async () =
   const { contents } = await client.readResource({ uri: uiOf("preview_site").resourceUri });
   // Chats keep a page by its address, so another page needs another address.
   const [page] = contents as { text: string }[];
-  const hash = createHash("sha256").update(page?.text ?? "").digest("hex");
+  const hash = createHash("sha256")
+    .update(page?.text ?? "")
+    .digest("hex");
   expect(uiOf("preview_site").resourceUri).toContain(hash.slice(0, 12));
   expect(contents).toMatchObject([
     { mimeType: "text/html;profile=mcp-app", text: expect.stringContaining("<!doctype html>") },
