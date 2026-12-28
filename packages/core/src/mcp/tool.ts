@@ -12,6 +12,15 @@ export interface Call {
   agent: AgentActor;
 }
 
+/** Recent work as the home view of Agent Kit shows it. */
+interface KitItem {
+  id: string;
+  title: string;
+  type: string;
+  at?: string;
+  open: { tool: string; arguments: Record<string, unknown> };
+}
+
 interface Definition<I extends z.ZodObject, O extends z.ZodObject> {
   name: string;
   title: string;
@@ -28,9 +37,14 @@ interface Definition<I extends z.ZodObject, O extends z.ZodObject> {
   /** Claude Code cuts results at 25,000 tokens unless a tool asks for more. */
   maxResultChars?: number;
   ui?: { resourceUri: string; visibility: ("app" | "model")[] };
+  /** What Agent Kit has to know beyond the scope: https://github.com/levanify/agent-kit/blob/main/docs/product-contract.md */
+  kit?: { requires?: (keyof z.input<I>)[]; home?: { search: keyof z.input<I> } };
   input: I;
   output: O;
-  run(args: z.output<I>, call: Call): Promise<{ text: string; data: z.input<O> }>;
+  run(
+    args: z.output<I>,
+    call: Call,
+  ): Promise<{ text: string; data: z.input<O>; items?: KitItem[] }>;
 }
 
 export type RegisterTool = (server: McpServer, call: Call) => void;
@@ -60,13 +74,18 @@ export function tool<I extends z.ZodObject, O extends z.ZodObject>(
         _meta: {
           ...(maxResultChars && { "anthropic/maxResultSizeChars": maxResultChars }),
           ...(definition.ui && { ui: definition.ui }),
+          kit: { v: 1, scope, ...definition.kit },
         },
       },
       async (args) => {
         try {
           requireScope(call.agent, scope);
-          const { text, data } = await definition.run(args as z.output<I>, call);
-          return { content: [{ type: "text", text }], structuredContent: data };
+          const { text, data, items } = await definition.run(args as z.output<I>, call);
+          return {
+            content: [{ type: "text", text }],
+            structuredContent: data,
+            ...(items && { _meta: { kit: { items } } }),
+          };
         } catch (error) {
           return { content: [{ type: "text", text: explain(error, name) }], isError: true };
         }

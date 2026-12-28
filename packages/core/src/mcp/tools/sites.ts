@@ -121,17 +121,33 @@ export const siteTools: RegisterTool[] = [
       "The sites shared with this connection's person, most recently changed first, with their addresses, versions and who changed them last. Use it to find the site a person means.",
     scope: "read",
     hints: READ,
-    input: z.object({}),
+    kit: { home: { search: "query" } },
+    input: z.object({
+      query: z.string().max(200).optional().describe("Only sites with this in their name."),
+    }),
     output: z.object({ sites: z.array(z.object(siteOutput)) }),
-    async run(_, { context, agent }) {
-      const sites = await context.services.sites.list(agent);
+    async run({ query = "" }, { context, agent }) {
+      const sites = (await context.services.sites.list(agent)).filter((site) =>
+        site.name.toLowerCase().includes(query.trim().toLowerCase()),
+      );
       const lines = sites.map(
         (site) =>
           `${site.name} (${site.slug}): ${site.role}, ${site.visibility}, ${versionLine(site)}${site.lastChange ? `, last changed by ${site.lastChange.by.label} at ${site.lastChange.at}` : ""}. ${site.url}`,
       );
       return {
-        text: lines.length ? lines.join("\n") : "No sites yet. Make one with create_site.",
+        text: lines.length
+          ? lines.join("\n")
+          : query
+            ? "No site has that in its name. Leave query out to see them all."
+            : "No sites yet. Make one with create_site.",
         data: { sites: sites.map(describeSite) },
+        items: sites.slice(0, 30).map((site) => ({
+          id: site.id,
+          title: site.name,
+          type: "site",
+          ...(site.lastChange && { at: site.lastChange.at }),
+          open: { tool: "preview_site", arguments: { site: site.id } },
+        })),
       };
     },
   }),
@@ -286,6 +302,8 @@ export const siteTools: RegisterTool[] = [
     description:
       "Make a version of a site live for everyone who can open it. Publishing an older version is a rollback of the files; data does not roll back. Tell the person what the reply says about who can open the site and what still needs them.",
     scope: "publish",
+    // Several apps work on a site through Kit, so there an agent says what it has reviewed.
+    kit: { requires: ["version", "expected_draft", "expected_live"] },
     // Undone by publishing the previous version again.
     hints: {
       readOnlyHint: false,

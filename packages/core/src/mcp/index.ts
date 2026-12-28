@@ -100,7 +100,7 @@ async function serve(context: Context, agent: AgentActor, request: Request): Pro
 
 function createServer(context: Context, agent: AgentActor): McpServer {
   const server = new McpServer(
-    { name: "agent-sites", title: "Agent Sites", version: "0.2.0" },
+    { name: "agent-sites", title: "Agent Sites", version: "0.3.0" },
     { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } },
   );
   for (const register of [...siteTools, ...fileTools, ...dataTools, ...previewTools])

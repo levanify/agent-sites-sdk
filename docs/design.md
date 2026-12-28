@@ -199,7 +199,7 @@ there works as a bearer token too.
 | `get_guide`         | read        | How to build a site: format, client library, examples. For agents without the skill |
 | `preview_site`      | read        | Show a version in an MCP App, with a link for text clients                           |
 | `load_preview`      | read        | App callback for authorized files and data                                         |
-| `list_sites`        | read        | Sites this connection can open                                                      |
+| `list_sites`        | read        | Sites this connection can open, or those with some words in their name              |
 | `get_site`          | read        | Files, manifest, collections with counts, sources, versions, URLs                   |
 | `read_files`        | read        | File contents from a version, with paging; or search text across files              |
 | `query_data`        | read        | Query one collection                                                                |
