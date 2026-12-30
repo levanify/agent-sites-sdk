@@ -4,7 +4,7 @@ import { GuardFailed, type Sql, type SqlResult } from "@agent-sites/core";
 /** One file, one process. For several servers on one database, use Postgres. */
 export function openSqlite(path: string): Sql & { close(): void } {
   const db = new DatabaseSync(path);
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000");
+  db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL");
   const totalChanges = db.prepare("SELECT total_changes() AS n");
   const changesSoFar = () => (totalChanges.get() as { n: number }).n;
   return {
