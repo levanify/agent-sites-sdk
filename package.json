@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "packageManager": "pnpm@10.11.1",
   "engines": {
-    "node": ">=22.19"
+    "node": ">=26"
   },
   "scripts": {
     "build": "pnpm -r --workspace-concurrency=1 run build",
@@ -13,14 +13,16 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
-    "check": "pnpm run lint && pnpm run typecheck && pnpm run test",
+    "bench": "node scripts/bench.mjs sh -c 'pnpm --filter @agent-sites/node build >&2 && node evals/changes.ts'",
+    "check": "node scripts/standard.mjs && node scripts/bench.mjs --check && pnpm run lint && pnpm run typecheck && pnpm run test",
     "dev": "pnpm --filter @agent-sites/node dev"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
     "@modelcontextprotocol/client": "2.6.0",
-    "@types/node": "^22.20.8",
+    "@types/node": "^26.6.12",
     "esbuild": "0.28.2",
+    "fast-check": "5.0.1",
     "playwright": "^1.66.1",
     "typescript": "7.1.2",
     "vitest": "5.1.2"

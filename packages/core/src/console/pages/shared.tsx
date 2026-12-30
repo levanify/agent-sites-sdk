@@ -77,8 +77,8 @@ export function Act({
 }: {
   action: string;
   values?: Record<string, string | number>;
-  look?: "main" | "danger" | "text";
-  confirm?: string;
+  look?: "main" | "danger" | "text" | undefined;
+  confirm?: string | undefined;
   /** For screen readers, when the visible words repeat down a list. */
   label?: string;
   children: Child;
@@ -101,6 +101,13 @@ export function Act({
     </form>
   );
 }
+
+/** With what the page shows, so that it cannot undo what somebody did in the meantime. */
+export const publishing = (site: SiteWithRole, version: number) => ({
+  version,
+  draft: site.draftVersion,
+  live: site.liveVersion ?? 0,
+});
 
 /** A site's address as a street sign. Solid once live, dashed while only a draft. */
 export function Plate({ site, big }: { site: SiteWithRole; big?: boolean }) {

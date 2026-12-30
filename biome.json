@@ -9,13 +9,17 @@
     "includes": [
       "**",
       "!**/dist",
+      "!**/generated",
       "!**/worker-configuration.d.ts",
       "!examples",
       "!plugin",
       "!packages/cli/plugin",
       "!.claude-plugin",
       "!.agents",
-      "!**/*.md"
+      "!**/*.md",
+      "!**/scripts/standard.mjs",
+      "!**/scripts/bench.mjs",
+      "!evals/baselines"
     ]
   },
   "formatter": {
@@ -27,19 +31,24 @@
     "rules": {
       "nursery": {
         "noFloatingPromises": "error",
-        "noMisusedPromises": "error"
+        "noMisusedPromises": "error",
+        "useExhaustiveSwitchCases": "error"
       },
       "suspicious": {
-        "noImportCycles": "error"
+        "noImportCycles": "error",
+        "noExplicitAny": "error"
       },
       "correctness": {
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error",
         "useImportExtensions": {
           "level": "error",
           "options": {
             "forceJsExtensions": false
           }
         }
-      }
+      },
+      "style": { "noNonNullAssertion": "error" }
     }
   },
   "overrides": [

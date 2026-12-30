@@ -1,6 +1,6 @@
 {
   "name": "@agent-sites/cli",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Move sites between a folder and any Agent Sites server.",
   "type": "module",
   "license": "Apache-2.0",
@@ -15,7 +15,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "build": "node --experimental-strip-types build.ts && chmod +x dist/cli.js"
+    "build": "node build.ts && chmod +x dist/cli.js"
   },
   "devDependencies": {
     "@agent-sites/core": "workspace:*",

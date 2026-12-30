@@ -1,0 +1,52 @@
+name: Nightly
+on:
+  schedule:
+    - cron: "41 17 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+jobs:
+  random:
+    name: Many random stories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run packages/core/test/properties.test.ts packages/format/test/properties.test.ts
+        env:
+          RUNS: 3000
+
+  oldest-node:
+    name: The command on the oldest Node that it promises
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The tests need the Node of this repository. Only the command itself runs on the old one.
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/old" --no-save node@22.13.0
+          echo "CLI_NODE=$RUNNER_TEMP/old/node_modules/node/bin/node" >> "$GITHUB_ENV"
+      - run: test "$("$CLI_NODE" --version)" = v22.13.0
+      - run: pnpm exec vitest run packages/cli

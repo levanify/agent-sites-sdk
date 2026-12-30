@@ -83,6 +83,11 @@ async function purge(ports: Ports, id: string): Promise<void> {
     }
     page = versions.length;
   }
+  const unsaved = await all<{ hashes: string }>(
+    control,
+    sql`SELECT hashes FROM unsaved_files WHERE site_id = ${id}`,
+  );
+  for (const row of unsaved) for (const hash of row.hashes.split(" ")) hashes.add(hash);
   const keys = [...hashes].map((hash) => blobKey(id, hash));
   for (let i = 0; i < keys.length; i += DELETE_AT_ONCE)
     await blobs.delete(keys.slice(i, i + DELETE_AT_ONCE));
@@ -96,6 +101,7 @@ async function purge(ports: Ports, id: string): Promise<void> {
     sql`DELETE FROM transfers WHERE site_id = ${id}`,
     sql`DELETE FROM activity WHERE site_id = ${id}`,
     sql`DELETE FROM versions WHERE site_id = ${id}`,
+    sql`DELETE FROM unsaved_files WHERE site_id = ${id}`,
     sql`DELETE FROM sites WHERE id = ${id}`,
   ]);
 }

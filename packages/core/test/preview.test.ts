@@ -100,6 +100,10 @@ it("shows a site in chats that can, and gives the address to others", async () =
   const shown = await ok("preview_site", { site: "trip", page: "/days/" });
   expect(shown.data).toMatchObject({ version: 1, page: "/days/" });
   expect(shown.text).toContain("http://trip--draft.localhost:8787");
+  // Agents repeated the address below a preview that has a button for it.
+  expect(shown.text).toMatch(
+    /with a button that opens the site, so do not repeat the address\. Other/,
+  );
   expect((await call("preview_site", { site: "trip", page: "/nowhere" })).text).toContain(
     "no page at /nowhere",
   );
@@ -118,6 +122,20 @@ it("shows a site in chats that can, and gives the address to others", async () =
   expect(contents).toMatchObject([
     { mimeType: "text/html;profile=mcp-app", text: expect.stringContaining("<!doctype html>") },
   ]);
+});
+
+it("a chat that kept the address of an earlier preview can still open it", async () => {
+  const { connect } = await setup();
+  const { client } = await connect(ann);
+  const { resources } = await client.listResources();
+  expect(resources).toHaveLength(1);
+  const now = await client.readResource({ uri: resources[0]?.uri ?? "" });
+  // As 0.2 and 0.4 had it.
+  for (const uri of ["ui://agent-sites/preview", "ui://agent-sites/preview-a62be325e9c8.html"]) {
+    const { contents } = await client.readResource({ uri });
+    expect(contents).toEqual(now.contents.map((page) => ({ ...page, uri })));
+  }
+  await expect(client.readResource({ uri: "ui://agent-sites/other" })).rejects.toThrow();
 });
 
 it("the preview gets the files without site.json, and data under the site's rules", async () => {

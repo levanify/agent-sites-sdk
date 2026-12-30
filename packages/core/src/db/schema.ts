@@ -55,6 +55,11 @@ const CONTROL: string[][] = [
      person TEXT NOT NULL, draft INTEGER NOT NULL, live INTEGER NOT NULL, destination TEXT NOT NULL,
      until_at TEXT NOT NULL, PRIMARY KEY(site_id,person))`,
   ],
+  [
+    // Files that are on their way to storage. A row stays if no version came of them.
+    `CREATE TABLE unsaved_files (
+      site_id TEXT NOT NULL, id TEXT NOT NULL, hashes TEXT NOT NULL, PRIMARY KEY (site_id, id))`,
+  ],
 ];
 
 const SITE_DATA: string[][] = [

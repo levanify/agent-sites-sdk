@@ -4,25 +4,25 @@ export type Scalar = string | number | boolean | null;
 export type Condition =
   | Scalar
   | {
-      eq?: Scalar;
-      ne?: Scalar;
-      gt?: Scalar;
-      gte?: Scalar;
-      lt?: Scalar;
-      lte?: Scalar;
-      in?: Scalar[];
+      eq?: Scalar | undefined;
+      ne?: Scalar | undefined;
+      gt?: Scalar | undefined;
+      gte?: Scalar | undefined;
+      lt?: Scalar | undefined;
+      lte?: Scalar | undefined;
+      in?: Scalar[] | undefined;
     };
 
 /** Fields are top-level fields of `data`, or `createdAt` / `updatedAt`. Conditions are ANDed. */
 export interface Query {
-  where?: Record<string, Condition>;
+  where?: Record<string, Condition> | undefined;
   /** Default `createdAt`. */
-  orderBy?: string;
-  direction?: "asc" | "desc";
+  orderBy?: string | undefined;
+  direction?: "asc" | "desc" | undefined;
   /** Default 50, at most 200. */
-  limit?: number;
+  limit?: number | undefined;
   /** `nextCursor` of the page before. */
-  cursor?: string;
+  cursor?: string | undefined;
 }
 
 export interface Document<T = Record<string, unknown>> {
@@ -45,11 +45,11 @@ export interface Page<T = Record<string, unknown>> {
 }
 
 export type Write =
-  | { op: "create"; collection: string; id?: string; data: object }
-  | { op: "update"; collection: string; id: string; data: object; rev?: number }
-  | { op: "replace"; collection: string; id: string; data: object; rev?: number }
+  | { op: "create"; collection: string; id?: string | undefined; data: object }
+  | { op: "update"; collection: string; id: string; data: object; rev?: number | undefined }
+  | { op: "replace"; collection: string; id: string; data: object; rev?: number | undefined }
   | { op: "upsert"; collection: string; id: string; data: object }
-  | { op: "delete"; collection: string; id: string; rev?: number };
+  | { op: "delete"; collection: string; id: string; rev?: number | undefined };
 
 export interface Me {
   signedIn: boolean;

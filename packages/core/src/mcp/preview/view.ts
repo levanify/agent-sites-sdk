@@ -2,6 +2,7 @@
  * What a chat shows for `preview_site`, as MCP Apps describes it: a page that talks to the chat with
  * JSON-RPC messages. The site itself runs in a frame inside, which can reach only this script.
  */
+import { toolName } from "@agent-kit/product/panel";
 import { findPath } from "../../http/paths.ts";
 import { buildPage } from "./page.ts";
 import type { FromFrame, PreviewFiles, ToFrame } from "./shared.ts";
@@ -39,6 +40,8 @@ const title = byId("title");
 const note = byId("note");
 const openButton = byId<HTMLButtonElement>("open");
 const enlargeButton = byId<HTMLButtonElement>("enlarge");
+const question = byId("question");
+const address = byId("address");
 
 const pending = new Map<number, { resolve(result: unknown): void; reject(error: Error): void }>();
 let sent = 0;
@@ -54,7 +57,7 @@ function request<T>(method: string, params: object): Promise<T> {
 
 async function load<T>(shown: Shown, path?: string): Promise<T> {
   const { isError, structuredContent, content } = await request<ToolResult>("tools/call", {
-    name: "load_preview",
+    name: toolName("load_preview"),
     arguments: { site: shown.site_id, version: shown.version, ...(path && { path }) },
   });
   if (isError) throw new Error("The site could not be loaded.");
@@ -118,7 +121,7 @@ async function answerFrame(message: FromFrame, from: Window) {
       showPage(String(message.path));
       return;
     case "link":
-      if (/^https?:\/\//.test(String(message.url))) await openLink(String(message.url));
+      askToOpen(String(message.url));
       return;
     case "height":
       frame?.style.setProperty("--height", `${Math.min(Number(message.height) || 0, TALLEST)}px`);
@@ -126,6 +129,18 @@ async function answerFrame(message: FromFrame, from: Window) {
     case "blocked":
       say("Parts that come from other websites are not shown here. Open the site to see them.");
   }
+}
+
+/**
+ * An address can carry what the site knows to anybody, and the site's own script can send this
+ * message too. So it counts only just after a click or a key in the site, which counts for this page
+ * as well, and then the person sees the address here. While they do, the site cannot change it.
+ */
+function askToOpen(url: string) {
+  if (!navigator.userActivation.isActive || !question.hidden) return;
+  if (!/^https?:\/\//.test(url) || !URL.canParse(url)) return;
+  address.textContent = new URL(url).href;
+  question.hidden = false;
 }
 
 const openLink = (url: string) =>
@@ -176,7 +191,18 @@ addEventListener("message", ({ source, data }: MessageEvent) => {
 });
 
 openButton.addEventListener("click", () => {
-  if (shown) void openLink(new URL(shown.page, shown.address).href);
+  if (!shown) return;
+  const url = new URL(shown.address);
+  // The site's own script can name a page, and `//elsewhere/` would be another website's address.
+  url.pathname = shown.page;
+  void openLink(url.href);
+});
+byId("agree").addEventListener("click", () => {
+  question.hidden = true;
+  void openLink(address.textContent ?? "");
+});
+byId("cancel").addEventListener("click", () => {
+  question.hidden = true;
 });
 enlargeButton.addEventListener("click", () => {
   const mode = document.documentElement.dataset.mode === "fullscreen" ? "inline" : "fullscreen";

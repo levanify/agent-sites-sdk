@@ -235,8 +235,8 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
     approvePublication: async (_actor, id, draft, live, address) => {
       called("approvePublication", id, draft, live, address);
     },
-    publish: async (_actor, id, number) => {
-      called("publish", id, number);
+    publish: async (_actor, id, number, expected) => {
+      called("publish", id, number, expected);
       return {
         site: find(id, "editor"),
         version: number,

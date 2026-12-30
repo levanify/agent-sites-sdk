@@ -1,0 +1,385 @@
+{
+  "tools": {
+    "get_guide": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more"
+    ],
+    "list_sites": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/mcp-permissions.test.ts: a site that is only public is not there for an agent"
+    ],
+    "get_site": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/mcp-permissions.test.ts: whoever is not an editor gets the live version, its rules, and no site.json"
+    ],
+    "read_files": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/mcp.test.ts: pages through long files without losing or repeating a line",
+      "packages/core/test/mcp.test.ts: search finds plain text with the lines around it",
+      "packages/core/test/mcp.test.ts: names a binary file once, also where a page ends at it"
+    ],
+    "query_data": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/mcp.test.ts: what strangers wrote is kept apart, whole, and marked",
+      "packages/core/test/data-query.test.ts: a filter on a time means the moment, however it is written"
+    ],
+    "preview_site": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/preview-panel.test.ts: the preview runs the site with its data, reads only, and stays inside its frame, in a %s chat"
+    ],
+    "load_preview": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/preview.test.ts: the preview gets the files without site.json, and data under the site's rules"
+    ],
+    "get_download_link": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/tools.test.ts: is safe to send again",
+      "packages/core/test/mcp-permissions.test.ts: the commands in upload and download links work in a real shell",
+      "packages/core/test/transfer.test.ts: an agent's link gives what the agent may read, and not what its person may"
+    ],
+    "create_site": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/tools.test.ts: is safe to send again",
+      "packages/core/test/mcp.test.ts: makes a working tracker",
+      "packages/core/test/mcp.test.ts: makes a site of the files it is given, with a site.json if there is none"
+    ],
+    "edit_files": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/tools.test.ts: is safe to send again",
+      "packages/core/test/mcp.test.ts: a second agent on an old version is told how to go on"
+    ],
+    "write_data": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/tools.test.ts: is safe to send again",
+      "packages/core/test/mcp.test.ts: a stale rev and a write without its id explain themselves"
+    ],
+    "refresh_source": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/tools.test.ts: is safe to send again",
+      "packages/core/test/sources.test.ts: a refresh needs an editor with the write scope, and waits ten seconds"
+    ],
+    "get_upload_link": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/tools.test.ts: is safe to send again",
+      "packages/core/test/mcp-permissions.test.ts: the commands in upload and download links work in a real shell"
+    ],
+    "publish_site": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/tools.test.ts: is safe to send again",
+      "packages/core/test/publish.test.ts: publishing needs the role, the scope, and what was reviewed: every combination",
+      "packages/core/test/publish.test.ts: of two at once, publishing and %s, both see what they did",
+      "packages/core/test/properties.test.ts: after any steps by anybody, only what was allowed has happened",
+      "packages/core/test/publish.test.ts: an approval is good for one publication, also after somebody rolled back"
+    ],
+    "trash_site": [
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
+      "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
+      "packages/core/test/tools.test.ts: is safe to send again",
+      "packages/core/test/sites-trash.test.ts: a trashed site is gone, keeps its address, and comes back within 30 days"
+    ]
+  },
+  "endpoints": {
+    "GET /healthz": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/journey.ts: any host may ask for its health, and nothing else"
+    ],
+    "POST /mcp": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/mcp.test.ts: answers without a token with the challenge, readable by a browser client"
+    ],
+    "OPTIONS /mcp": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/mcp.test.ts: lets a browser client ask first, without a token"
+    ],
+    "GET /.well-known/oauth-protected-resource/mcp": [
+      "targets/node/test/recorded.test.ts: agents learn where to sign in"
+    ],
+    "GET /transfer/:token": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "PUT /transfer/:token": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /transfer/:token": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /transfer/import": [
+      "packages/core/test/http-platform.test.ts: Agent Access hears once of each import by an agent, however it ends",
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /open/:site": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/http.test.ts: goes through the console once and lands on the page asked for"
+    ],
+    "POST /open/:site": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/http.test.ts: asks before telling a public site who a stranger is"
+    ],
+    "GET /sites/:id/sharing": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id/sharing": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "DELETE /sites/:id/sharing": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/console.test.ts: separates your sites from those shared with you, and says who changed them last"
+    ],
+    "GET /share.js": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/console-browser.test.ts: the share dialog shows who has access, and gives it to the whole organization"
+    ],
+    "GET /connect": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /reports": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /trash": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /trash": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /import": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /import": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /sites/:id": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /sites/:id/data/:collection": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=approve-agent": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/publish.test.ts: only a person who may edit approves, and only what they see now: every combination",
+      "packages/core/test/console-browser.test.ts: a person approves a draft for Agent Kit only after a question, and then it can be published"
+    ],
+    "POST /sites/:id do=publish": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/publish.test.ts: publishing needs the role, the scope, and what was reviewed: every combination",
+      "packages/core/test/console-roles.test.ts: a page that is behind cannot undo what a colleague published"
+    ],
+    "POST /sites/:id do=open": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=close": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=allow-host": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=remove-host": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=refresh": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=secret": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=delete-secret": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=rename": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/sites.test.ts: an editor's new name and the owner's new address at once are both kept"
+    ],
+    "POST /sites/:id do=trash": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=download": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /_sites/client.js": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /_sites/signin": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/http.test.ts: goes through the console once and lands on the page asked for"
+    ],
+    "GET site /_sites/session": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/http.test.ts: goes through the console once and lands on the page asked for"
+    ],
+    "POST site /_sites/signout": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/http.test.ts: signs out only by a POST from the site itself"
+    ],
+    "GET site /_sites/report": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST site /_sites/report": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /_sites/me": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST site /_sites/data": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /_sites/data/:collection": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /_sites/data/:collection/:id": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /:file": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET draft /:file": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "/access/*": ["packages/core/test/journey.ts: the owner key signs in, a wrong one does not"]
+  },
+  "functions": {
+    "@agent-sites/format TooMuchWork": [
+      "packages/format/test/format.test.ts: reading a site.json ends soon, whatever its schemas ask for"
+    ],
+    "@agent-sites/format Work": [
+      "packages/format/test/format.test.ts: checking documents is charged for what it costs, and builds no message nobody reads"
+    ],
+    "@agent-sites/format archiveLayout": [
+      "packages/cli/test/archive.test.ts: both refuse an export where",
+      "packages/format/test/properties.test.ts: an export says what each of its files is, in any order and with a folder around it"
+    ],
+    "@agent-sites/format dataPath": [
+      "packages/cli/test/archive.test.ts: a large collection travels in parts and arrives whole and in order"
+    ],
+    "@agent-sites/format describeAccess": [
+      "packages/format/test/format.test.ts: access is described per kind of person, most open first"
+    ],
+    "@agent-sites/format isArchiveJunk": [
+      "packages/core/test/transfer-archives.test.ts: a real tar of a folder, with a top folder, ./ or neither, minus the junk"
+    ],
+    "@agent-sites/format parseManifest": [
+      "packages/format/test/format.test.ts: mistakes are reported with their place in the file",
+      "packages/format/test/properties.test.ts: any text is a site.json or is refused with a reason, and never throws"
+    ],
+    "@agent-sites/format pathProblem": [
+      "packages/format/test/format.test.ts: refuses the path %j",
+      "packages/format/test/properties.test.ts: a path that is accepted stays inside the site"
+    ],
+    "@agent-sites/format readStoredManifest": [
+      "packages/format/test/format.test.ts: a version stored by an earlier release reads as if today's fields had been left out",
+      "packages/format/test/properties.test.ts: a site.json that was accepted reads the same after it was stored"
+    ],
+    "@agent-sites/format schemaValidator": [
+      "packages/format/test/format.test.ts: each keyword of a schema holds"
+    ],
+    "@agent-sites/format secretsUsed": [
+      "packages/core/test/sources-secrets.test.ts: a source waits for its secret, then runs on the next tick once it is entered"
+    ],
+    "@agent-sites/core ConfigError": [
+      "targets/node/test/settings.test.ts: production refuses %s and says what to set"
+    ],
+    "@agent-sites/core GuardFailed": [
+      "packages/core/test/conformance.ts: a failed guard undoes the whole batch and is reported as GuardFailed"
+    ],
+    "@agent-sites/core SiteError": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "@agent-sites/core connectPeople": [
+      "targets/node/test/settings.test.ts: with Agent Access set, this machine needs no owner key and makes none"
+    ],
+    "@agent-sites/core createPlatform": [
+      "packages/core/test/journey.ts: an agent with a key builds and publishes a site"
+    ],
+    "@agent-sites/core expected": [
+      "packages/core/test/errors.test.ts: a refusal by Agent Access is one of ours, and a bug is not"
+    ],
+    "@agent-sites/core isLocalHost": [
+      "targets/node/test/settings.test.ts: a public address is held to production rules even without NODE_ENV"
+    ],
+    "@agent-sites/core migrate": [
+      "packages/core/test/migrations.test.ts: an upgrade keeps every row, and several servers may do it at once",
+      "packages/core/test/migrations.test.ts: of two servers that take the same step at once, one does it"
+    ],
+    "@agent-sites/core need": [
+      "targets/node/test/settings.test.ts: production refuses %s and says what to set"
+    ],
+    "@agent-sites/core readConfig": [
+      "targets/node/test/settings.test.ts: production accepts a complete configuration and never prints an owner key"
+    ],
+    "/_sites/client.js SiteDataError": [
+      "packages/client/test/client.test.ts: throws SiteDataError with the server's code and message"
+    ],
+    "/_sites/client.js batch": [
+      "packages/client/test/client.test.ts: creates, reads, changes and removes documents"
+    ],
+    "/_sites/client.js collection": [
+      "packages/client/test/client.test.ts: creates, reads, changes and removes documents",
+      "packages/client/test/client.test.ts: watch polls the revision and lists again only when it changed",
+      "packages/client/test/client.test.ts: a change on top of an old revision never overwrites what somebody else wrote"
+    ],
+    "/_sites/client.js me": [
+      "packages/client/test/client.test.ts: asks who is there once, and again only after a failure"
+    ]
+  },
+  "commands": {
+    "agent-sites login": [
+      "packages/cli/test/cli.test.ts: keeps the key in a file only its owner can read, and never prints it"
+    ],
+    "agent-sites list": ["packages/cli/test/cli.test.ts: create, edit, push and publish"],
+    "agent-sites create": [
+      "packages/cli/test/cli.test.ts: create, edit, push and publish",
+      "packages/cli/test/cli.test.ts: an empty folder starts from a starter"
+    ],
+    "agent-sites pull": [
+      "packages/cli/test/cli.test.ts: pull updates an untouched folder and refuses one with changes"
+    ],
+    "agent-sites push": [
+      "packages/cli/test/cli.test.ts: create, edit, push and publish",
+      "packages/cli/test/cli.test.ts: a conflict sends nothing, loses nothing and says what to do",
+      "packages/cli/test/cli.test.ts: publishing a folder without changes does not undo a colleague's newer version"
+    ],
+    "agent-sites validate": [
+      "packages/cli/test/cli.test.ts: validate reports by file and line and needs no server"
+    ],
+    "agent-sites export": [
+      "packages/cli/test/cli.test.ts: export writes an archive that imports again, and overwrites nothing"
+    ],
+    "agent-sites import": [
+      "packages/cli/test/cli.test.ts: one page from Claude, with what will not work and where",
+      "packages/cli/test/cli.test.ts: a CSV becomes a collection only editors can read"
+    ],
+    "agent-sites move": [
+      "packages/cli/test/cli.test.ts: a site goes to another server with its data, and the copy is compared",
+      "packages/cli/test/cli.test.ts: a copy that differs is reported as a failure"
+    ],
+    "agent-sites plugin": [
+      "packages/cli/test/plugin.test.ts: a plugin for another server carries its address and its own marketplace name"
+    ]
+  },
+  "panels": {
+    "preview_site": [
+      "packages/core/test/preview-panel.test.ts: the preview runs the site with its data, reads only, and stays inside its frame, in a %s chat",
+      "packages/core/test/preview-panel.test.ts: the preview calls its tool by the name that Agent Kit gives it",
+      "packages/core/test/preview-panel.test.ts: the preview opens the site through the chat, and links to elsewhere once a person agrees",
+      "packages/core/test/preview-panel.test.ts: a site's own script cannot have anything opened",
+      "packages/core/test/preview-panel.test.ts: a site's own script cannot change what the person is asked",
+      "packages/core/test/preview-panel.test.ts: the button opens the site, whatever page the site's own script names",
+      "packages/core/test/preview-panel.test.ts: the preview says so when its call %s",
+      "packages/core/test/preview.test.ts: a chat that kept the address of an earlier preview can still open it"
+    ]
+  }
+}

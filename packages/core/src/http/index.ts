@@ -1,10 +1,10 @@
 /** Every HTTP request enters here. The host name decides: the app, one site, or nothing. */
-import { answerSharing } from "@agent-access/client";
+import { answerSharing, type Done, traceOf } from "@agent-access/client";
 import { LIMITS } from "@agent-sites/format";
 import { asAgent, asUser } from "../actors.ts";
 import { handleConsole } from "../console/index.tsx";
 import { ROLES } from "../contracts.ts";
-import { SiteError } from "../errors.ts";
+import { outcomeOf, SiteError } from "../errors.ts";
 import { handleMcp } from "../mcp/index.ts";
 import type { Context } from "../platform.ts";
 import { consoleUrl } from "../sites/access.ts";
@@ -133,9 +133,19 @@ async function importSite(
   if (request.method !== "POST") return methodNotAllowed("POST");
   const agent = await people.agent(request);
   if (agent instanceof Response) return agent;
-  const archive = await readBytes(request);
-  return json(
-    await services.transfer.importSite(asAgent(agent), archive, name ? { name } : {}),
-    201,
-  );
+  const start = performance.now();
+  const report = (outcome: Done["outcome"], item?: string) =>
+    people.record(agent, {
+      ...{ action: "import_site", outcome, item, trace: traceOf(request) },
+      ms: performance.now() - start,
+    });
+  try {
+    const archive = await readBytes(request);
+    const site = await services.transfer.importSite(asAgent(agent), archive, name ? { name } : {});
+    report("ok", site.id);
+    return json(site, 201);
+  } catch (error) {
+    report(outcomeOf(error, false));
+    throw error;
+  }
 }

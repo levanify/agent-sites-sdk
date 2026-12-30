@@ -6,7 +6,7 @@ import { memorySql } from "./support.ts";
 
 /** Steps that servers out there have applied, by the first characters of their SHA-256. */
 const SHIPPED: Record<Schema, string[]> = {
-  control: ["68f5defd6fd1bfb2", "ab67a34e08ab1c56"],
+  control: ["68f5defd6fd1bfb2", "ab67a34e08ab1c56", "aefca2a3f4f5b99a"],
   site_data: ["504bccd9fcc9cdbc"],
 };
 
@@ -38,4 +38,12 @@ test("an upgrade keeps every row, and several servers may do it at once", async 
   expect(await all(db, sql`SELECT slug FROM sites`)).toEqual([{ slug: "trip" }]);
   const steps = await all(db, sql`SELECT step FROM migrations WHERE name = 'control'`);
   expect(steps).toHaveLength(MIGRATIONS.control.length);
+});
+
+test("of two servers that take the same step at once, one does it", async () => {
+  const db = memorySql();
+  // Unlike a table that is made twice, nothing in the step itself would stop the second one.
+  const steps = [["CREATE TABLE IF NOT EXISTS seen (at TEXT)", "INSERT INTO seen VALUES ('now')"]];
+  await Promise.all([migrate(db, "control", steps), migrate(db, "control", steps)]);
+  expect(await all(db, sql`SELECT * FROM seen`)).toHaveLength(1);
 });

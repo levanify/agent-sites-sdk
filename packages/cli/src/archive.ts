@@ -233,3 +233,11 @@ export function checkSlug(slug: unknown): string {
     `The server calls the site ${JSON.stringify(slug)}, which is not a site's address.`,
   );
 }
+
+export const jsonLines = (bytes: Uint8Array | undefined) =>
+  new TextDecoder().decode(bytes).split("\n").filter(Boolean);
+
+export const countDocuments = (data: Map<string, Uint8Array>) =>
+  Object.fromEntries([...data].map(([name, bytes]) => [name, jsonLines(bytes).length]));
+export const sum = (counts: Record<string, number>) =>
+  Object.values(counts).reduce((total, number) => total + number, 0);

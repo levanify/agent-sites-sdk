@@ -74,7 +74,7 @@ export async function startServer(settings: Settings): Promise<RunningServer> {
       server.keepAliveTimeout = 1;
       await new Promise((resolve) => server.close(resolve));
       await ticking;
-      await Promise.all(deferred);
+      await Promise.all([...deferred, settings.people.recorded()]);
       await db.close();
     },
   };

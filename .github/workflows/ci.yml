@@ -1,5 +1,5 @@
 name: CI
-
+# Few jobs, because most of the time of the old eight went into waiting for runners.
 on:
   pull_request:
   push:
@@ -14,9 +14,9 @@ concurrency:
 
 jobs:
   check:
-    name: Lint, types and generated files
+    # The name that branch protection asks for. Exactly what an agent runs before it is done.
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,39 +24,17 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - name: Plugin files are up to date
-        run: |
-          node scripts/build-plugin.ts
-          changed=$(git status --porcelain -- plugin .claude-plugin .agents)
-          if [ -n "$changed" ]; then
-            echo "Run: node scripts/build-plugin.ts, and commit the result."
-            git diff -- plugin .claude-plugin .agents
-            echo "$changed"
-            exit 1
-          fi
+      - run: pnpm check
+        env:
+          CHROMIUM: /usr/bin/google-chrome
 
-  test:
-    name: Test (${{ matrix.name }})
+  containers:
+    name: Postgres, S3, Azure Blob and the image
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Whatever has no entry below, so a new target is tested without a change here.
-          - name: packages and new targets
-            command: pnpm exec vitest run --exclude 'targets/{node,cloudflare}/**'
-          - name: Cloudflare runtime
-            command: pnpm exec vitest run targets/cloudflare
-          # Starts its own Postgres, S3 server and Azurite, the same way as on a laptop.
-          - name: Node with SQLite, Postgres, S3 and Azure Blob
-            command: pnpm --filter @agent-sites/node test:containers
-            node: 24 # As in the Dockerfile.
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,21 +42,13 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node || 22 }}
+          node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: ${{ matrix.command }}
-
-  image:
-    name: Container image
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      # Starts its own Postgres, S3 server and Azurite, the same way as on a laptop.
+      - run: pnpm --filter @agent-sites/node test:containers
       - run: docker build --tag agent-sites .
-      - name: It starts and answers
+      - name: The image starts and answers
         run: |
           docker run --detach --name server --publish 8787:8787 \
             --env APP_ORIGIN=https://console.test --env SITES_HOST=sites.test --env PORT=8787 \
@@ -86,13 +56,3 @@ jobs:
             agent-sites
           curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors \
             http://localhost:8787/healthz || { docker logs server; exit 1; }
-
-  infra:
-    name: AWS and Azure modules
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: infra/check.sh

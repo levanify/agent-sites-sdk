@@ -1,4 +1,4 @@
-import { AccessError } from "@agent-access/client";
+import { AccessError, type Outcome } from "@agent-access/client";
 
 /** Every kind of expected failure, with the HTTP status it is answered with. */
 const STATUS = {
@@ -40,4 +40,12 @@ export function expected(error: unknown): SiteError | null {
   if (!(error instanceof AccessError)) return null;
   const { code, message } = error;
   return new SiteError(Object.hasOwn(STATUS, code) ? (code as ErrorCode) : "forbidden", message);
+}
+
+/** What Agent Access is told of an agent's call that ended with this error. */
+export function outcomeOf(error: unknown, readOnly: boolean): Outcome {
+  const known = expected(error);
+  if (known && known.code !== "upstream") return "refused";
+  // It can have failed after something was saved, and then nobody knows.
+  return known || readOnly ? "failed" : "unconfirmed";
 }

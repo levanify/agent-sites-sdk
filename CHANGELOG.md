@@ -1,0 +1,29 @@
+# v0.5.0 · What agents did is on record
+
+- What agents did in Sites is listed in Agent Access: the tool, how it ended and the ID of the site, and no text.
+  An import with the command-line tool is listed as `import_site`.
+- The preview in a chat works under any name that Agent Kit gives to Sites.
+- A chat from last month can still open its preview. After an update of the server it said "Resource not found".
+- Publishing a site in the moment in which somebody else puts it in the trash changes nothing. It could set the live version.
+- A download or upload link that an agent makes opens only what the agent may open. It carried everything the
+  person may do, also what is theirs alone.
+- A site in the preview cannot make the chat open an address by itself. A click on a link to another website shows
+  the address and asks first, and "Open site" always opens the site.
+- `agent-sites push --publish` stops with a conflict, exit code 3, if somebody saved a newer version. From a folder
+  without changes, it put the old version live.
+- Publish and "Make live" in the console answer with a conflict if somebody saved or published since the page was
+  opened.
+- Filters on `createdAt` and `updatedAt` compare moments: `2027-01-15T08:00:00Z` and `2027-01-15T16:00:00+08:00` find
+  the same. What is not a moment, such as `yesterday` or a number, is refused.
+- A new name for a site no longer undoes a new address that is saved at the same time.
+- Files of saves and imports that failed are deleted together with their site.
+- `read_files` lists a binary file once, and a file with an ending such as `.constructor` is a plain download.
+- The server says its real version to agents. It said 0.3.1.
+- The server finishes its reports to Agent Access when it is told to stop.
+- The command-line tool is attached to the release: `npm install --global agent-sites-cli-0.5.0.tgz`. It needs Node 22.13.
+- The server needs Node 26. The licence is Apache-2.0.
+
+Names, inputs and results of all tools are the same, and so are the format of a site and its exports. The database
+gets one new table when the server starts. To upgrade, back up, then start the new version. Links that agents made in
+the last 15 minutes before that have to be made again. v0.4.0 does not use the new table, so going back to it needs no
+change to the database.

@@ -1,6 +1,6 @@
 {
   "name": "@agent-sites/client",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "The small browser library every site can import from /_sites/client.js.",
   "type": "module",
   "private": true,
@@ -9,6 +9,6 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node --experimental-strip-types build.ts"
+    "build": "node build.ts"
   }
 }

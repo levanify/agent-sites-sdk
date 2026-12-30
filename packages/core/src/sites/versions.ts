@@ -19,7 +19,7 @@ import type {
 } from "../contracts.ts";
 import { all, first, guard, guarded, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
-import { hashBytes } from "../ids.ts";
+import { hashBytes, newId } from "../ids.ts";
 import type { Context } from "../platform.ts";
 import { find } from "../search.ts";
 import { publishSources } from "../sources/schedule.ts";
@@ -61,7 +61,8 @@ function applyEdits(path: string, bytes: Uint8Array, edits: Edits, budget: { lef
   }
   edits.forEach(({ oldText, newText }, index) => {
     const where = `${path}, edit ${index + 1}`;
-    if (!oldText) throw new SiteError("invalid", `${where}: oldText must not be empty.`);
+    if (!oldText)
+      throw new SiteError("invalid", `${where}: the text to replace must not be empty.`);
     budget.left -= text.length;
     if (budget.left < 0 || oldText.length > OLD_TEXT_LENGTH)
       throw new SiteError(
@@ -72,12 +73,12 @@ function applyEdits(path: string, bytes: Uint8Array, edits: Edits, budget: { lef
     if (at === undefined)
       throw new SiteError(
         "invalid",
-        `${where}: oldText was found 0 times and must occur exactly once. Read the file again and copy the text exactly, spaces and line breaks included. Earlier edits in the same change apply first.`,
+        `${where}: the text to replace was found 0 times and must occur exactly once. Read the file again and copy the text exactly, spaces and line breaks included. Earlier edits in the same change apply first.`,
       );
     if (second !== undefined)
       throw new SiteError(
         "invalid",
-        `${where}: oldText was found 2 times or more and must occur exactly once. Add the lines around it until only one place matches.`,
+        `${where}: the text to replace was found 2 times or more and must occur exactly once. Add the lines around it until only one place matches.`,
       );
     text = text.slice(0, at) + newText + text.slice(at + oldText.length);
   });
@@ -104,6 +105,20 @@ export async function openForCommit(
   return site;
 }
 
+/**
+ * Before any of them is stored, so that a purge finds them if the rest fails. They cannot be deleted
+ * then and there: a commit at the same time may have stored the same file.
+ */
+export async function announceFiles({ ports }: Context, siteId: string, hashes: string[]) {
+  if (!hashes.length) return null;
+  const id = newId("files");
+  await ports.control.batch([
+    sql`INSERT INTO unsaved_files (site_id, id, hashes)
+      VALUES (${siteId}, ${id}, ${hashes.join(" ")})`,
+  ]);
+  return id;
+}
+
 /** The last step of a commit: the files are checked and their bytes are stored. */
 export async function saveVersion(
   context: Context,
@@ -112,11 +127,13 @@ export async function saveVersion(
   input: {
     baseVersion: number;
     files: Map<string, FileEntry>;
+    /** From `announceFiles`. */
+    announced: string | null;
     manifest: Manifest;
     message: string;
   },
 ): Promise<Version> {
-  const { baseVersion, files, manifest, message } = input;
+  const { baseVersion, files, announced, manifest, message } = input;
   const number = baseVersion + 1;
   const at = context.ports.now().toISOString();
   const by = attribute(actor, site.role);
@@ -129,6 +146,7 @@ export async function saveVersion(
         VALUES (${site.id}, ${number}, ${message}, ${JSON.stringify(by)},
           ${JSON.stringify(Object.fromEntries(files))}, ${JSON.stringify(manifest)}, ${files.size}, ${at})`,
       sql`UPDATE sites SET draft_version = ${number}, updated_at = ${at} WHERE id = ${site.id}`,
+      sql`DELETE FROM unsaved_files WHERE site_id = ${site.id} AND id = ${announced}`,
       logged(site.id, at, by, "version.committed", { version: number, files: files.size }),
     ],
     // Reopening it reports a site trashed in the meantime as not found.
@@ -258,6 +276,7 @@ export function createVersions(
       const bytes = added.get(siteJson.hash) ?? (await readFile(site.id, siteJson));
       const manifest = readManifest(new TextDecoder().decode(bytes));
 
+      const announced = await announceFiles(context, site.id, [...added.keys()]);
       const uploads = [...added];
       for (let i = 0; i < uploads.length; i += PARALLEL_UPLOADS)
         await Promise.all(
@@ -266,7 +285,9 @@ export function createVersions(
             .map(([hash, bytes]) => blobs.put(blobKey(site.id, hash), bytes)),
         );
 
-      return saveVersion(context, actor, site, { baseVersion, files, manifest, message });
+      return saveVersion(context, actor, site, {
+        ...{ baseVersion, files, announced, manifest, message },
+      });
     },
 
     async approvePublication(actor, siteId, draft, live, address) {
@@ -324,11 +345,11 @@ export function createVersions(
       await guarded(
         control,
         [
+          guard(sql`EXISTS (SELECT 1 FROM sites WHERE id = ${site.id} AND trashed_at IS NULL)`),
           ...(expected
             ? [
-                guard(
-                  sql`EXISTS (SELECT 1 FROM sites WHERE id = ${site.id} AND draft_version = ${expected.draft} AND COALESCE(live_version,0) = ${expected.live ?? 0} AND trashed_at IS NULL)`,
-                ),
+                guard(sql`EXISTS (SELECT 1 FROM sites WHERE id = ${site.id}
+                  AND draft_version = ${expected.draft} AND COALESCE(live_version, 0) = ${expected.live ?? 0})`),
               ]
             : []),
           ...(managed && expected
@@ -346,13 +367,16 @@ export function createVersions(
           }),
           ...publishSources(site.id, manifest, now),
         ],
-        () =>
-          new SiteError(
+        async () => {
+          // Reports a site trashed in the meantime as not found.
+          await open(context, actor, site.id, "editor");
+          return new SiteError(
             "conflict",
             managed
               ? "Open the Sites console and approve this exact draft for Agent Kit. Review the live version again."
               : "The draft or live version changed. Read the site again before publishing.",
-          ),
+          );
+        },
       );
 
       const approved = await services.sites.unchecked.approvedHosts(site.id);

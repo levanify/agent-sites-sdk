@@ -24,7 +24,7 @@ Agents cannot do those things, whatever a prompt tells them.
 
 ## Try it
 
-You need Node 22.19 or later and [pnpm](https://pnpm.io).
+You need Node 26 or later and pnpm (`npm install --global pnpm@10.11.1`).
 
 ```sh
 pnpm install

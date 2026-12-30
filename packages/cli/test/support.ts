@@ -90,10 +90,13 @@ function finish(child: ReturnType<typeof spawn>): Promise<Result> {
   });
 }
 
+/** Its `engines` promise an older Node than this repository uses. CI names one in CLI_NODE at night. */
+const NODE = process.env.CLI_NODE ?? process.execPath;
+
 /** `home` stands in for the person's home folder, so a test never sees the real one. */
 export function shell(home: string, cwd: string) {
   return (args: string[], options: { input?: string; env?: Record<string, string> } = {}) => {
-    const child = spawn(process.execPath, [CLI, ...args], {
+    const child = spawn(NODE, [CLI, ...args], {
       cwd,
       env: { PATH: process.env.PATH, HOME: home, ...options.env },
     });

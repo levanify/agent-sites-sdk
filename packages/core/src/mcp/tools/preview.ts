@@ -4,24 +4,19 @@
  */
 import { CLIENT_JS } from "@agent-sites/client";
 import { MANIFEST_PATH } from "@agent-sites/format";
-import type { McpServer } from "@modelcontextprotocol/server";
+import {
+  type McpServer,
+  ResourceNotFoundError,
+  ResourceTemplate,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { SiteWithRole, Version } from "../../contracts.ts";
 import { SiteError } from "../../errors.ts";
 import { findFile, typeOf } from "../../http/files.ts";
 import { readData } from "../../http/site-data.ts";
-import { PREVIEW_HTML, PREVIEW_URI } from "../preview/generated.ts";
+import { PREVIEW_HTML, PREVIEW_URI } from "../preview/generated/view.ts";
 import type { PreviewFiles } from "../preview/shared.ts";
-import {
-  type Call,
-  dataContext,
-  openSite,
-  READ,
-  type RegisterTool,
-  siteInput,
-  tool,
-  untrusted,
-} from "../tool.ts";
+import { type Call, dataContext, openSite, READ, siteInput, tool, untrusted } from "../tool.ts";
 
 const MIME_TYPE = "text/html;profile=mcp-app";
 /** All files of a preview together. They pass through the chat as one message. */
@@ -34,21 +29,31 @@ const versionInput = z
   .optional()
   .describe("Version to show. Default: the newest, including an unpublished draft.");
 
+const ABOUT = { mimeType: MIME_TYPE, description: "Shows a site inside the chat." };
+
+/** Chats keep the address that a preview had when it was shown, and read it again. All get today's page. */
+const EARLIER = /^ui:\/\/agent-sites\/preview(-[0-9a-f]{12}\.html)?$/;
+
 export function registerPreview(server: McpServer): void {
+  const page = (uri: string) => ({
+    contents: [
+      {
+        uri,
+        mimeType: MIME_TYPE,
+        text: PREVIEW_HTML,
+        _meta: { ui: { prefersBorder: false } },
+      },
+    ],
+  });
+  server.registerResource("Site preview", PREVIEW_URI, ABOUT, () => page(PREVIEW_URI));
   server.registerResource(
-    "Site preview",
-    PREVIEW_URI,
-    { mimeType: MIME_TYPE, description: "Shows a site inside the chat." },
-    () => ({
-      contents: [
-        {
-          uri: PREVIEW_URI,
-          mimeType: MIME_TYPE,
-          text: PREVIEW_HTML,
-          _meta: { ui: { prefersBorder: false } },
-        },
-      ],
-    }),
+    "Site preview, as earlier chats know it",
+    new ResourceTemplate("ui://agent-sites/{page}", { list: undefined }),
+    ABOUT,
+    ({ href }) => {
+      if (!EARLIER.test(href)) throw new ResourceNotFoundError(href);
+      return page(href);
+    },
   );
 }
 
@@ -114,15 +119,15 @@ async function answerPage(call: Call, site: SiteWithRole, version: Version, path
   }
 }
 
-export const previewTools: RegisterTool[] = [
-  tool({
-    name: "preview_site",
+export const previewTools = {
+  preview_site: tool({
     title: "Show a site in the chat",
     description:
       "Show the person a working preview of a site right here in the chat, drafts included. Use it after creating or changing a site, or when they ask to see it. The preview shows the site's data but cannot change it. Apps that cannot show previews get the address instead.",
     scope: "read",
     hints: READ,
     ui: { resourceUri: PREVIEW_URI, visibility: ["model"] },
+    kit: { actionVersion: 1 },
     input: z.object({
       site: siteInput,
       version: versionInput,
@@ -146,7 +151,7 @@ export const previewTools: RegisterTool[] = [
         throw new SiteError("not_found", `Version ${version.number} has no page at ${page}.`);
       const live = version.number === site.liveVersion;
       const address = live ? site.url : site.draftUrl;
-      const text = `Version ${version.number} of ${site.name}, ${live ? "which is live" : "a draft"}. If the person's app shows previews, they see it now. Otherwise give them ${address}${live ? "" : ", which shows the newest draft to signed-in editors"}.`;
+      const text = `Version ${version.number} of ${site.name}, ${live ? "which is live" : "a draft"}. If the person's app shows previews, they see it now with a button that opens the site, so do not repeat the address. Otherwise give them ${address}${live ? "" : ", which shows the newest draft to signed-in editors"}.`;
       return {
         text: untrusted("Site names are supplied by users.", text),
         data: { site_id: site.id, version: version.number, page, address },
@@ -154,14 +159,15 @@ export const previewTools: RegisterTool[] = [
     },
   }),
 
-  tool({
-    name: "load_preview",
+  load_preview: tool({
     title: "Load the preview",
     description:
       "Only for the preview that preview_site shows, which calls this by itself. Agents use read_files and query_data.",
     scope: "read",
     hints: READ,
     ui: { resourceUri: PREVIEW_URI, visibility: ["app"] },
+    // Previews in chats from before 0.5 call it by its plain name, also through Kit.
+    kit: { actionVersion: 2, panel: true },
     input: z.object({
       site: siteInput,
       version: versionInput,
@@ -199,4 +205,4 @@ export const previewTools: RegisterTool[] = [
       return whole({ name: site.name, files, fallback, too_large: tooLarge });
     },
   }),
-];
+};

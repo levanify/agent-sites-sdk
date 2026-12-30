@@ -98,6 +98,19 @@ it("creates, reads, changes and removes documents", async () => {
   expect(both.map((document) => document?.id ?? null)).toEqual([null, "wall"]);
 });
 
+it("a change on top of an old revision never overwrites what somebody else wrote", async () => {
+  const stops = client.collection<{ title: string }>("stops");
+  const { id, rev } = await stops.create({ title: "Mine" });
+  await stops.update(id, { title: "Theirs" });
+  for (const late of [
+    () => stops.update(id, { title: "Late" }, { rev }),
+    () => stops.replace(id, { title: "Late" }, { rev }),
+    () => stops.remove(id, { rev }),
+  ])
+    await expect(late()).rejects.toMatchObject({ code: "conflict" });
+  expect((await stops.get(id)).data).toEqual({ title: "Theirs" });
+});
+
 it("throws SiteDataError with the server's code and message", async () => {
   const stops = client.collection("stops");
   await expect(stops.get("nope")).rejects.toMatchObject({

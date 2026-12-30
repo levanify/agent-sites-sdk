@@ -1,22 +1,27 @@
 /** What each command does. They return what to show; cli.ts does the showing. */
 import { readFile, writeFile } from "node:fs/promises";
-import { basename, extname, join, resolve } from "node:path";
-import { type ArchivedDocument, MANIFEST_PATH, parseManifest } from "@agent-sites/format";
+import { basename, join, resolve } from "node:path";
+import { MANIFEST_PATH } from "@agent-sites/format";
 import {
   type Archive,
   asExport,
   checkSlug,
   countContents,
+  countDocuments,
   exportOf,
   type Files,
   pack,
   plain,
   readInfo,
+  sum,
   unpack,
 } from "./archive.ts";
-import { describeFinding, type Finding, findProblems, hostingBindings } from "./checks.ts";
+import { linkFindings, readBundle, readText } from "./bundle.ts";
+import { describeFinding, type Finding, findProblems } from "./checks.ts";
+import { compare } from "./compare.ts";
 import { findServer, saveKey, serverOrigin } from "./config.ts";
-import { pageTitle, toDocuments, wholePage, withCollection, withManifest } from "./convert.ts";
+import { explainConflict, explainOlder } from "./conflicts.ts";
+import { toDocuments, withCollection, withManifest } from "./convert.ts";
 import { CliError, UsageError } from "./errors.ts";
 import {
   changedSince,
@@ -30,7 +35,6 @@ import {
   readLink,
   replaceFiles,
   sameFiles,
-  sha256,
 } from "./folder.ts";
 import { pluginFiles, writePlugin } from "./plugin.ts";
 import { type Imported, type Published, Server, type SiteInfo } from "./server.ts";
@@ -65,7 +69,7 @@ export async function login(
   };
 }
 
-export async function list(options: { server?: string }): Promise<Output> {
+export async function list(options: { server?: string | undefined }): Promise<Output> {
   const server = await connect(options.server);
   const { sites } = await server.tool<{ sites: SiteInfo[] }>("list_sites");
   const width = Math.max(0, ...sites.map((site) => site.slug.length));
@@ -89,7 +93,7 @@ export async function list(options: { server?: string }): Promise<Output> {
 export async function pull(
   site: string,
   folder: string | undefined,
-  options: { server?: string; data?: boolean },
+  options: { server?: string | undefined; data?: boolean | undefined },
 ): Promise<Output> {
   const known = folder ? await readLinkIfAny(folder) : null;
   const server = await connect(options.server ?? known?.server);
@@ -167,7 +171,7 @@ const DATA = ".agent-sites/data";
 
 export async function push(
   folder: string,
-  options: { message?: string; publish?: boolean },
+  options: { message?: string | undefined; publish?: boolean | undefined },
 ): Promise<Output> {
   const link = await needLink(folder);
   const server = await connect(link.server);
@@ -198,12 +202,18 @@ export async function push(
     const note = linkFile({ ...link, version }, files);
     await replaceFiles(folder, new Map([note]), { ours: [note[0]] });
   }
+  const info = await server.tool<SiteInfo>("get_site", { site: link.site });
+  if (options.publish && info.draft_version !== version)
+    throw explainOlder(folder, { ...link, version }, info.draft_version);
   const published = options.publish
-    ? await server.tool<Published>("publish_site", { site: link.site, version })
+    ? await server.tool<Published>("publish_site", {
+        site: link.site,
+        version,
+        // The server refuses if somebody saves or publishes from here on.
+        expected_draft: version,
+        expected_live: info.live_version,
+      })
     : null;
-  const { draft_url } = published
-    ? { draft_url: "" }
-    : await server.tool<SiteInfo>("get_site", { site: link.site });
   return {
     text: lines(
       showFindings(findings),
@@ -212,29 +222,10 @@ export async function push(
         : `Nothing changed since version ${version}.`,
       published
         ? describePublished(published)
-        : `Draft: ${draft_url}\nMake it live with: agent-sites push ${folder} --publish`,
+        : `Draft: ${info.draft_url}\nMake it live with: agent-sites push ${folder} --publish`,
     ),
     json: { site: link.site, slug: link.slug, version, changed, published, findings },
   };
-}
-
-function explainConflict(
-  folder: string,
-  link: { slug: string; site: string; version: number },
-  changed: string[],
-  { details }: CliError,
-) {
-  const other = `${folder.replace(/\/+$/, "")}-latest`;
-  const now = details.currentVersion ? `version ${details.currentVersion}` : "a newer version";
-  return new CliError(
-    "conflict",
-    `Someone saved ${now} of ${link.slug} after you took version ${link.version}. Nothing was sent and nothing is lost.
-To put your work on top of theirs:
-  1. agent-sites pull ${link.slug} ${other}
-  2. Redo your changes in ${other}. You changed: ${changed.join(", ")}
-  3. agent-sites push ${other}`,
-    { ...details, baseVersion: link.version, changed },
-  );
 }
 
 const describePublished = (published: Published) =>
@@ -249,7 +240,7 @@ const describePublished = (published: Published) =>
 
 export async function create(
   folder: string,
-  options: { server?: string; name?: string; starter?: string },
+  options: { server?: string | undefined; name?: string | undefined; starter?: string | undefined },
 ): Promise<Output> {
   const kind = await kindOf(folder);
   if (kind === "file")
@@ -296,7 +287,7 @@ export async function create(
 export async function exportSite(
   site: string,
   file: string | undefined,
-  options: { server?: string },
+  options: { server?: string | undefined },
 ): Promise<Output> {
   const server = await connect(options.server);
   const bytes = await server.download(site, true);
@@ -330,7 +321,12 @@ export async function exportSite(
 
 export async function importSite(
   path: string,
-  options: { server?: string; name?: string; data?: string; collection?: string },
+  options: {
+    server?: string | undefined;
+    name?: string | undefined;
+    data?: string | undefined;
+    collection?: string | undefined;
+  },
 ): Promise<Output> {
   if (Boolean(options.data) !== Boolean(options.collection))
     throw new UsageError(
@@ -390,81 +386,6 @@ async function sendNew(
   };
 }
 
-/** Whatever someone has: an export, a page saved from another tool, or a folder of built files. */
-async function readBundle(
-  path: string,
-): Promise<{ bundle: Archive; findings: Finding[]; title?: string }> {
-  const kind = await kindOf(path);
-  if (kind === "missing") throw new UsageError(`There is nothing at ${path}.`);
-  if (kind === "empty") throw new UsageError(`${path} is empty.`);
-
-  if (kind === "file") {
-    if (/\.(tar\.gz|tgz)$/i.test(path)) {
-      const bundle = await unpack(await readFile(path));
-      return bundle.info ? { bundle, findings: [] } : describeFolder(path, bundle.files, []);
-    }
-    if (/\.html?$/i.test(path)) {
-      const html = await readText(path);
-      const title = pageTitle(html) ?? basename(path, extname(path));
-      const page = new TextEncoder().encode(wholePage(html, title));
-      return {
-        bundle: plain(new Map([["index.html", page]])),
-        findings: [],
-        title,
-      };
-    }
-    throw new UsageError(
-      /\.zip$/i.test(path)
-        ? `Unzip ${path} first, then import the folder.`
-        : /\.[jt]sx$/i.test(path)
-          ? `${path} is source code that a browser cannot run. Ask the tool that made it for a single HTML file, or build it and import the output folder.`
-          : `${path} is not a .tar.gz, an .html page or a folder.`,
-    );
-  }
-  const { files, links } = await readFolder(path);
-  const exported = asExport(files);
-  if (exported) return { bundle: exported, findings: linkFindings(links) };
-  const settings = await readFile(join(path, HOSTING)).catch(() => null);
-  if (settings) files.set(HOSTING, settings);
-  return describeFolder(path, files, links);
-}
-
-const HOSTING = ".openai/hosting.json";
-
-function describeFolder(path: string, all: Files, links: string[]) {
-  const settings = all.get(HOSTING);
-  const lost = settings && hostingBindings(settings);
-  const files: Files = new Map([...all].filter(([name]) => !isHidden(name)));
-  const page = files.get("index.html") && new TextDecoder().decode(files.get("index.html"));
-  const built = ["dist/client", "dist", "build", "out", "public"].find((folder) =>
-    files.has(`${folder}/index.html`),
-  );
-  const isSource = page
-    ? /<script[^>]+src=["'][^"']+\.(tsx?|jsx)["']/i.test(page)
-    : files.has("package.json") || built !== undefined;
-  if (isSource)
-    throw new UsageError(
-      built
-        ? `${path} holds source code and a built site. Import the built one: agent-sites import ${join(path, built)}`
-        : `${path} holds source code that has to be built first (often "npm run build"). Then import the folder it makes, usually ${join(path, "dist")}.`,
-    );
-  const manifest = files.get(MANIFEST_PATH);
-  const parsed = manifest && parseManifest(new TextDecoder().decode(manifest));
-  return {
-    bundle: plain(files),
-    findings: [...(lost ? [lost] : []), ...linkFindings(links)],
-    title: (parsed?.ok && parsed.manifest.name) || (page && pageTitle(page)) || undefined,
-  };
-}
-
-const linkFindings = (links: string[]): Finding[] =>
-  links.map((path) => ({
-    level: "error",
-    path,
-    message:
-      "This is a symbolic link, which could lead anywhere on this computer. Put the file itself here.",
-  }));
-
 const check = (files: Files, links: string[]) => [...linkFindings(links), ...findProblems(files)];
 
 function stopOnErrors(findings: Finding[]) {
@@ -499,7 +420,7 @@ export async function validate(folder: string): Promise<Output> {
 
 export async function move(
   site: string,
-  options: { server?: string; to: string; name?: string },
+  options: { server?: string | undefined; to: string; name?: string | undefined },
 ): Promise<Output> {
   const from = await connect(options.server);
   const to = await connect(options.to);
@@ -540,69 +461,6 @@ export async function move(
     ),
     json,
   };
-}
-
-interface Digest {
-  count: number;
-  hash: string;
-}
-
-/** Files byte by byte; documents by id, content and times. Who wrote them may change on the way. */
-export function compare(source: Archive, copy: Archive) {
-  const digest = (items: string[]): Digest => ({
-    count: items.length,
-    hash: sha256(items.sort().join("\n")),
-  });
-  const files = ({ files }: Archive) =>
-    digest([...files].map(([path, bytes]) => `${path} ${sha256(bytes)}`));
-  const documents = ({ data }: Archive, collection: string) =>
-    digest(
-      jsonLines(data.get(collection)).map((line) => {
-        const {
-          id,
-          data,
-          createdAt,
-          updatedAt,
-          outside = true,
-        } = JSON.parse(line) as ArchivedDocument;
-        return canonical({ id, data, createdAt, updatedAt, outside });
-      }),
-    );
-  const row = (what: string, a: Digest, b: Digest) => ({
-    ...{ what, source: a, copy: b },
-    same: a.hash === b.hash,
-  });
-  const collections = [...new Set([...source.data.keys(), ...copy.data.keys()])].sort();
-  return [
-    row("files", files(source), files(copy)),
-    ...collections.map((name) =>
-      row(`data ${name}`, documents(source, name), documents(copy, name)),
-    ),
-  ];
-}
-
-/** JSON with sorted keys: databases may give them back in another order. */
-const canonical = (value: unknown) =>
-  JSON.stringify(value, (_, part) =>
-    typeof part === "object" && part !== null && !Array.isArray(part)
-      ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => (a < b ? -1 : 1)))
-      : part,
-  );
-
-const jsonLines = (bytes: Uint8Array | undefined) =>
-  new TextDecoder().decode(bytes).split("\n").filter(Boolean);
-
-const countDocuments = (data: Map<string, Uint8Array>) =>
-  Object.fromEntries([...data].map(([name, bytes]) => [name, jsonLines(bytes).length]));
-const sum = (counts: Record<string, number>) =>
-  Object.values(counts).reduce((total, number) => total + number, 0);
-
-async function readText(path: string): Promise<string> {
-  try {
-    return await readFile(path, "utf8");
-  } catch {
-    throw new UsageError(`Could not read ${path}.`);
-  }
 }
 
 export async function plugin(address: string, folder: string): Promise<Output> {

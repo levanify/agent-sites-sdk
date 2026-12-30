@@ -13,6 +13,9 @@
   button:hover { border-color: var(--quiet); }
   button:focus-visible { outline: 2px solid #3b7dd8; outline-offset: 1px; }
   #note { margin: 0; padding: 0 14px 10px; color: var(--quiet); }
+  #question { padding: 0 14px 12px; }
+  #question p { margin: 0 0 8px; }
+  #address { max-height: 7em; overflow: auto; overflow-wrap: anywhere; font-weight: 600; }
   [hidden] { display: none; }
   iframe { display: block; box-sizing: border-box; width: 100%; height: var(--height, 320px); min-height: 160px; border: 0; border-top: 1px solid var(--line); background: #fff; }
   [data-mode="fullscreen"] body { display: flex; flex-direction: column; box-sizing: border-box; height: 100vh; border: 0; border-radius: 0; }
@@ -23,6 +26,12 @@
   <button id="enlarge" type="button" hidden>Larger</button>
   <button id="open" type="button" hidden>Open site</button>
 </header>
+<div id="question" role="alert" hidden>
+  <p>The site has a link to another website. Open it?</p>
+  <p id="address"></p>
+  <button id="agree" type="button">Open</button>
+  <button id="cancel" type="button">Cancel</button>
+</div>
 <p id="note" role="status">Waiting for the site…</p>
 <script>/* view.ts */</script>
 </html>

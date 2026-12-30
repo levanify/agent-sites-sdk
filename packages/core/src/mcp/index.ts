@@ -1,18 +1,23 @@
 /** The MCP endpoint: `{app}/mcp`. Stateless, one URL for clients of every protocol revision. */
+import { type AgentIdentity, traceOf } from "@agent-access/client";
 import {
   createMcpHandler,
   isLegacyRequest,
   McpServer,
   WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/server";
+import packageJson from "../../package.json" with { type: "json" };
 import { asAgent } from "../actors.ts";
-import type { AgentActor } from "../contracts.ts";
 import type { Context } from "../platform.ts";
 import { INSTRUCTIONS } from "./guide.ts";
+import type { Call } from "./tool.ts";
 import { dataTools } from "./tools/data.ts";
 import { fileTools } from "./tools/files.ts";
 import { previewTools, registerPreview } from "./tools/preview.ts";
 import { siteTools } from "./tools/sites.ts";
+
+export const tools = { ...siteTools, ...fileTools, ...dataTools, ...previewTools };
+export type ToolName = keyof typeof tools;
 
 /** The HTTP layer stops larger bodies first; without this the SDK would stop at 4 MB. */
 const maxRequestBodySize = 32 * 1024 * 1024;
@@ -39,7 +44,7 @@ export async function handleMcp(context: Context, request: Request): Promise<Res
     );
   const agent = await context.people.agent(request);
   const refused = agent instanceof Response;
-  return withCors(refused ? agent : await serve(context, asAgent(agent), request), origin);
+  return withCors(refused ? agent : await serve(context, agent, request), origin);
 }
 
 /**
@@ -70,9 +75,14 @@ function withCors(response: Response, origin: string | null): Response {
   return result;
 }
 
-async function serve(context: Context, agent: AgentActor, request: Request): Promise<Response> {
+async function serve(context: Context, by: AgentIdentity, request: Request): Promise<Response> {
+  const trace = traceOf(request);
+  const session: Call = {
+    ...{ context, agent: asAgent(by) },
+    record: (done) => context.people.record(by, { ...done, trace }),
+  };
   if (!(await isLegacyRequest(request, undefined, { maxRequestBodySize })))
-    return createMcpHandler(() => createServer(context, agent), {
+    return createMcpHandler(() => createServer(session), {
       legacy: "reject",
       // Nothing here ever changes the tool list, so there is nothing to subscribe to.
       maxSubscriptions: 0,
@@ -85,7 +95,7 @@ async function serve(context: Context, agent: AgentActor, request: Request): Pro
       { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Method not allowed." } },
       { status: 405, headers: { Allow: "POST" } },
     );
-  const server = createServer(context, agent);
+  const server = createServer(session);
   const transport = new WebStandardStreamableHTTPServerTransport({
     enableJsonResponse: true,
     maxRequestBodySize,
@@ -98,13 +108,12 @@ async function serve(context: Context, agent: AgentActor, request: Request): Pro
   }
 }
 
-function createServer(context: Context, agent: AgentActor): McpServer {
+function createServer(session: Call): McpServer {
   const server = new McpServer(
-    { name: "agent-sites", title: "Agent Sites", version: "0.3.1" },
+    { name: "agent-sites", title: "Agent Sites", version: packageJson.version },
     { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } },
   );
-  for (const register of [...siteTools, ...fileTools, ...dataTools, ...previewTools])
-    register(server, { context, agent });
+  for (const [name, register] of Object.entries(tools)) register(name, server, session);
   registerPreview(server);
   return server;
 }

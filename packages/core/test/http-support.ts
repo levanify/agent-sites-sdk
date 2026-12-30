@@ -212,6 +212,10 @@ export async function testApp(config: Config = httpsConfig) {
   };
 }
 
+/** A request that sends something, also as a stream. */
+export const post = (body: BodyInit, headers: Record<string, string> = {}) =>
+  ({ method: "POST", body, headers, duplex: "half" }) as RequestInit;
+
 export type TestApp = Awaited<ReturnType<typeof testApp>>;
 
 /** Keeps cookies per host and follows redirects, as far as a browser would. */

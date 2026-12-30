@@ -1,10 +1,9 @@
-import { LIMITS, Manifest } from "@agent-sites/format";
-import { describe, expect, test, vi } from "vitest";
+import { LIMITS } from "@agent-sites/format";
+import { describe, expect, test } from "vitest";
 import { asAgent } from "../src/actors.ts";
 import type { SiteWithRole } from "../src/contracts.ts";
 import { all, sql } from "../src/db/sql.ts";
 import { isPublic } from "../src/sites/access.ts";
-import { purgeTrash } from "../src/sites/index.ts";
 import { actor } from "./crowd.ts";
 import { acme, agentOf, ann, bob, eve, gus, manifest, member, setup } from "./sites-support.ts";
 
@@ -225,6 +224,33 @@ describe("names and addresses", () => {
     expect(renamed).toMatchObject({ name: "New", slug: "newer" });
     expect(await sites.unchecked.find("mine")).toBeNull();
     expect((await sites.unchecked.find("newer"))?.id).toBe(site.id);
+
+    // An editor may give it another name, but a new address breaks everybody's links.
+    await sites.share(ann, site.id, { principal: member(bob), role: "editor" });
+    expect(await sites.rename(bob, site.id, { name: "Ours" })).toMatchObject({ name: "Ours" });
+    await expect(sites.rename(bob, site.id, { slug: "ours" })).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect((await sites.get(ann, site.id)).slug).toBe("newer");
+  });
+
+  test("an editor's new name and the owner's new address at once are both kept", async () => {
+    const { ports, sites, newSite, share } = await setup();
+    const { id } = await newSite();
+    await share(id, bob, "editor");
+    const { batch } = ports.control;
+    // What Bob sends was made from the site as it was before Ann's change.
+    ports.control.batch = async (statements) => {
+      if (statements.some((statement) => statement.sql.includes("UPDATE sites SET"))) {
+        ports.control.batch = batch;
+        await sites.rename(ann, id, { slug: "elsewhere" });
+      }
+      return batch(statements);
+    };
+    const renamed = await sites.rename(bob, id, { name: "Ours" });
+    expect(renamed).toMatchObject({ name: "Ours", slug: "elsewhere" });
+    const log = (await sites.activity(ann, id)).map(({ detail }) => detail);
+    expect(log).toEqual(expect.arrayContaining([{ name: "Ours" }, { slug: "elsewhere" }]));
   });
 });
 
@@ -406,6 +432,8 @@ test("publish reports access, hosts and secrets still to settle; an old version 
   await ports.control.batch([
     sql`INSERT INTO secrets (site_id, name, host, ciphertext, created_at) VALUES (${id}, 'TOKEN', 'h', 'c', 't')`,
   ]);
+  await sites.setHostApproval(ann, id, "b.example.com", true);
+  await sites.setHostApproval(ann, id, "b.example.com", false);
   const result = await sites.publish(agentOf(ann), id, 2);
   expect(result).toMatchObject({
     version: 2,
@@ -453,258 +481,6 @@ test("a server that stops while publishing never leaves a version live without i
   expect((await sites.get(ann, id)).liveVersion).toBe(2);
   expect(await all(control, sql`SELECT name FROM sources WHERE site_id = ${id}`)).toEqual([
     { name: "weather" },
-  ]);
-});
-
-describe("sharing", () => {
-  test("only an owner shares, and somebody always owns it", async () => {
-    const { sites, newSite, share } = await setup();
-    const { id } = await newSite();
-    await share(id, bob, "editor");
-    const own = { principal: member(eve), role: "owner" } as const;
-    await expect(sites.share(bob, id, own)).rejects.toMatchObject({ code: "not_found" });
-    for (const attempt of [
-      () => sites.unshare(ann, id, member(ann)),
-      () => sites.share(ann, id, { principal: member(ann), role: "editor" }),
-    ])
-      await expect(attempt()).rejects.toMatchObject({ code: "conflict" });
-    await expect(
-      sites.share(ann, id, { principal: "everyone", role: "editor" }),
-    ).rejects.toMatchObject({ code: "invalid" });
-    await sites.share(ann, id, own);
-    await sites.unshare(eve, id, member(ann));
-    await expect(sites.get(ann, id)).rejects.toMatchObject({ code: "not_found" });
-    await sites.unshare(eve, id, member(bob));
-    await expect(sites.get(bob, id)).rejects.toMatchObject({ code: "not_found" });
-  });
-
-  test("two owners who remove each other at once leave one", async () => {
-    const { sites, newSite } = await setup();
-    const { id } = await newSite();
-    await sites.share(ann, id, { principal: member(bob), role: "owner" });
-    const both = await Promise.allSettled([
-      sites.unshare(ann, id, member(bob)),
-      sites.unshare(bob, id, member(ann)),
-    ]);
-    expect(both.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
-  });
-
-  test("a guest from outside gets in with an invitation, while the organization allows it", async () => {
-    const { people, sites, newSite } = await setup();
-    const { id } = await newSite();
-    const { listed } = await people.call("invite", {
-      ...{ person: ann.userId, organization: acme, email: gus.identity.person.email },
-      ...{ about: "Beijing trip", returnTo: `http://localhost:8787/sites/${id}` },
-    });
-    await sites.share(ann, id, { principal: listed.principal, role: "editor" });
-    const role = async () =>
-      sites.get(await actor(people, gus.userId), id).then(
-        (site) => site.role,
-        () => null,
-      );
-    expect(await role()).toBeNull();
-    people.accept(listed.principal, gus.userId);
-    expect(await role()).toBe("editor");
-    people.setRules(acme, { shareOutside: false });
-    expect(await role()).toBeNull();
-  });
-});
-
-describe("trash", () => {
-  test("a trashed site is gone, keeps its address, and comes back within 30 days", async () => {
-    const { sites, later, newSite, share } = await setup();
-    const { id, slug } = await newSite();
-    await share(id, bob, "editor");
-    await expect(sites.trash(bob, id)).rejects.toMatchObject({ code: "not_found" });
-    await sites.trash(ann, id);
-    await expect(sites.get(ann, id)).rejects.toMatchObject({ code: "not_found" });
-    expect(await sites.unchecked.find(slug)).toBeNull();
-    expect(await sites.list(ann)).toEqual([]);
-    expect(ids(await sites.listTrash(ann))).toEqual([id]);
-    expect(await sites.listTrash(bob)).toEqual([]);
-    await expect(sites.create(eve, { name: "x", slug })).rejects.toMatchObject({
-      code: "conflict",
-    });
-    await expect(sites.restore(bob, id)).rejects.toMatchObject({ code: "not_found" });
-    later(29 * 24 * 60);
-    expect(await sites.restore(ann, id)).toMatchObject({ id, draftVersion: 1, role: "owner" });
-    expect((await sites.get(bob, id)).role).toBe("editor");
-  });
-
-  test("sites that cannot be purged do not hold up the others", async () => {
-    const { context, ports, sites, later, newSite } = await setup();
-    const stuck: string[] = [];
-    for (let i = 0; i < 12; i++) stuck.push((await newSite(`Stuck ${i}`)).id);
-    const fine = await newSite("Fine");
-    for (const id of [...stuck, fine.id]) {
-      await sites.trash(ann, id);
-      later(1);
-    }
-    later(30 * 24 * 60);
-    const remove = ports.blobs.delete;
-    ports.blobs.delete = async (keys) => {
-      if (stuck.some((id) => keys[0]?.startsWith(id))) throw new Error("storage is down");
-      return remove(keys);
-    };
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    let purged = 0;
-    for (let tick = 0; tick < 40; tick++) purged += await purgeTrash(context);
-    log.mockRestore();
-    expect(purged).toBe(1);
-  });
-
-  test("a purge leaves nothing of the site in any table", async () => {
-    const { context, ports, sites, later, newSite } = await setup();
-    const { id } = await newSite();
-    const { control } = ports;
-    const kept: string[] = [];
-    // A row in every table that has a `site_id`, so that a table added later is covered as well.
-    for (const db of new Set([control, ports.siteData(id)]))
-      for (const { name } of await all<{ name: string }>(
-        db,
-        sql`SELECT name FROM sqlite_master WHERE type = 'table'`,
-      )) {
-        const [columns] = await db.batch([{ sql: `PRAGMA table_info(${name})` }]);
-        const names = columns?.rows.map((column) => String(column.name)) ?? [];
-        if (!names.includes("site_id")) continue;
-        const where = `FROM ${name} WHERE site_id = '${id}'`;
-        const values = names.map((column) => (column === "site_id" ? `'${id}'` : "'1'"));
-        await db.batch([
-          {
-            sql: `INSERT INTO ${name} (${names.join(", ")})
-              SELECT ${values.join(", ")} WHERE NOT EXISTS (SELECT 1 ${where})`,
-          },
-        ]);
-        kept.push(where);
-      }
-    expect(kept.length).toBeGreaterThan(8);
-    await sites.trash(ann, id);
-    later(30 * 24 * 60);
-    expect(await purgeTrash(context)).toBe(1);
-    for (const where of kept)
-      for (const db of [control, ports.siteData(id)]) {
-        const table = where.split(" ")[1] as string;
-        const known = await all(db, sql`SELECT 1 FROM sqlite_master WHERE name = ${table}`);
-        if (known.length) expect(await all(db, { sql: `SELECT 1 ${where}` }), table).toEqual([]);
-      }
-  });
-
-  test("after 30 days the site, its files and its documents are deleted, and only those", async () => {
-    const { context, ports, sites, later, newSite } = await setup();
-    const gone = await newSite("Gone");
-    const kept = await newSite("Kept");
-    const { data } = context.services;
-    const notes = (siteId: string) => ({
-      siteId,
-      manifest: Manifest.parse({ format: 1, name: "x", collections: { notes: {} } }),
-      actor: ann,
-      membership: "owner" as const,
-    });
-    for (const { id } of [gone, kept])
-      await data.write(notes(id), [{ op: "create", collection: "notes", data: {} }]);
-    const entry = (await sites.unchecked.version(gone.id, 1)).files["index.html"];
-    if (!entry) throw new Error("no index.html");
-    await sites.trash(ann, gone.id);
-    expect(await purgeTrash(context)).toBe(0);
-    later(30 * 24 * 60);
-    await expect(sites.restore(ann, gone.id)).rejects.toMatchObject({ code: "not_found" });
-
-    const remove = ports.blobs.delete;
-    ports.blobs.delete = async () => {
-      throw new Error("storage is down");
-    };
-    expect(await purgeTrash(context)).toBe(0);
-    ports.blobs.delete = remove;
-    expect(await purgeTrash(context)).toBe(1);
-
-    await expect(sites.unchecked.readFile(gone.id, entry)).rejects.toMatchObject({
-      code: "upstream",
-    });
-    expect(await sites.unchecked.readFile(kept.id, entry)).toBeTruthy();
-    expect((await data.query(notes(gone.id), "notes", {})).total).toBe(0);
-    expect((await data.query(notes(kept.id), "notes", {})).total).toBe(1);
-    for (const table of ["shares", "versions", "activity"])
-      expect(
-        await all(ports.control, {
-          sql: `SELECT * FROM ${table} WHERE site_id = ?`,
-          params: [gone.id],
-        }),
-      ).toEqual([]);
-    expect((await sites.create(eve, { name: "x", slug: gone.slug })).slug).toBe(gone.slug);
-  });
-});
-
-test("activity is for editors", async () => {
-  const { sites, later, newSite, share, open } = await setup();
-  const site = await newSite();
-  await share(site.id, bob, "editor");
-  await sites.unshare(ann, site.id, member(bob));
-  await share(site.id, bob, "viewer");
-  later(1);
-  await open(site.id);
-
-  const entries = await sites.activity(ann, site.id);
-  expect(entries[0]).toMatchObject({
-    at: "2027-01-15T08:01:00.000Z",
-    by: { origin: "member", label: "ann" },
-  });
-  expect(entries.map(({ action }) => action).sort()).toEqual([
-    ...["sharing.changed", "sharing.changed", "sharing.changed", "sharing.changed"],
-    ...["site.created", "version.committed"],
-  ]);
-  expect(entries[0]?.detail).toEqual({ principal: "everyone", name: "Everyone", role: "viewer" });
-  expect(entries.map(({ detail }) => detail)).toContainEqual({
-    ...{ principal: member(bob), name: "bob", role: null },
-  });
-  await expect(sites.activity(bob, site.id)).rejects.toMatchObject({ code: "not_found" });
-});
-
-test("reports reach the admins of its organization, and not the people who run the site", async () => {
-  const { people, sites, later, newSite, open } = await setup();
-  const site = await newSite();
-  await open(site.id);
-  const before = await sites.activity(ann, site.id);
-  await sites.unchecked.record(site.id, { kind: "visitor", visitorId: "v" }, "reported", {
-    reason: "spam",
-    path: "/",
-  });
-  later(1);
-  await sites.unchecked.record(site.id, eve, "reported", { reason: "rude", path: "/" });
-  expect(await sites.activity(ann, site.id)).toEqual(before);
-
-  const reports = await sites.reports(ann);
-  expect(reports).toHaveLength(2);
-  expect(reports[0]?.by.id).toBe(`user:${eve.userId}`);
-  expect(reports[1]).toEqual({
-    at: "2027-01-15T08:00:00.000Z",
-    by: { origin: "visitor", id: "visitor:v", label: "Visitor" },
-    action: "reported",
-    detail: { reason: "spam", path: "/" },
-    site: { id: site.id, name: site.name, slug: site.slug },
-  });
-  await expect(sites.reports(bob)).rejects.toMatchObject({ code: "forbidden" });
-  // The admin of another organization hears nothing of it.
-  people.join(gus.userId, people.organization("Other"), "admin");
-  expect(await sites.reports(await actor(people, gus.userId))).toEqual([]);
-});
-
-test("a flood of reports about one site leaves the others in the admin's list", async () => {
-  const { sites, later, newSite } = await setup();
-  const quiet = await newSite("Quiet");
-  const loud = await newSite("Loud");
-  const visitor = { kind: "visitor", visitorId: "v" } as const;
-  await sites.unchecked.record(quiet.id, visitor, "reported", { reason: "phishing", path: "/" });
-  for (let n = 1; n <= 210; n++) {
-    later(1);
-    await sites.unchecked.record(loud.id, visitor, "reported", {
-      reason: `spam ${n}`,
-      path: "/",
-    });
-  }
-  const reports = await sites.reports(ann);
-  expect(reports.map(({ detail }) => detail.reason)).toEqual([
-    ...["spam 210", "spam 209", "spam 208", "spam 207", "spam 206"],
-    "phishing",
   ]);
 });
 

@@ -108,7 +108,8 @@ download therefore store who made them, and ask again each time they are used.
 
 An agent acts for one person, in one organization, with a token or key from Agent Access. It never has more
 than that person's role there, narrowed by its scopes (`read`, `write`, `publish`). It sees nothing
-of the person's other organizations or of what is theirs alone.
+of the person's other organizations or of what is theirs alone, and neither does a link that it makes for
+a shell.
 
 Some actions are for people only, in the console, whatever an agent's scopes: share a site, open it
 to everyone, enter a secret, approve an outside host, trash permanently. An agent that needs one gets an
@@ -212,6 +213,10 @@ there works as a bearer token too.
 | `get_download_link` | read        | The site as an archive, with data if asked                                          |
 | `trash_site`        | destructive | Take down; the owner can restore it for 30 days                                     |
 
+Every call of an agent passes `tool()` in `mcp/tool.ts` and is reported to Agent Access from there, once: the name
+of the tool, how it ended and the id of the site, and never what somebody wrote. An import over HTTP is reported
+as `import_site`. What the preview reads by itself is not.
+
 An option that a tool does not have is refused, not ignored, so an agent notices a misspelt one.
 
 Agents' data tools use the draft manifest, so an agent can fill a collection before publishing.
@@ -226,4 +231,4 @@ form post is same-origin checked.
 ## What version 1 leaves out
 
 Agent-written server code, custom domains, live push (pages poll), billing, malware
-scanning of public sites, webhooks, an in-chat preview. A hosted service for the public needs abuse handling first.
+scanning of public sites, webhooks. A hosted service for the public needs abuse handling first.

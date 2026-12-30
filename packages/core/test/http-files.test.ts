@@ -43,12 +43,16 @@ it("redirects a folder to its slash, so that relative links in it work", async (
 });
 
 it("names content types with a charset and makes unknown ones download", async () => {
-  test.addSite("trip", {}, { "a.CSS": "", "a.js": "", "a.svg": "", "a.exe": "", "a.html.bak": "" });
+  test.addSite(
+    "trip",
+    {},
+    { "a.CSS": "", "a.js": "", "a.svg": "", "a.exe": "", "a.html.bak": "", "a.constructor": "" },
+  );
   const type = async (path: string) => (await get(path)).headers.get("content-type");
   expect(await type("/")).toBe("text/html; charset=utf-8");
   expect(await type("/a.CSS")).toBe("text/css; charset=utf-8");
   expect(await type("/a.js")).toBe("text/javascript; charset=utf-8");
-  for (const path of ["/a.exe", "/a.html.bak"]) {
+  for (const path of ["/a.exe", "/a.html.bak", "/a.constructor"]) {
     const { headers } = await get(path);
     expect(headers.get("content-type")).toBe("application/octet-stream");
     expect(headers.get("content-disposition")).toBe("attachment");

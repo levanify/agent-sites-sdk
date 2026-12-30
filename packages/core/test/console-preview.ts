@@ -18,9 +18,9 @@ const server = createServer(async (incoming, outgoing) => {
   for await (const chunk of incoming) chunks.push(chunk);
   const scenario = /scenario=([a-z-]+)/.exec(incoming.headers.cookie ?? "")?.[1] as Scenario;
   const request = new Request(origin + incoming.url, {
-    method: incoming.method,
+    method: incoming.method ?? "GET",
     headers: incoming.headers as Record<string, string>,
-    body: incoming.method === "POST" ? Buffer.concat(chunks) : undefined,
+    ...(incoming.method === "POST" && { body: Buffer.concat(chunks) }),
   });
   const response = await handleConsole(fixture(scenario, origin).context, request);
   outgoing.writeHead(response.status, Object.fromEntries(response.headers));
@@ -48,7 +48,9 @@ const SHOTS: [name: string, path: string, scenario: Scenario, open?: string][] =
 
 async function takeScreenshots(folder: string) {
   await mkdir(folder, { recursive: true });
-  const browser = await chromium.launch({ channel: process.env.CHROMIUM_CHANNEL });
+  const browser = await chromium.launch({
+    ...(process.env.CHROMIUM && { executablePath: process.env.CHROMIUM }),
+  });
   const problems: string[] = [];
   for (const width of [360, 390, 1280])
     for (const colorScheme of ["light", "dark"] as const) {

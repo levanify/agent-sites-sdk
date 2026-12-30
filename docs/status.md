@@ -1,6 +1,7 @@
 # What has been tested
 
-Written on 25 December 2026, for version 0.1. "Not tested" means nobody has seen it work.
+Written on 25 December 2026, for version 0.1, by people and agents who tried it. "Not tested" means nobody has seen it
+work. What tests prove on every change is in [`catalogue.json`](../catalogue.json).
 
 ## Agents
 
@@ -65,6 +66,7 @@ code for people and sharing is tested, but nobody has attacked it. No person out
 - **Cloudflare has no backup of a whole server** yet. Export the sites you cannot lose.
 - **One site can lock a visitor out of its sibling sites** with large cookies, unless the sites domain is on
   the Public Suffix List. See [Domains](self-hosting.md#domains).
-- **Files from a failed import stay in storage.** They cannot be opened, but take up space.
+- **Files of a save or an import that failed stay in storage** until their site is deleted for good.
+  They cannot be opened, but take up space.
 - **A large job from a member can slow a small server** for up to a few seconds. Budgets keep it there.
 - **No malware scanning** of files that agents or people upload.

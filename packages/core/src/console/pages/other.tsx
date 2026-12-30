@@ -55,7 +55,7 @@ export const importPage: PageHandler = async ({ services, user, viewer }, form) 
       user,
       new Uint8Array(await archive.arrayBuffer()),
       {
-        name: (typeof name === "string" && name.trim()) || undefined,
+        ...(typeof name === "string" && name.trim() && { name: name.trim() }),
         // Empty is the choice "Only me", and missing means that there was nothing to choose.
         ...(typeof organization === "string" && { organization: organization || null }),
       },

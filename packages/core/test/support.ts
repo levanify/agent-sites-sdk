@@ -59,6 +59,17 @@ export function memoryBlobs(): Blobs {
   };
 }
 
+/** Every row of these databases, to see what a call changed. */
+export async function rowsOf(...databases: Sql[]): Promise<Record<string, unknown[]>> {
+  const all: Record<string, unknown[]> = {};
+  for (const database of databases) {
+    const read = async (sql: string) => (await database.batch([{ sql }]))[0]?.rows ?? [];
+    for (const { name } of await read("SELECT name FROM sqlite_master WHERE type = 'table'"))
+      all[`${name}`] = await read(`SELECT * FROM ${name}`);
+  }
+  return all;
+}
+
 export interface TestPorts extends Ports {
   /** Set to move the clock. */
   clock: Date;
