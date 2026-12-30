@@ -1,6 +1,7 @@
 # What has been tested
 
-Written on 25 December 2026, for version 0.1. "Not tested" means nobody has seen it work.
+Written on 25 December 2026, for version 0.1, by people and agents who tried it. "Not tested" means nobody has seen it
+work. What tests prove on every change is in [`catalogue.json`](../catalogue.json).
 
 ## Agents
 

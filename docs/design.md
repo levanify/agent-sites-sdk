@@ -212,6 +212,9 @@ there works as a bearer token too.
 | `get_download_link` | read        | The site as an archive, with data if asked                                          |
 | `trash_site`        | destructive | Take down; the owner can restore it for 30 days                                     |
 
+Every call of an agent passes `tool()` in `mcp/tool.ts` and is reported to Agent Access from there, once: the name
+of the tool, how it ended and the id of the site, and never what somebody wrote.
+
 An option that a tool does not have is refused, not ignored, so an agent notices a misspelt one.
 
 Agents' data tools use the draft manifest, so an agent can fill a collection before publishing.
@@ -226,4 +229,4 @@ form post is same-origin checked.
 ## What version 1 leaves out
 
 Agent-written server code, custom domains, live push (pages poll), billing, malware
-scanning of public sites, webhooks, an in-chat preview. A hosted service for the public needs abuse handling first.
+scanning of public sites, webhooks. A hosted service for the public needs abuse handling first.

@@ -5,38 +5,9 @@ site format, open an issue first: the format has to mean the same on every serve
 
 ## Set up
 
-Node 26 or later and pnpm (`npm install --global pnpm@10.11.1`). Docker is needed only for the tests against Postgres, S3 and Azure
-storage, and for the infrastructure modules.
-
-```sh
-pnpm install
-pnpm dev      # http://localhost:8787
-pnpm check    # lint, types and tests: run this before you push
-```
-
-| If you change | Also run |
-| --- | --- |
-| Storage or SQL | `pnpm --filter @agent-sites/node test:containers` |
-| `packages/cli/plugin` or the guide in `packages/core/src/mcp` | `node scripts/build-plugin.ts`, and commit what it writes |
-| `infra` | `infra/check.sh` |
-| The version of `@agent-access/client` in `vendor` | `pnpm --filter @agent-sites/core build`, for its share dialog, and commit what it writes |
-
-Read [`docs/design.md`](docs/design.md) for how it fits together and [`AGENTS.md`](AGENTS.md) for the
-rules of the code. They apply to people and agents alike. In short: behaviour goes in
-`packages/core`, the same SQL runs on SQLite and Postgres, and tests check what a user can see.
-
-## Where things go
-
-| To add | Start in | What stops you from forgetting the rest |
-| --- | --- | --- |
-| An MCP tool | `packages/core/src/mcp/tools` | Types for its input and output; tests that go over every tool |
-| A permission for agents | `SCOPES` in `contracts.ts` | Agent Access asks people to allow it by that name |
-| A kind of activity | `ActivityDetails` in `contracts.ts` | It does not compile without a sentence on the site page |
-| An error code | `STATUS` in `errors.ts` | The type of `SiteError` |
-| A button in the console | the page in `console/pages`, with its `case` | A test that presses every button |
-| A field of `site.json` | `packages/format/src/index.ts`, with a default | Its default, for every version stored before it existed |
-| A table or column | A new step at the end of its list in `db/schema.ts` | Hashes of the shipped steps; a test that a purge leaves nothing |
-| A cloud or a database | A folder in `targets` that supplies `ports.ts` | `packages/core/test/conformance.ts`, which every target runs |
+[`AGENTS.md`](AGENTS.md) has the commands, where things go and the rules of the code, for people and agents alike.
+[`docs/design.md`](docs/design.md) says how it fits together. Docker is needed only for the tests against Postgres, S3 and
+Azure storage, and for the infrastructure modules.
 
 ## Pull requests
 
