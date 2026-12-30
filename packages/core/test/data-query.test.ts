@@ -45,6 +45,34 @@ test("a cursor only continues the query it came from", async () => {
     await expect(data.query(editor, "items", query)).rejects.toMatchObject({ code: "invalid" });
 });
 
+test("a filter on a time means the moment, however it is written", async () => {
+  const { data, editor, ports } = await dataFixture({ items: {} });
+  for (const [id, at] of [
+    ["exact", "2027-01-15T08:00:00.000Z"],
+    ["later", "2027-01-15T08:00:00.500Z"],
+  ] as const) {
+    ports.clock = new Date(at);
+    await data.write(editor, [{ op: "create", collection: "items", id, data: {} }]);
+  }
+  const ids = async (where: Query["where"]) =>
+    (await data.query(editor, "items", { where })).documents.map(({ id }) => id);
+  for (const moment of [
+    "2027-01-15T08:00:00.000Z",
+    "2027-01-15T08:00:00Z",
+    "2027-01-15T08:00Z",
+    "2027-01-15T16:00:00+08:00",
+    "2027-01-15T08:00:00",
+  ]) {
+    expect(await ids({ createdAt: moment }), moment).toEqual(["exact"]);
+    expect(await ids({ updatedAt: { in: [moment] } }), moment).toEqual(["exact"]);
+    expect(await ids({ createdAt: { gte: moment } }), moment).toEqual(["exact", "later"]);
+    expect(await ids({ createdAt: { gt: moment } }), moment).toEqual(["later"]);
+    expect(await ids({ createdAt: { lte: moment } }), moment).toEqual(["exact"]);
+  }
+  expect(await ids({ createdAt: { gte: "2027-01-15", lt: "2027-01-16" } })).toHaveLength(2);
+  expect(await ids({ createdAt: { ne: null } })).toHaveLength(2);
+});
+
 test("questions that cannot be answered are refused with a reason", async () => {
   const { data, editor } = await dataFixture({ items: {} });
   const many = Object.fromEntries(["a", "b", "c", "d", "e", "f"].map((name) => [name, 1]));
@@ -61,6 +89,10 @@ test("questions that cannot be answered are refused with a reason", async () => 
     { where: { a: { in: Array(21).fill(1) } } },
     { where: { a: "\0" } },
     { where: { "\0": 1 } },
+    { where: { createdAt: { gte: "yesterday" } } },
+    { where: { createdAt: { gte: "2027-13-01" } } },
+    { where: { updatedAt: { gte: 1_800_000_000_000 } } },
+    { where: { updatedAt: true } },
     { orderBy: "x".repeat(201) },
   ] as unknown as Query[])
     await expect(data.query(editor, "items", query), JSON.stringify(query)).rejects.toMatchObject({
