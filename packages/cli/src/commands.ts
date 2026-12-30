@@ -20,6 +20,7 @@ import { linkFindings, readBundle, readText } from "./bundle.ts";
 import { describeFinding, type Finding, findProblems } from "./checks.ts";
 import { compare } from "./compare.ts";
 import { findServer, saveKey, serverOrigin } from "./config.ts";
+import { explainConflict, explainOlder } from "./conflicts.ts";
 import { toDocuments, withCollection, withManifest } from "./convert.ts";
 import { CliError, UsageError } from "./errors.ts";
 import {
@@ -201,12 +202,18 @@ export async function push(
     const note = linkFile({ ...link, version }, files);
     await replaceFiles(folder, new Map([note]), { ours: [note[0]] });
   }
+  const info = await server.tool<SiteInfo>("get_site", { site: link.site });
+  if (options.publish && info.draft_version !== version)
+    throw explainOlder(folder, { ...link, version }, info.draft_version);
   const published = options.publish
-    ? await server.tool<Published>("publish_site", { site: link.site, version })
+    ? await server.tool<Published>("publish_site", {
+        site: link.site,
+        version,
+        // The server refuses if somebody saves or publishes from here on.
+        expected_draft: version,
+        expected_live: info.live_version,
+      })
     : null;
-  const { draft_url } = published
-    ? { draft_url: "" }
-    : await server.tool<SiteInfo>("get_site", { site: link.site });
   return {
     text: lines(
       showFindings(findings),
@@ -215,29 +222,10 @@ export async function push(
         : `Nothing changed since version ${version}.`,
       published
         ? describePublished(published)
-        : `Draft: ${draft_url}\nMake it live with: agent-sites push ${folder} --publish`,
+        : `Draft: ${info.draft_url}\nMake it live with: agent-sites push ${folder} --publish`,
     ),
     json: { site: link.site, slug: link.slug, version, changed, published, findings },
   };
-}
-
-function explainConflict(
-  folder: string,
-  link: { slug: string; site: string; version: number },
-  changed: string[],
-  { details }: CliError,
-) {
-  const other = `${folder.replace(/\/+$/, "")}-latest`;
-  const now = details.currentVersion ? `version ${details.currentVersion}` : "a newer version";
-  return new CliError(
-    "conflict",
-    `Someone saved ${now} of ${link.slug} after you took version ${link.version}. Nothing was sent and nothing is lost.
-To put your work on top of theirs:
-  1. agent-sites pull ${link.slug} ${other}
-  2. Redo your changes in ${other}. You changed: ${changed.join(", ")}
-  3. agent-sites push ${other}`,
-    { ...details, baseVersion: link.version, changed },
-  );
 }
 
 const describePublished = (published: Published) =>
