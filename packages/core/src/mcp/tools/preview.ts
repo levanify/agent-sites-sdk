@@ -151,7 +151,7 @@ export const previewTools = {
         throw new SiteError("not_found", `Version ${version.number} has no page at ${page}.`);
       const live = version.number === site.liveVersion;
       const address = live ? site.url : site.draftUrl;
-      const text = `Version ${version.number} of ${site.name}, ${live ? "which is live" : "a draft"}. If the person's app shows previews, they see it now. Otherwise give them ${address}${live ? "" : ", which shows the newest draft to signed-in editors"}.`;
+      const text = `Version ${version.number} of ${site.name}, ${live ? "which is live" : "a draft"}. If the person's app shows previews, they see it now with a button that opens the site, so do not repeat the address. Otherwise give them ${address}${live ? "" : ", which shows the newest draft to signed-in editors"}.`;
       return {
         text: untrusted("Site names are supplied by users.", text),
         data: { site_id: site.id, version: version.number, page, address },
