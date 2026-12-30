@@ -9,6 +9,7 @@ import { SiteError } from "../src/errors.ts";
 import { agentOf, ann, bob, eve, gus, member, setup } from "./sites-support.ts";
 
 const runs = { numRuns: Number(process.env.RUNS ?? 40) };
+const timeout = 20_000 + runs.numRuns * 150;
 const people = { ann, bob, eve, gus };
 type Name = keyof typeof people;
 const one = <const T>(...from: T[]) => fc.constantFrom(...from);
@@ -87,7 +88,7 @@ const done = (work: Promise<unknown>) =>
     },
   );
 
-test("after any steps by anybody, only what was allowed has happened", async () => {
+test("after any steps by anybody, only what was allowed has happened", { timeout }, async () => {
   await fc.assert(
     fc.asyncProperty(fc.array(step, { minLength: 4, maxLength: 16 }), async (steps) => {
       const { sites, newSite, share, later } = await setup();
