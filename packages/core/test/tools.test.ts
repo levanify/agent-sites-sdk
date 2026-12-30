@@ -174,21 +174,24 @@ const TRACE = "0f8fad5b-d9cb-469f-a165-70867728950e";
 const roles = ["viewer", "editor", "owner"] as const;
 
 describe.each(Object.entries(examples))("%s", (name, { scope, least, input, gives, again }) => {
+  /** The preview reads by itself, whenever somebody looks at it. That is nothing an agent did. */
+  const heard = (action: object) => (name === "load_preview" ? [] : [action]);
   const about = ({ site }: Prepared) => (input({ site, slug: "" }).site ? site : undefined);
 
   test.each(["legacy", "modern"] as const)(
-    "gives what it promises to %s clients, and Agent Access hears of it once",
+    "gives what it promises to %s clients, and Agent Access hears once of what an agent did",
     async (era) => {
       const { connect, people, project } = await prepare("viewer");
       const { call } = await connect(ann, { era, trace: TRACE });
       const answer = await call(name, input(project));
       expect(answer).toMatchObject({ isError: false, data: gives(project) });
-      expect(people.actions).toHaveLength(1);
-      expect(people.actions[0]).toMatchObject({
-        ...{ action: name, outcome: "ok", trace: TRACE, ms: expect.any(Number) },
-        ...{ person: ann.userId, organization: ann.identity.organizations[0]?.id },
-        item: name === "create_site" ? answer.data.id : about(project),
-      });
+      expect(people.actions).toMatchObject(
+        heard({
+          ...{ action: name, outcome: "ok", trace: TRACE, ms: expect.any(Number) },
+          ...{ person: ann.userId, organization: ann.identity.organizations[0]?.id },
+          item: name === "create_site" ? answer.data.id : about(project),
+        }),
+      );
     },
   );
 
@@ -201,7 +204,7 @@ describe.each(Object.entries(examples))("%s", (name, { scope, least, input, give
     expect(answer).toMatchObject({ isError: true, text: expect.stringContaining("forbidden") });
     expect(answer.text).toContain(`"${scope}"`);
     expect(await rows()).toEqual(before);
-    expect(people.actions).toMatchObject([{ action: name, outcome: "refused" }]);
+    expect(people.actions).toMatchObject(heard({ action: name, outcome: "refused" }));
   });
 
   test("does what the role allows, and nothing more", async () => {
@@ -224,7 +227,7 @@ describe.each(Object.entries(examples))("%s", (name, { scope, least, input, give
           });
       }
       const refused = !enough && name !== "list_sites";
-      expect(people.actions).toMatchObject([{ outcome: refused ? "refused" : "ok" }]);
+      expect(people.actions).toMatchObject(heard({ outcome: refused ? "refused" : "ok" }));
       // Nor does Agent Access hear that somebody named a site they cannot open.
       if (!role && about(project)) expect(people.actions[0]?.item).toBeUndefined();
     }
@@ -272,8 +275,7 @@ describe.each(Object.entries(examples))("%s", (name, { scope, least, input, give
     const answer = await call(name, { ...input(project), versoin: 1 });
     expect(answer).toMatchObject({ isError: true, text: expect.stringContaining("versoin") });
     expect(await rows()).toEqual(before);
-    expect(people.actions).toHaveLength(1);
-    expect(people.actions[0]).toMatchObject({ action: name, outcome: "refused" });
+    expect(people.actions).toMatchObject(heard({ action: name, outcome: "refused" }));
   });
 
   test("says what is known after the server fails", async () => {
@@ -294,7 +296,7 @@ describe.each(Object.entries(examples))("%s", (name, { scope, least, input, give
     expect(quiet).toHaveBeenCalled();
     expect(await rows()).toEqual(before);
     const outcome = hints?.readOnlyHint ? "failed" : "unconfirmed";
-    expect(people.actions).toMatchObject([{ action: name, outcome }]);
+    expect(people.actions).toMatchObject(heard({ action: name, outcome }));
     expect(answer.meta?.kit?.unconfirmed ?? false).toBe(outcome === "unconfirmed");
   });
 });

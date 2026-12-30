@@ -1,79 +1,79 @@
 {
   "tools": {
     "get_guide": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more"
     ],
     "list_sites": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/mcp-permissions.test.ts: a site that is only public is not there for an agent"
     ],
     "get_site": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/mcp-permissions.test.ts: whoever is not an editor gets the live version, its rules, and no site.json"
     ],
     "read_files": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/mcp.test.ts: pages through long files without losing or repeating a line",
       "packages/core/test/mcp.test.ts: search finds plain text with the lines around it"
     ],
     "query_data": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/mcp.test.ts: what strangers wrote is kept apart, whole, and marked"
     ],
     "preview_site": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/preview-panel.test.ts: the preview runs the site with its data, reads only, and stays inside its frame"
     ],
     "load_preview": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/preview.test.ts: the preview gets the files without site.json, and data under the site's rules"
     ],
     "get_download_link": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/tools.test.ts: is safe to send again",
       "packages/core/test/mcp-permissions.test.ts: the commands in upload and download links work in a real shell"
     ],
     "create_site": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/tools.test.ts: is safe to send again",
       "packages/core/test/mcp.test.ts: makes a working tracker",
       "packages/core/test/mcp.test.ts: makes a site of the files it is given, with a site.json if there is none"
     ],
     "edit_files": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/tools.test.ts: is safe to send again",
       "packages/core/test/mcp.test.ts: a second agent on an old version is told how to go on"
     ],
     "write_data": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/tools.test.ts: is safe to send again",
       "packages/core/test/mcp.test.ts: a stale rev and a write without its id explain themselves"
     ],
     "refresh_source": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/tools.test.ts: is safe to send again",
       "packages/core/test/sources.test.ts: a refresh needs an editor with the write scope, and waits ten seconds"
     ],
     "get_upload_link": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/tools.test.ts: is safe to send again",
       "packages/core/test/mcp-permissions.test.ts: the commands in upload and download links work in a real shell"
     ],
     "publish_site": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/tools.test.ts: is safe to send again",
       "packages/core/test/publish.test.ts: publishing needs the role, the scope, and what was reviewed: every combination",
@@ -81,7 +81,7 @@
       "packages/core/test/properties.test.ts: after any steps by anybody, only what was allowed has happened"
     ],
     "trash_site": [
-      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
+      "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/tools.test.ts: is safe to send again",
       "packages/core/test/sites-trash.test.ts: a trashed site is gone, keeps its address, and comes back within 30 days"
@@ -113,6 +113,7 @@
       "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
     ],
     "POST /transfer/import": [
+      "packages/core/test/http-platform.test.ts: Agent Access hears once of each import by an agent, however it ends",
       "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
     ],
     "GET /open/:site": [

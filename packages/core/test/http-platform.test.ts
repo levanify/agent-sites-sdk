@@ -1,8 +1,8 @@
 /** The same paths as http.test.ts, with every real service behind them. */
 
 import type { Pretend } from "@agent-access/client/testing";
-import { beforeEach, expect, it } from "vitest";
-import type { UserActor } from "../src/contracts.ts";
+import { beforeEach, expect, it, vi } from "vitest";
+import type { Scope, UserActor } from "../src/contracts.ts";
 import { createPlatform, type Platform } from "../src/platform.ts";
 import { actor as actorOf, crowd } from "./crowd.ts";
 import { Browser, httpsConfig } from "./http-support.ts";
@@ -156,4 +156,50 @@ it("moves a site out and in again over the transfer links", async () => {
     visibility: "private",
     role: "owner",
   });
+});
+
+it("Agent Access hears once of each import by an agent, however it ends", async () => {
+  const site = await publish("trip");
+  const { url } = await platform.services.transfer.createDownload(actor, site.id, {
+    includeData: true,
+  });
+  const archive = await (await newBrowser().once(url)).arrayBuffer();
+  const trace = "4bf92f3577b34da6a3ce929d0e0e4736";
+  const send = async (body: BodyInit, scopes: Scope[] = ["read", "write"]) => {
+    people.actions.length = 0;
+    const authorization = `Bearer ${people.allow(actor.userId, { name: "CLI", scopes })}`;
+    const traceparent = `00-${trace}-00f067aa0ba902b7-01`;
+    const headers = { authorization, traceparent };
+    return newBrowser().once(`${APP}/transfer/import?name=Secret`, {
+      ...{ method: "POST", body, headers },
+    });
+  };
+
+  const { id } = (await (await send(archive)).json()) as { id: string };
+  expect(people.actions).toHaveLength(1);
+  expect(people.actions[0]).toMatchObject({
+    ...{ action: "import_site", outcome: "ok", item: id, trace, ms: expect.any(Number) },
+    person: actor.userId,
+  });
+  expect(JSON.stringify(people.actions)).not.toContain("Secret");
+
+  expect((await send(archive, ["read"])).status).toBe(403);
+  expect(people.actions).toMatchObject([{ action: "import_site", outcome: "refused" }]);
+  expect((await send("no archive")).status).toBe(400);
+  expect(people.actions).toMatchObject([{ action: "import_site", outcome: "refused" }]);
+
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  const { batch } = ports.control;
+  ports.control.batch = async () => {
+    throw new Error("disk full");
+  };
+  expect((await send(archive)).status).toBe(500);
+  ports.control.batch = batch;
+  quiet.mockRestore();
+  expect(people.actions).toMatchObject([{ action: "import_site", outcome: "unconfirmed" }]);
+
+  // A stranger is no agent.
+  people.actions.length = 0;
+  await newBrowser().once(`${APP}/transfer/import`, { method: "POST", body: archive });
+  expect(people.actions).toEqual([]);
 });
