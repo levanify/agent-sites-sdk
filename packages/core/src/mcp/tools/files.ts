@@ -196,7 +196,8 @@ export const fileTools = {
       let chars = 0;
       for await (const item of excerpts(call, site, choose(version, paths), search)) {
         if ("size" in item) {
-          if (passed >= offset) binary.push(item);
+          // The page before this one went on up to the line at `offset`, past what stands before it.
+          if (passed > offset || offset === 0) binary.push(item);
           continue;
         }
         const skip = Math.min(Math.max(offset - passed, 0), item.lines.length);
