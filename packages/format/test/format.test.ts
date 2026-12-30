@@ -5,6 +5,7 @@ import {
   type Manifest,
   parseManifest,
   pathProblem,
+  readStoredManifest,
   schemaValidator,
   Work,
 } from "../src/index.ts";
@@ -245,3 +246,22 @@ test.each(["index.html", "a/b.js", "行程/第一天.html", "_sitesx/a"])(
   "accepts the path %j",
   (path) => expect(pathProblem(path)).toBeNull(),
 );
+
+test("a version stored by an earlier release reads as if today's fields had been left out", () => {
+  const stored = {
+    format: 1,
+    name: "Trip",
+    collections: { stops: { access: { read: "anyone" } } },
+  };
+  const written = JSON.stringify({
+    ...stored,
+    sources: { weather: { url: "https://a.example/" } },
+  });
+  const manifest = readStoredManifest(written);
+  expect(manifest).toMatchObject({ name: "Trip", hosts: [], description: "" });
+  // What was never said is for editors, and never for more people than that.
+  expect(manifest.collections.stops?.access).toEqual({
+    ...{ read: "anyone", create: "editor", update: "editor", delete: "editor" },
+  });
+  expect(manifest.sources.weather).toMatchObject({ headers: {}, mode: "snapshot" });
+});

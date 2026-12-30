@@ -177,7 +177,7 @@ describe.each(Object.entries(examples))("%s", (name, { scope, least, input, give
   const about = ({ site }: Prepared) => (input({ site, slug: "" }).site ? site : undefined);
 
   test.each(["legacy", "modern"] as const)(
-    "works for %s clients, and Agent Access hears of it once",
+    "gives what it promises to %s clients, and Agent Access hears of it once",
     async (era) => {
       const { connect, people, project } = await prepare("viewer");
       const { call } = await connect(ann, { era, trace: TRACE });
