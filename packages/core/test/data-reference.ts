@@ -118,8 +118,10 @@ export async function compareWithReference(
 
   const orders = [...FIELDS, "createdAt", "updatedAt", "missing", "filler20"];
   const randomValue = (field: string): Scalar =>
-    field.endsWith("At") && random() < 0.8
-      ? new Date(START + below(clock - START + 1)).toISOString()
+    field.endsWith("At")
+      ? random() < 0.8
+        ? spelled(START + below(clock - START + 1), pick([0, 480, -210]))
+        : null
       : pick(VALUES);
   const randomCondition = (field: string): Condition => {
     if (random() < 0.3) return randomValue(field);
@@ -178,7 +180,10 @@ function reference(documents: Document[], query: Query): Document[] {
   return documents
     .filter((document) =>
       Object.entries(where).every(([field, condition]) =>
-        matches(fieldOf(document, field), condition),
+        matches(
+          fieldOf(document, field),
+          field.endsWith("At") ? (asStored(condition) as Condition) : condition,
+        ),
       ),
     )
     .sort(
@@ -186,6 +191,24 @@ function reference(documents: Document[], query: Query): Document[] {
         sign * (compare(fieldOf(a, orderBy), fieldOf(b, orderBy)) || compareText(a.id, b.id)),
     );
 }
+
+/** A moment as somebody writes it whose clock is this many minutes ahead of UTC. */
+function spelled(moment: number, ahead: number): string {
+  const local = new Date(moment + ahead * 60_000).toISOString().slice(0, -1);
+  if (!ahead) return `${local}Z`;
+  const [hours, minutes] = [Math.floor(Math.abs(ahead) / 60), Math.abs(ahead) % 60].map((part) =>
+    String(part).padStart(2, "0"),
+  );
+  return `${local}${ahead < 0 ? "-" : "+"}${hours}:${minutes}`;
+}
+
+/** What a condition on a time compares with. */
+const asStored = (operand: unknown): unknown => {
+  if (Array.isArray(operand)) return operand.map(asStored);
+  if (typeof operand === "string") return new Date(operand).toISOString();
+  if (typeof operand !== "object" || operand === null) return operand;
+  return Object.fromEntries(Object.entries(operand).map(([name, one]) => [name, asStored(one)]));
+};
 
 function fieldOf(document: Document, field: string): Scalar {
   if (field === "createdAt" || field === "updatedAt") return document[field];

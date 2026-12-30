@@ -1,6 +1,6 @@
 /** Turns a Query into SQL. */
 import { LIMITS } from "@agent-sites/format";
-import type { Condition, Query } from "../contracts.ts";
+import type { Condition, Query, Scalar } from "../contracts.ts";
 import { sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
 import type { Statement } from "../ports.ts";
@@ -24,6 +24,9 @@ const TIMES = new Map([
 
 /** A page ends with the document that reaches this, so that no answer gets huge. */
 const PAGE_BYTES = 4_000_000;
+
+/** ISO 8601. Without a time zone it is UTC, as the stored times are. */
+const MOMENT = /^\d{4}(-\d\d(-\d\d(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?)?)?)?$/;
 
 const invalid = (message: string) => new SiteError("invalid", message);
 
@@ -181,11 +184,10 @@ function readCondition(field: string, condition: Condition): Promise<Comparison[
   return Promise.all(
     operators.map(async ([name, operand]): Promise<Comparison> => {
       const isExact = name === "eq" || name === "ne" || name === "in";
-      // Times are stored bare and are always strings, so any other type sorts before all of them.
       const keyOf = async (value: unknown) => {
         if (!isScalar(value) || (typeof value === "string" && !isStorableText(value)))
           throw badCondition(field);
-        if (time) return typeof value === "string" ? value : "";
+        if (time) return momentKey(field, value);
         return isExact ? exactKey(value) : sortKey(value);
       };
       if (name === "in") {
@@ -208,6 +210,18 @@ function readCondition(field: string, condition: Condition): Promise<Comparison[
       };
     }),
   );
+}
+
+/** As times are stored: bare, and all written alike, so that their text sorts like the moments. */
+function momentKey(field: string, value: Scalar): string {
+  if (value === null) return ""; // Before all of them, as null is everywhere.
+  const [text = "", , , time, , , zone] = MOMENT.exec(String(value)) ?? [];
+  const moment = new Date(time && !zone ? `${text}Z` : text);
+  if (Number.isNaN(moment.getTime()) || typeof value !== "string")
+    throw invalid(
+      `The condition on "${field}" must be a moment, such as "2027-01-15T08:00:00Z" or "2027-01-15".`,
+    );
+  return moment.toISOString();
 }
 
 const badCondition = (field: string) =>
