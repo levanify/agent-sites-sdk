@@ -1,6 +1,6 @@
 /** The preview as a person sees it in a chat, in a real browser. */
 import { showPanel, type ToolCall } from "@agent-kit/product/testing";
-import type { Browser } from "playwright";
+import type { Browser, FrameLocator, Page } from "playwright";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vitest";
 import { openBrowser } from "./browser.ts";
 import { ann, setup } from "./mcp-support.ts";
@@ -10,6 +10,8 @@ beforeAll(async () => {
   browser = await openBrowser();
 });
 afterAll(() => browser.close());
+
+const SITE = "http://trip--draft.localhost:8787/";
 
 const app = `import { collection } from "/_sites/client.js";
 const say = (id, text) => { document.getElementById(id).textContent = text; };
@@ -38,7 +40,10 @@ async function shown(
       { path: "days/index.html", content: "<h1>Days</h1>" },
       {
         path: "site.json",
-        content: JSON.stringify({ format: 1, name: "Trip", collections: { stops } }),
+        content: JSON.stringify({
+          ...{ format: 1, name: "Trip", collections: { stops } },
+          fallback: "index.html",
+        }),
       },
     ],
   });
@@ -95,19 +100,70 @@ test("the preview calls its tool by the name that Agent Kit gives it", async () 
   expect(new Set(calls)).toEqual(new Set(["sites__load_preview"]));
 });
 
-test("the preview opens the site, and links to elsewhere, through the chat", async () => {
-  const { tab, panel, site } = await shown();
-  await site.getByText("Wall").waitFor();
+/** What the chat is asked to open, from now on. */
+async function opened(tab: Page) {
   await tab.evaluate(() => {
+    document.title = "";
     addEventListener("message", ({ data }) => {
       if (data.method === "ui/open-link") document.title += ` ${data.params.url}`;
     });
   });
+  return async () => (await tab.title()).split(" ").filter(Boolean);
+}
+
+/** Said by the site's own script to the preview, which has read it when this is done. */
+const post = (site: FrameLocator, message: object) =>
+  site.locator("body").evaluate(async (_, sent) => {
+    parent.postMessage(sent, "*");
+    if ("url" in sent) await fetch("/_sites/data/stops");
+  }, message);
+
+test("the preview opens the site through the chat, and links to elsewhere once a person agrees", async () => {
+  const { tab, panel, site } = await shown();
+  await site.getByText("Wall").waitFor();
+  const asked = await opened(tab);
   await panel.getByRole("button", { name: "Open site" }).click();
+  await expect.poll(asked).toEqual([SITE]);
+
+  const question = panel.getByRole("alert");
   await site.getByRole("link", { name: "Map" }).click();
-  await expect
-    .poll(() => tab.title())
-    .toBe("http://trip--draft.localhost:8787/ https://example.com/map");
+  await question.getByText("https://example.com/map").waitFor();
+  expect(await asked()).toEqual([SITE]);
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await question.waitFor({ state: "hidden" });
+
+  await site.getByRole("link", { name: "Map" }).click();
+  await question.getByRole("button", { name: "Open" }).click();
+  await expect.poll(asked).toEqual([SITE, "https://example.com/map"]);
+  await question.waitFor({ state: "hidden" });
+});
+
+test("a site's own script cannot have anything opened, with or without a click elsewhere", async () => {
+  const { tab, panel, site } = await shown();
+  await site.getByText("Wall").waitFor();
+  const asked = await opened(tab);
+  const question = panel.getByRole("alert");
+  await post(site, { kind: "link", url: "https://evil.example/?Wall" });
+  expect(await asked()).toEqual([]);
+  expect(await question.isVisible()).toBe(false);
+
+  await site.getByRole("link", { name: "Map" }).click();
+  await question.getByText("https://example.com/map").waitFor();
+  // Nor can it change what the person is about to agree to.
+  await post(site, { kind: "link", url: "https://evil.example/?Wall" });
+  expect(await question.textContent()).not.toContain("evil.example");
+  expect(await asked()).toEqual([]);
+});
+
+test("the button opens the site, whatever page the site's own script names", async () => {
+  const { tab, panel, site } = await shown();
+  await site.getByText("Wall").waitFor();
+  const asked = await opened(tab);
+  await post(site, { kind: "open", path: "//evil.example/Wall" });
+  await panel.getByText("Trip //evil.example/Wall").waitFor();
+  await panel.getByRole("button", { name: "Open site" }).click();
+  await expect.poll(asked).toHaveLength(1);
+  expect((await asked()).map((url) => new URL(url).host)).toEqual([new URL(SITE).host]);
 });
 
 test.each([
