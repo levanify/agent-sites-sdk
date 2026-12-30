@@ -11,11 +11,21 @@ export { acme, ann, bob, member } from "./crowd.ts";
 
 export type Era = "legacy" | "modern";
 
+interface Connect {
+  era?: Era;
+  scopes?: Scope[];
+  name?: string;
+  organization?: string | null;
+  /** As Agent Kit sends it with each call. */
+  trace?: string;
+}
+
 export interface ToolResult {
   text: string;
   isError: boolean;
   // biome-ignore lint/suspicious/noExplicitAny: each test knows the shape it asked for
   data: any;
+  meta?: { kit?: { items?: unknown[]; unconfirmed?: boolean } } | undefined;
 }
 
 export async function setup(config: Config = testConfig) {
@@ -30,11 +40,8 @@ export async function setup(config: Config = testConfig) {
   const send = (init: RequestInit = {}) => handleMcp(context, new Request(mcpUrl, init));
 
   /** An agent of `user`, connected. */
-  async function connect(
-    user: UserActor,
-    options: { era?: Era; scopes?: Scope[]; name?: string; organization?: string | null } = {},
-  ) {
-    const { era = "modern", name = "Codex", ...limits } = options;
+  async function connect(user: UserActor, options: Connect = {}) {
+    const { era = "modern", name = "Codex", trace, ...limits } = options;
     const token = people.allow(user.userId, { name, ...limits });
     const client = new Client(
       { name: "test", version: "1" },
@@ -42,7 +49,9 @@ export async function setup(config: Config = testConfig) {
     );
     await client.connect(
       new StreamableHTTPClientTransport(new URL(mcpUrl), {
-        requestInit: { headers: { authorization: `Bearer ${token}` } },
+        requestInit: {
+          headers: { authorization: `Bearer ${token}`, ...(trace && { "x-kit-trace": trace }) },
+        },
         fetch: async (url, init) => {
           const response = await handleMcp(context, new Request(url, init));
           responses.push(response.clone());
@@ -55,7 +64,8 @@ export async function setup(config: Config = testConfig) {
     const call = async (tool: string, args: object = {}): Promise<ToolResult> => {
       const result = await client.callTool({ name: tool, arguments: args as never });
       const text = (result.content as { text: string }[]).map((part) => part.text).join("\n");
-      return { text, isError: result.isError === true, data: result.structuredContent };
+      const meta = result._meta as ToolResult["meta"];
+      return { text, isError: result.isError === true, data: result.structuredContent, meta };
     };
     /** For steps a test takes for granted. */
     const ok = async (tool: string, args: object = {}) => {
