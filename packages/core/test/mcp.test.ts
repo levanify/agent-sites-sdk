@@ -143,6 +143,21 @@ describe("create_site", () => {
     });
   });
 
+  test("makes a site of the files it is given, with a site.json if there is none", async () => {
+    const { connect } = await setup();
+    const { ok } = await connect(ann);
+    const files = [
+      { path: "index.html", content: "<h1>One</h1>" },
+      { path: "more.html", content: "<h1>Two</h1>" },
+    ];
+    const { data } = await ok("create_site", { name: "Trip", files });
+    const paths = ["index.html", "more.html", "site.json"];
+    const read = await ok("read_files", { site: data.id, paths });
+    expect(read.data.files.map(({ path }: { path: string }) => path)).toEqual(paths);
+    for (const text of ["<h1>One</h1>", "<h1>Two</h1>", '"name": "Trip"'])
+      expect(read.text).toContain(text);
+  });
+
   test("tells Agent Kit what each tool needs, and what was worked on last", async () => {
     const { connect } = await setup();
     const { client, ok } = await connect(ann);

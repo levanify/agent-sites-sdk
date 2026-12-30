@@ -13,7 +13,7 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
-    "check": "pnpm run lint && pnpm run typecheck && pnpm run test",
+    "check": "node scripts/standard.mjs && pnpm run lint && pnpm run typecheck && pnpm run test",
     "dev": "pnpm --filter @agent-sites/node dev"
   },
   "devDependencies": {
@@ -21,6 +21,7 @@
     "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "^26.6.12",
     "esbuild": "0.28.2",
+    "fast-check": "5.0.1",
     "playwright": "^1.66.1",
     "typescript": "7.1.2",
     "vitest": "5.1.2"

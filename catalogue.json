@@ -45,7 +45,8 @@
       "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/tools.test.ts: is safe to send again",
-      "packages/core/test/mcp.test.ts: makes a working tracker"
+      "packages/core/test/mcp.test.ts: makes a working tracker",
+      "packages/core/test/mcp.test.ts: makes a site of the files it is given, with a site.json if there is none"
     ],
     "edit_files": [
       "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
@@ -62,7 +63,8 @@
     "refresh_source": [
       "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
-      "packages/core/test/tools.test.ts: is safe to send again"
+      "packages/core/test/tools.test.ts: is safe to send again",
+      "packages/core/test/sources.test.ts: a refresh needs an editor with the write scope, and waits ten seconds"
     ],
     "get_upload_link": [
       "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
@@ -75,7 +77,8 @@
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/tools.test.ts: is safe to send again",
       "packages/core/test/publish.test.ts: publishing needs the role, the scope, and what was reviewed: every combination",
-      "packages/core/test/publish.test.ts: of two at once, publishing and %s, both see what they did"
+      "packages/core/test/publish.test.ts: of two at once, publishing and %s, both see what they did",
+      "packages/core/test/properties.test.ts: after any steps by anybody, only what was allowed has happened"
     ],
     "trash_site": [
       "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears of it once",
@@ -249,7 +252,8 @@
       "packages/format/test/format.test.ts: checking documents is charged for what it costs, and builds no message nobody reads"
     ],
     "@agent-sites/format archiveLayout": [
-      "packages/cli/test/archive.test.ts: both refuse an export where"
+      "packages/cli/test/archive.test.ts: both refuse an export where",
+      "packages/format/test/properties.test.ts: an export says what each of its files is, in any order and with a folder around it"
     ],
     "@agent-sites/format dataPath": [
       "packages/cli/test/archive.test.ts: a large collection travels in parts and arrives whole and in order"
@@ -261,11 +265,16 @@
       "packages/core/test/transfer-archives.test.ts: a real tar of a folder, with a top folder, ./ or neither, minus the junk"
     ],
     "@agent-sites/format parseManifest": [
-      "packages/format/test/format.test.ts: mistakes are reported with their place in the file"
+      "packages/format/test/format.test.ts: mistakes are reported with their place in the file",
+      "packages/format/test/properties.test.ts: any text is a site.json or is refused with a reason, and never throws"
     ],
-    "@agent-sites/format pathProblem": ["packages/format/test/format.test.ts: refuses the path %j"],
+    "@agent-sites/format pathProblem": [
+      "packages/format/test/format.test.ts: refuses the path %j",
+      "packages/format/test/properties.test.ts: a path that is accepted stays inside the site"
+    ],
     "@agent-sites/format readStoredManifest": [
-      "packages/format/test/format.test.ts: a version stored by an earlier release reads as if today's fields had been left out"
+      "packages/format/test/format.test.ts: a version stored by an earlier release reads as if today's fields had been left out",
+      "packages/format/test/properties.test.ts: a site.json that was accepted reads the same after it was stored"
     ],
     "@agent-sites/format schemaValidator": [
       "packages/format/test/format.test.ts: each keyword of a schema holds"
