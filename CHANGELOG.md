@@ -20,7 +20,8 @@
 - Files of saves and imports that failed are deleted together with their site.
 - `read_files` lists a binary file once, and a file with an ending such as `.constructor` is a plain download.
 - The server says its real version to agents. It said 0.3.1.
-- The server finishes its reports to Agent Access when it is told to stop.
+- The server finishes its reports to Agent Access when it is told to stop. A request of which only half arrived holds
+  it up for three seconds, and no longer for ever.
 - The command-line tool is attached to the release: `npm install --global agent-sites-cli-0.5.0.tgz`. It needs Node 22.13.
 - The server needs Node 26. The licence is Apache-2.0.
 
