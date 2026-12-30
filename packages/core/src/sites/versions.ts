@@ -324,11 +324,11 @@ export function createVersions(
       await guarded(
         control,
         [
+          guard(sql`EXISTS (SELECT 1 FROM sites WHERE id = ${site.id} AND trashed_at IS NULL)`),
           ...(expected
             ? [
-                guard(
-                  sql`EXISTS (SELECT 1 FROM sites WHERE id = ${site.id} AND draft_version = ${expected.draft} AND COALESCE(live_version,0) = ${expected.live ?? 0} AND trashed_at IS NULL)`,
-                ),
+                guard(sql`EXISTS (SELECT 1 FROM sites WHERE id = ${site.id}
+                  AND draft_version = ${expected.draft} AND COALESCE(live_version, 0) = ${expected.live ?? 0})`),
               ]
             : []),
           ...(managed && expected
@@ -346,13 +346,16 @@ export function createVersions(
           }),
           ...publishSources(site.id, manifest, now),
         ],
-        () =>
-          new SiteError(
+        async () => {
+          // Reports a site trashed in the meantime as not found.
+          await open(context, actor, site.id, "editor");
+          return new SiteError(
             "conflict",
             managed
               ? "Open the Sites console and approve this exact draft for Agent Kit. Review the live version again."
               : "The draft or live version changed. Read the site again before publishing.",
-          ),
+          );
+        },
       );
 
       const approved = await services.sites.unchecked.approvedHosts(site.id);
