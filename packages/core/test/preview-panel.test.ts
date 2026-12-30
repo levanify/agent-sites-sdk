@@ -182,7 +182,10 @@ test("clicks meant for the site do not land on the question that comes up under 
     await tab.mouse.click(...spot);
   }
 
-  // What moves the panel in the chat puts another part of it under the pointer.
+  // Among the messages of a chat a site sets the panel's height, and so what is under the pointer.
+  await panel.locator("html").evaluate((page) => {
+    page.dataset.mode = "inline";
+  });
   await expect.poll(() => agree.isEnabled(), { timeout: 5_000 }).toBe(true);
   const waitsAgain = agree.evaluate(
     (button: HTMLButtonElement) =>
