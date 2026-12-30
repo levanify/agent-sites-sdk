@@ -1,6 +1,7 @@
 # v0.5.0 · What agents did is on record
 
 - What agents did in Sites is listed in Agent Access: the tool, how it ended and the ID of the site, and no text.
+  An import with the command-line tool is listed as `import_site`.
 - The preview in a chat works under any name that Agent Kit gives to Sites.
 - A chat from last month can still open its preview. After an update of the server it said "Resource not found".
 - Publishing a site in the moment in which somebody else puts it in the trash changes nothing. It could set the live version.

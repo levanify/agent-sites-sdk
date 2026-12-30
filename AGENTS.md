@@ -29,7 +29,7 @@ only stores bytes, runs SQL, sends requests and gives a tick.
 | Who may do what | `actors.ts` and `sites/access.ts` for sites, `data/access.ts` for documents |
 | Versions, approvals and publishing | `sites/versions.ts`. Then the tables in `publish.test.ts` and the model in `properties.test.ts` |
 | Something an agent can do | `mcp/tools/`, with `tool()`. Then an example in `tools.test.ts` and an entry in `catalogue.json` |
-| What Agent Access is told of a call | `tool()` in `mcp/tool.ts`, through which every call passes |
+| What Agent Access is told of a call | `tool()` in `mcp/tool.ts`, through which every call passes, and `importSite` in `packages/core/src/http/index.ts` |
 | The preview in a chat | `mcp/preview/view.ts` and `mcp/tools/preview.ts` |
 | An address of the server | `http/` and `packages/core/src/http/index.ts`. Then an example in `endpoints.test.ts` and an entry in `catalogue.json` |
 | A page or button of the console | `console/pages/`; what a button does is in `site-actions.ts` |

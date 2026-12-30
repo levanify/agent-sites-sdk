@@ -43,10 +43,14 @@ const WRITTEN_IN: Record<string, string[]> = {
 };
 
 /** What only one file may do, so that nobody goes around its checks. */
-const ONLY_IN: [what: RegExp, where: string, why: string][] = [
-  [/\broleFrom\(/, `${SRC}actors.ts`, "Ask roleIn or sites.get for a role."],
-  [/\bregisterTool\(/, `${SRC}mcp/tool.ts`, "Make tools with tool(), which checks the scope."],
-  [/\bpeople\.record\(/, `${SRC}mcp/index.ts`, "tool() reports each call once."],
+const ONLY_IN: [what: RegExp, where: string[], why: string][] = [
+  [/\broleFrom\(/, [`${SRC}actors.ts`], "Ask roleIn or sites.get for a role."],
+  [/\bregisterTool\(/, [`${SRC}mcp/tool.ts`], "Make tools with tool(), which checks the scope."],
+  [
+    /\bpeople\.record\(/,
+    [`${SRC}mcp/index.ts`, `${SRC}http/index.ts`],
+    "tool() and importSite() report each call once.",
+  ],
 ];
 
 function problemsOf(files: Files): string[] {
@@ -67,7 +71,7 @@ function problemsOf(files: Files): string[] {
       if (!WRITTEN_IN[table]?.some((owner) => path === SRC + owner))
         problems.push(`${path} may not write to the table ${table}`);
     for (const [what, where, why] of ONLY_IN)
-      if (what.test(text) && path !== where) problems.push(`${path}: ${why}`);
+      if (what.test(text) && !where.includes(path)) problems.push(`${path}: ${why}`);
   }
   return problems;
 }

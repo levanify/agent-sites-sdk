@@ -164,12 +164,11 @@ it("Agent Access hears once of each import by an agent, however it ends", async 
     includeData: true,
   });
   const archive = await (await newBrowser().once(url)).arrayBuffer();
-  const trace = "4bf92f3577b34da6a3ce929d0e0e4736";
+  const trace = "0f8fad5b-d9cb-469f-a165-70867728950e";
   const send = async (body: BodyInit, scopes: Scope[] = ["read", "write"]) => {
     people.actions.length = 0;
     const authorization = `Bearer ${people.allow(actor.userId, { name: "CLI", scopes })}`;
-    const traceparent = `00-${trace}-00f067aa0ba902b7-01`;
-    const headers = { authorization, traceparent };
+    const headers = { authorization, "x-kit-trace": trace };
     return newBrowser().once(`${APP}/transfer/import?name=Secret`, {
       ...{ method: "POST", body, headers },
     });

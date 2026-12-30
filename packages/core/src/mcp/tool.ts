@@ -4,7 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { requireScope } from "../actors.ts";
 import type { AgentActor, DataContext, Role, Scope, SiteWithRole, Version } from "../contracts.ts";
-import { type ErrorCode, expected, SiteError } from "../errors.ts";
+import { type ErrorCode, expected, outcomeOf, SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
 import type { Context } from "../platform.ts";
 import type { Config } from "../ports.ts";
@@ -63,13 +63,16 @@ export function tool<I extends z.ZodObject, O extends z.ZodObject>(
   // such as publishing the newest version instead of the one to roll back to.
   const input = definition.input.strict();
   const contract: KitTool = { v: 1, scope, ...kit };
+  // A panel reads by itself whenever somebody looks at it. That is nothing an agent did.
+  const byPanel = hints.readOnlyHint && ui?.visibility.includes("model") === false;
   return (name, server, session) => {
+    const report: Call["record"] = byPanel ? () => {} : session.record;
     server.registerTool(
       name,
       {
         title,
         description,
-        inputSchema: hearing(input, () => session.record({ action: name, outcome: "refused" })),
+        inputSchema: hearing(input, () => report({ action: name, outcome: "refused" })),
         outputSchema: output as z.ZodObject,
         annotations: { title, ...hints },
         _meta: {
@@ -82,7 +85,7 @@ export function tool<I extends z.ZodObject, O extends z.ZodObject>(
         const start = performance.now();
         const call: Call = { ...session };
         const record = (outcome: Done["outcome"]) =>
-          session.record({
+          report({
             ...{ action: name, outcome, item: call.siteId },
             ms: performance.now() - start,
           });
@@ -97,10 +100,9 @@ export function tool<I extends z.ZodObject, O extends z.ZodObject>(
           };
         } catch (error) {
           const known = expected(error);
-          // It can have failed after something was saved, and then nobody knows.
-          const unconfirmed = !known && !hints.readOnlyHint;
-          const said = known && known.code !== "upstream";
-          record(said ? "refused" : unconfirmed ? "unconfirmed" : "failed");
+          const outcome = outcomeOf(error, hints.readOnlyHint);
+          const unconfirmed = outcome === "unconfirmed";
+          record(outcome);
           if (!known)
             console.error(`MCP tool ${name} failed`, error instanceof Error ? error.stack : "");
           return {

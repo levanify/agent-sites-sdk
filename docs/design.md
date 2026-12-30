@@ -213,7 +213,8 @@ there works as a bearer token too.
 | `trash_site`        | destructive | Take down; the owner can restore it for 30 days                                     |
 
 Every call of an agent passes `tool()` in `mcp/tool.ts` and is reported to Agent Access from there, once: the name
-of the tool, how it ended and the id of the site, and never what somebody wrote.
+of the tool, how it ended and the id of the site, and never what somebody wrote. An import over HTTP is reported
+as `import_site`. What the preview reads by itself is not.
 
 An option that a tool does not have is refused, not ignored, so an agent notices a misspelt one.
 
