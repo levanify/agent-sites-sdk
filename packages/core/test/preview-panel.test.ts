@@ -22,7 +22,11 @@ const page = `<title>Trip</title><h1>Trip</h1><p id="stops"></p><p id="write"></
 <script type="module" src="app.js"></script>`;
 
 /** A preview of a new site, by a chat that calls tools as `named`. */
-async function shown(named = "", answer?: (call: ToolCall) => unknown) {
+async function shown(
+  named = "",
+  answer?: (call: ToolCall) => unknown,
+  chat: "strict" | "loose" = "strict",
+) {
   const { connect } = await setup();
   const { client, ok } = await connect(ann);
   const stops = { access: { read: "viewer", create: "viewer" } };
@@ -48,6 +52,12 @@ async function shown(named = "", answer?: (call: ToolCall) => unknown) {
   const calls: string[] = [];
   const tab = await browser.newPage();
   onTestFinished(() => tab.close());
+  if (chat === "loose")
+    await tab.addInitScript(() => {
+      addEventListener("DOMContentLoaded", () => {
+        if (parent === window) document.querySelector("iframe")?.sandbox.add("allow-same-origin");
+      });
+    });
   await showPanel(tab, {
     // Where Kit shows a panel, it writes into it what comes before the names of tools.
     html: html.replace("<title>", `<meta name="agent-kit-tools" content="${named}"><title>`),
@@ -63,17 +73,21 @@ async function shown(named = "", answer?: (call: ToolCall) => unknown) {
   return { calls, tab, panel, site: panel.frameLocator("iframe") };
 }
 
-test("the preview runs the site with its data, reads only, and stays inside its frame", async () => {
-  const { calls, panel, site } = await shown();
-  await site.getByText("Wall").waitFor();
-  await site.getByText("This is a preview. Open the site to change anything.").waitFor();
-  await site.getByText("closed").waitFor();
-  expect(new Set(calls)).toEqual(new Set(["load_preview"]));
+// Some chats give a panel an origin of its own. There only the preview itself shuts the site in.
+test.each(["strict", "loose"] as const)(
+  "the preview runs the site with its data, reads only, and stays inside its frame, in a %s chat",
+  async (chat) => {
+    const { calls, panel, site } = await shown("", undefined, chat);
+    await site.getByText("Wall").waitFor();
+    await site.getByText("This is a preview. Open the site to change anything.").waitFor();
+    await site.getByText("closed").waitFor();
+    expect(new Set(calls)).toEqual(new Set(["load_preview"]));
 
-  await site.getByRole("link", { name: "Days" }).click();
-  await site.getByRole("heading", { name: "Days" }).waitFor();
-  expect(await panel.locator("#title").textContent()).toBe("Trip /days/");
-});
+    await site.getByRole("link", { name: "Days" }).click();
+    await site.getByRole("heading", { name: "Days" }).waitFor();
+    expect(await panel.locator("#title").textContent()).toBe("Trip /days/");
+  },
+);
 
 test("the preview calls its tool by the name that Agent Kit gives it", async () => {
   const { calls, site } = await shown("sites__");

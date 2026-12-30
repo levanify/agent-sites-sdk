@@ -28,7 +28,7 @@
     "preview_site": [
       "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
-      "packages/core/test/preview-panel.test.ts: the preview runs the site with its data, reads only, and stays inside its frame"
+      "packages/core/test/preview-panel.test.ts: the preview runs the site with its data, reads only, and stays inside its frame, in a %s chat"
     ],
     "load_preview": [
       "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
@@ -365,7 +365,7 @@
   },
   "panels": {
     "preview_site": [
-      "packages/core/test/preview-panel.test.ts: the preview runs the site with its data, reads only, and stays inside its frame",
+      "packages/core/test/preview-panel.test.ts: the preview runs the site with its data, reads only, and stays inside its frame, in a %s chat",
       "packages/core/test/preview-panel.test.ts: the preview calls its tool by the name that Agent Kit gives it",
       "packages/core/test/preview-panel.test.ts: the preview opens the site, and links to elsewhere, through the chat",
       "packages/core/test/preview-panel.test.ts: the preview says so when its call %s",
