@@ -100,6 +100,10 @@ it("shows a site in chats that can, and gives the address to others", async () =
   const shown = await ok("preview_site", { site: "trip", page: "/days/" });
   expect(shown.data).toMatchObject({ version: 1, page: "/days/" });
   expect(shown.text).toContain("http://trip--draft.localhost:8787");
+  // Agents repeated the address below a preview that has a button for it.
+  expect(shown.text).toMatch(
+    /with a button that opens the site, so do not repeat the address\. Other/,
+  );
   expect((await call("preview_site", { site: "trip", page: "/nowhere" })).text).toContain(
     "no page at /nowhere",
   );
