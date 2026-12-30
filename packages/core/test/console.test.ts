@@ -92,7 +92,7 @@ describe("every page", () => {
 
   it("understands every button it shows", async () => {
     let buttons = 0;
-    const choices = { version: "1" };
+    const choices = { version: "1", draft: "9", live: "7" };
     for (const path of ["/trash", "/sites/site_trip"]) {
       const page = await html(fixture("me"), path);
       const actions = new Set([...page.matchAll(/name="do" value="([^"]+)"/g)].map(([, it]) => it));
@@ -251,7 +251,16 @@ describe("one site", () => {
       "approved",
       ["approvePublication", "site_trip", 5, 4, "https://quarterly-numbers.sites.example.org"],
     ],
-    [{ do: "publish", version: "5" }, "published", ["publish", "site_trip", 5]],
+    [
+      { do: "publish", version: "5", draft: "9", live: "7" },
+      "published",
+      ["publish", "site_trip", 5, { draft: 9, live: 7 }],
+    ],
+    [
+      { do: "publish", version: "9", draft: "9", live: "0" },
+      "published",
+      ["publish", "site_trip", 9, { draft: 9, live: null }],
+    ],
     [{ do: "open" }, "opened", ["share", "site_trip", { principal: "everyone", role: "viewer" }]],
     [{ do: "close" }, "closed", ["unshare", "site_trip", "everyone"]],
     [
@@ -290,8 +299,10 @@ describe("one site", () => {
   });
 
   it.each([
-    { do: "publish", version: "1.5" },
-    { do: "publish", version: "-1" },
+    { do: "publish", version: "1.5", draft: "9", live: "7" },
+    { do: "publish", version: "-1", draft: "9", live: "7" },
+    { do: "publish", version: "5" },
+    { do: "publish", version: "5", draft: "9" },
     { do: "secret", name: "A", host: "a.example", value: "  " },
     { do: "constructor" },
     {},

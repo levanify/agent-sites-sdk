@@ -1,5 +1,5 @@
 import type { ActivityEntry, SiteWithRole, VersionSummary } from "../../contracts.ts";
-import { Act, capital, count, Section, When, who } from "./shared.tsx";
+import { Act, capital, count, publishing, Section, When, who } from "./shared.tsx";
 import type { Props } from "./site-loaded.ts";
 
 const FIRST_VERSIONS = 6;
@@ -25,7 +25,7 @@ export function Versions({ page: { site, history }, visit }: Props) {
           {!version.live && (
             <Act
               action="publish"
-              values={{ version: version.number }}
+              values={publishing(site, version.number)}
               label={`Make version ${version.number} live`}
               confirm={
                 site.liveVersion === null

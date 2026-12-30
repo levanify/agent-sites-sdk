@@ -102,6 +102,13 @@ export function Act({
   );
 }
 
+/** With what the page shows, so that it cannot undo what somebody did in the meantime. */
+export const publishing = (site: SiteWithRole, version: number) => ({
+  version,
+  draft: site.draftVersion,
+  live: site.liveVersion ?? 0,
+});
+
 /** A site's address as a street sign. Solid once live, dashed while only a draft. */
 export function Plate({ site, big }: { site: SiteWithRole; big?: boolean }) {
   const live = site.liveVersion !== null;

@@ -1,6 +1,9 @@
 import { SiteError } from "../../errors.ts";
 import { done, redirect, text, unknownForm, type Visit } from "./shared.tsx";
 
+const isVersion = (value: number | undefined): value is number =>
+  value !== undefined && Number.isInteger(value) && value > 0;
+
 export async function change(visit: Visit, id: string, form: FormData): Promise<Response> {
   const { services, user, config } = visit;
   const { sites, sources, transfer } = services;
@@ -17,9 +20,13 @@ export async function change(visit: Visit, id: string, form: FormData): Promise<
       return done(here, "approved");
     }
     case "publish": {
-      const version = Number(form.get("version"));
-      if (!Number.isInteger(version) || version < 1) throw unknownForm();
-      await sites.publish(user, id, version);
+      const [version, draft, live] = ["version", "draft", "live"].map((name) =>
+        Number(form.get(name) ?? Number.NaN),
+      );
+      if (!isVersion(version) || !isVersion(draft) || !(live === 0 || isVersion(live)))
+        throw unknownForm();
+      // As the page showed them: a colleague may have saved or published since.
+      await sites.publish(user, id, version, { draft, live: live || null });
       return done(here, "published");
     }
     case "open":

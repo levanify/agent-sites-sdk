@@ -235,7 +235,7 @@ const examples: Record<Ours, Example> = {
     /version\.approved/,
   ),
   "POST /sites/:id do=publish": button(
-    { do: "publish", version: "2" },
+    { do: "publish", version: "2", draft: "2", live: "1" },
     editors,
     /version\.published.*"version\\?":2/,
   ),

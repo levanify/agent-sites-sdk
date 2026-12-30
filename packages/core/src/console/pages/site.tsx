@@ -10,6 +10,7 @@ import {
   openTo,
   type PageHandler,
   Plate,
+  publishing,
   Section,
   type Visit,
   When,
@@ -193,7 +194,7 @@ function NeedsAttention({ page, visit }: Props) {
         >
           Approve this draft for Agent Kit
         </Act>
-        <Act action="publish" values={{ version: site.draftVersion }}>
+        <Act action="publish" values={publishing(site, site.draftVersion)}>
           Publish version {site.draftVersion}
         </Act>
       </li>,
