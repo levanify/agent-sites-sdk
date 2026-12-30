@@ -290,6 +290,32 @@ describe("read_files", () => {
     expect(parts["b.txt"]?.[2]).toBe("end");
   });
 
+  test("names a binary file once, also where a page ends at it", async () => {
+    const { connect } = await setup();
+    const { ok } = await connect(ann);
+    const image = { content: "iVBORw0KGgoAAAA=", encoding: "base64" };
+    const files = [
+      { path: "0.png", ...image },
+      { path: "a.txt", content: "1\n2" },
+      { path: "b.png", ...image },
+      { path: "c.txt", content: "3\n4" },
+      { path: "d.png", ...image },
+      siteJson(),
+    ];
+    await ok("create_site", { name: "Trip", files });
+    const paths = ["0.png", "a.txt", "b.png", "c.txt", "d.png"];
+    for (const limit of [1, 2, 3, 9]) {
+      const seen: string[] = [];
+      let offset: number | null = 0;
+      while (offset !== null) {
+        const { data } = await ok("read_files", { site: "trip", paths, offset, limit });
+        seen.push(...data.binary.map((file: { path: string }) => file.path));
+        offset = data.next_offset;
+      }
+      expect(seen, `pages of ${limit}`).toEqual(["0.png", "b.png", "d.png"]);
+    }
+  });
+
   test("search finds plain text with the lines around it", async () => {
     const { connect } = await setup();
     const { ok } = await connect(ann);
