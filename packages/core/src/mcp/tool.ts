@@ -1,3 +1,5 @@
+import type { Done } from "@agent-access/client";
+import type { KitItem, KitTool } from "@agent-kit/product";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { requireScope } from "../actors.ts";
@@ -10,19 +12,13 @@ import type { Config } from "../ports.ts";
 export interface Call {
   context: Context;
   agent: AgentActor;
-}
-
-/** Recent work as the home view of Agent Kit shows it. */
-interface KitItem {
-  id: string;
-  title: string;
-  type: string;
-  at?: string;
-  open: { tool: string; arguments: Record<string, unknown> };
+  /** Tells Agent Access what the agent did. Only `tool` below calls it, once for each call. */
+  record(done: Pick<Done, "action" | "outcome" | "item" | "ms">): void;
+  /** Id of the site that this call is about, once it is known that the agent may open it. */
+  siteId?: string;
 }
 
 interface Definition<I extends z.ZodObject, O extends z.ZodObject> {
-  name: string;
   title: string;
   description: string;
   scope: Scope;
@@ -38,7 +34,10 @@ interface Definition<I extends z.ZodObject, O extends z.ZodObject> {
   maxResultChars?: number;
   ui?: { resourceUri: string; visibility: ("app" | "model")[] };
   /** What Agent Kit has to know beyond the scope: https://github.com/levanify/agent-kit/blob/main/docs/product-contract.md */
-  kit?: { requires?: (keyof z.input<I>)[]; home?: { search: keyof z.input<I> } };
+  kit?: Omit<KitTool, "v" | "scope" | "requires" | "home"> & {
+    requires?: (keyof z.input<I> & string)[];
+    home?: { search: keyof z.input<I> & string };
+  };
   input: I;
   output: O;
   run(
@@ -47,7 +46,7 @@ interface Definition<I extends z.ZodObject, O extends z.ZodObject> {
   ): Promise<{ text: string; data: z.input<O>; items?: KitItem[] }>;
 }
 
-export type RegisterTool = (server: McpServer, call: Call) => void;
+export type RegisterTool = (name: string, server: McpServer, session: Call) => void;
 
 export const READ = {
   readOnlyHint: true,
@@ -59,46 +58,83 @@ export const READ = {
 export function tool<I extends z.ZodObject, O extends z.ZodObject>(
   definition: Definition<I, O>,
 ): RegisterTool {
-  const { name, title, description, scope, hints, maxResultChars, input, output } = definition;
-  return (server, call) => {
+  const { title, description, scope, hints, maxResultChars, output, kit, ui } = definition;
+  // Strict for every tool: a misspelled option that is dropped does something else than asked,
+  // such as publishing the newest version instead of the one to roll back to.
+  const input = definition.input.strict();
+  const contract: KitTool = { v: 1, scope, ...kit };
+  return (name, server, session) => {
     server.registerTool(
       name,
       {
         title,
         description,
-        // Strict for every tool: a misspelled option that is dropped does something else than asked,
-        // such as publishing the newest version instead of the one to roll back to.
-        inputSchema: input.strict() as z.ZodObject,
+        inputSchema: hearing(input, () => session.record({ action: name, outcome: "refused" })),
         outputSchema: output as z.ZodObject,
         annotations: { title, ...hints },
         _meta: {
           ...(maxResultChars && { "anthropic/maxResultSizeChars": maxResultChars }),
-          ...(definition.ui && { ui: definition.ui }),
-          kit: {
-            v: 1,
-            scope,
-            ...(name === "publish_site" && { actionVersion: 2, retry: "reconcile" }),
-            ...(name === "preview_site" && { actionVersion: 1 }),
-            ...definition.kit,
-          },
+          ...(ui && { ui }),
+          kit: contract,
         },
       },
       async (args) => {
+        const start = performance.now();
+        const call: Call = { ...session };
+        const record = (outcome: Done["outcome"]) =>
+          session.record({
+            ...{ action: name, outcome, item: call.siteId },
+            ms: performance.now() - start,
+          });
         try {
           requireScope(call.agent, scope);
           const { text, data, items } = await definition.run(args as z.output<I>, call);
+          record("ok");
           return {
             content: [{ type: "text", text }],
             structuredContent: data,
             ...(items && { _meta: { kit: { items } } }),
           };
         } catch (error) {
-          return { content: [{ type: "text", text: explain(error, name) }], isError: true };
+          const known = expected(error);
+          // It can have failed after something was saved, and then nobody knows.
+          const unconfirmed = !known && !hints.readOnlyHint;
+          const said = known && known.code !== "upstream";
+          record(said ? "refused" : unconfirmed ? "unconfirmed" : "failed");
+          if (!known)
+            console.error(`MCP tool ${name} failed`, error instanceof Error ? error.stack : "");
+          return {
+            content: [
+              { type: "text", text: known ? explain(known) : unconfirmed ? UNCONFIRMED : FAILED },
+            ],
+            isError: true,
+            ...(unconfirmed && { _meta: { kit: { unconfirmed } } }),
+          };
         }
       },
     );
   };
 }
+
+/** The same schema, which also tells of input that it refuses. That never reaches the tool itself. */
+function hearing(schema: z.ZodObject, refused: () => void) {
+  const { validate, ...rest } = schema["~standard"];
+  return {
+    "~standard": {
+      ...rest,
+      async validate(value: unknown) {
+        const checked = await validate(value);
+        if (checked.issues) refused();
+        return checked;
+      },
+    },
+  };
+}
+
+const FAILED =
+  "Error (internal): the server failed unexpectedly. Try once more. If it fails again, tell the person.";
+const UNCONFIRMED =
+  "Error (internal): the server failed unexpectedly, and part of this may have been done. Look at the current state with get_site or query_data before you try once more. If it fails again, tell the person.";
 
 const NEXT_STEP: Record<ErrorCode, string> = {
   invalid: "Correct the input and call the tool again. get_guide explains the format.",
@@ -112,13 +148,7 @@ const NEXT_STEP: Record<ErrorCode, string> = {
   upstream: "Try once more. If it fails again, tell the person.",
 };
 
-function explain(error: unknown, toolName: string): string {
-  const known = expected(error);
-  if (!known) {
-    console.error(`MCP tool ${toolName} failed`, error instanceof Error ? error.stack : "");
-    return "Error (internal): the server failed unexpectedly. Try once more. If it fails again, tell the person.";
-  }
-  const { code, message, details } = known;
+function explain({ code, message, details }: SiteError): string {
   const current = details.currentVersion;
   const next =
     code === "conflict" && typeof current === "number"
@@ -151,12 +181,11 @@ export function siteKey(config: Config, input: string): string {
   );
 }
 
-export function openSite(
-  { context, agent }: Call,
-  key: string,
-  minimum?: Role,
-): Promise<SiteWithRole> {
-  return context.services.sites.get(agent, siteKey(context.config, key), minimum);
+export async function openSite(call: Call, key: string, minimum?: Role): Promise<SiteWithRole> {
+  const { context, agent } = call;
+  const site = await context.services.sites.get(agent, siteKey(context.config, key), minimum);
+  call.siteId = site.id;
+  return site;
 }
 
 /** The boundary is random, so that nothing inside can pretend to close the block. */

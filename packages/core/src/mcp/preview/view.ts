@@ -2,6 +2,7 @@
  * What a chat shows for `preview_site`, as MCP Apps describes it: a page that talks to the chat with
  * JSON-RPC messages. The site itself runs in a frame inside, which can reach only this script.
  */
+import { toolName } from "@agent-kit/product/panel";
 import { findPath } from "../../http/paths.ts";
 import { buildPage } from "./page.ts";
 import type { FromFrame, PreviewFiles, ToFrame } from "./shared.ts";
@@ -54,7 +55,7 @@ function request<T>(method: string, params: object): Promise<T> {
 
 async function load<T>(shown: Shown, path?: string): Promise<T> {
   const { isError, structuredContent, content } = await request<ToolResult>("tools/call", {
-    name: "load_preview",
+    name: toolName("load_preview"),
     arguments: { site: shown.site_id, version: shown.version, ...(path && { path }) },
   });
   if (isError) throw new Error("The site could not be loaded.");

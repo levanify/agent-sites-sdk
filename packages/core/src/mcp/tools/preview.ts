@@ -16,16 +16,7 @@ import { findFile, typeOf } from "../../http/files.ts";
 import { readData } from "../../http/site-data.ts";
 import { PREVIEW_HTML, PREVIEW_URI } from "../preview/generated.ts";
 import type { PreviewFiles } from "../preview/shared.ts";
-import {
-  type Call,
-  dataContext,
-  openSite,
-  READ,
-  type RegisterTool,
-  siteInput,
-  tool,
-  untrusted,
-} from "../tool.ts";
+import { type Call, dataContext, openSite, READ, siteInput, tool, untrusted } from "../tool.ts";
 
 const MIME_TYPE = "text/html;profile=mcp-app";
 /** All files of a preview together. They pass through the chat as one message. */
@@ -128,15 +119,15 @@ async function answerPage(call: Call, site: SiteWithRole, version: Version, path
   }
 }
 
-export const previewTools: RegisterTool[] = [
-  tool({
-    name: "preview_site",
+export const previewTools = {
+  preview_site: tool({
     title: "Show a site in the chat",
     description:
       "Show the person a working preview of a site right here in the chat, drafts included. Use it after creating or changing a site, or when they ask to see it. The preview shows the site's data but cannot change it. Apps that cannot show previews get the address instead.",
     scope: "read",
     hints: READ,
     ui: { resourceUri: PREVIEW_URI, visibility: ["model"] },
+    kit: { actionVersion: 1 },
     input: z.object({
       site: siteInput,
       version: versionInput,
@@ -168,14 +159,15 @@ export const previewTools: RegisterTool[] = [
     },
   }),
 
-  tool({
-    name: "load_preview",
+  load_preview: tool({
     title: "Load the preview",
     description:
       "Only for the preview that preview_site shows, which calls this by itself. Agents use read_files and query_data.",
     scope: "read",
     hints: READ,
     ui: { resourceUri: PREVIEW_URI, visibility: ["app"] },
+    // Previews in chats from before 0.5 call it by its plain name, also through Kit.
+    kit: { actionVersion: 2, panel: true },
     input: z.object({
       site: siteInput,
       version: versionInput,
@@ -213,4 +205,4 @@ export const previewTools: RegisterTool[] = [
       return whole({ name: site.name, files, fallback, too_large: tooLarge });
     },
   }),
-];
+};

@@ -13,7 +13,6 @@ import {
   describeSite,
   openSite,
   READ,
-  type RegisterTool,
   siteInput,
   siteOutput,
   tool,
@@ -97,9 +96,8 @@ async function siteDetails(call: Call, site: SiteWithRole) {
   };
 }
 
-export const siteTools: RegisterTool[] = [
-  tool({
-    name: "get_guide",
+export const siteTools = {
+  get_guide: tool({
     title: "Read the building guide",
     description: `How to build a site here. Read "start" before creating or changing a site, unless you have the Agent Sites skill. Topics: start (what a site is, a complete example, limits), format (every field of site.json, access rules), client (the JavaScript library for data), data (modelling collections, typical access choices), sources (data fetched on a schedule), design (how it should look and behave).`,
     scope: "read",
@@ -114,8 +112,7 @@ export const siteTools: RegisterTool[] = [
     },
   }),
 
-  tool({
-    name: "list_sites",
+  list_sites: tool({
     title: "List sites",
     description:
       "The sites shared with this connection's person, most recently changed first, with their addresses, versions and who changed them last. Use it to find the site a person means.",
@@ -152,8 +149,7 @@ export const siteTools: RegisterTool[] = [
     },
   }),
 
-  tool({
-    name: "get_site",
+  get_site: tool({
     title: "Get a site",
     description:
       "Everything about one site except file contents: files, collections and who may do what, sources and their last result, recent versions, addresses. Call it before editing: other people and agents may have changed the site since you last looked.",
@@ -238,8 +234,7 @@ export const siteTools: RegisterTool[] = [
     },
   }),
 
-  tool({
-    name: "create_site",
+  create_site: tool({
     title: "Create a site",
     description:
       "Make a new site from files, from a starter, or from a starter with your files on top. The result is version 1 as a private draft. Send all the files you have in this one call. For a large folder, create the site with a starter and then use get_upload_link.",
@@ -271,11 +266,13 @@ export const siteTools: RegisterTool[] = [
         ),
     }),
     output: z.object(siteOutput),
-    async run({ name, files, starter }, { context, agent }) {
+    async run({ name, files, starter }, call) {
+      const { context, agent } = call;
       const { sites } = context.services;
       const changes = firstFiles(name, files, starter);
       checkManifest(changes);
       const created = await sites.create(agent, { name });
+      call.siteId = created.id;
       let site: SiteWithRole;
       try {
         const { number, by, createdAt } = await sites.commit(agent, created.id, {
@@ -296,14 +293,17 @@ export const siteTools: RegisterTool[] = [
     },
   }),
 
-  tool({
-    name: "publish_site",
+  publish_site: tool({
     title: "Publish a site",
     description:
       "Make a version of a site live for everyone who can open it. Publishing an older version is a rollback of the files; data does not roll back. Tell the person what the reply says about who can open the site and what still needs them.",
     scope: "publish",
     // Several apps work on a site through Kit, so there an agent says what it has reviewed.
-    kit: { requires: ["version", "expected_draft", "expected_live"] },
+    kit: {
+      actionVersion: 2,
+      retry: "reconcile",
+      requires: ["version", "expected_draft", "expected_live"],
+    },
     // Undone by publishing the previous version again.
     hints: {
       readOnlyHint: false,
@@ -381,8 +381,7 @@ export const siteTools: RegisterTool[] = [
     },
   }),
 
-  tool({
-    name: "get_upload_link",
+  get_upload_link: tool({
     title: "Get an upload link",
     description:
       "A one-use link to send a whole folder from your shell, so the files do not pass through you. Use it for many files, large files or images. The upload becomes a new draft version. Needs a shell that can reach this server; otherwise use edit_files.",
@@ -425,8 +424,7 @@ export const siteTools: RegisterTool[] = [
     },
   }),
 
-  tool({
-    name: "get_download_link",
+  get_download_link: tool({
     title: "Get a download link",
     description:
       "A short-lived link to a site as a .tar.gz, to work on it in your shell, back it up or move it to another server. To go back to an older version as a new draft, download that version and send the same archive to an upload link in replace mode. Anyone with the link can use it until it expires.",
@@ -459,8 +457,7 @@ export const siteTools: RegisterTool[] = [
     },
   }),
 
-  tool({
-    name: "trash_site",
+  trash_site: tool({
     title: "Move a site to the trash",
     description:
       "Take a site down at once, for everyone. Only an owner can do this, and can restore it in the console for 30 days; then it is deleted with its data. Do this only when the person asked for this site to be removed.",
@@ -483,4 +480,4 @@ export const siteTools: RegisterTool[] = [
       };
     },
   }),
-];
+};

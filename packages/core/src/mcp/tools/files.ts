@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { FileChange, FileEntry, SiteWithRole, Version } from "../../contracts.ts";
 import { SiteError } from "../../errors.ts";
 import { find } from "../../search.ts";
-import { type Call, openSite, READ, type RegisterTool, siteInput, tool } from "../tool.ts";
+import { type Call, openSite, READ, siteInput, tool } from "../tool.ts";
 
 /** Fits the result limits of every client we know of, together with the structured copy. */
 const MAX_CHARS = 60_000;
@@ -132,9 +132,8 @@ function choose(version: Version, paths: string[] | undefined): [string, FileEnt
   });
 }
 
-export const fileTools: RegisterTool[] = [
-  tool({
-    name: "read_files",
+export const fileTools = {
+  read_files: tool({
     title: "Read files",
     description:
       "Read or search the files of a site. Give paths to read those files, or search to find text in all of them (or in the given paths). With neither, reads every file in path order. Long results come in parts: call again with the next_offset you are given.",
@@ -241,8 +240,7 @@ export const fileTools: RegisterTool[] = [
     },
   }),
 
-  tool({
-    name: "edit_files",
+  edit_files: tool({
     title: "Edit files",
     description:
       "Change files of a site and save the result as a new draft version. Visitors see nothing until publish_site. All changes are saved together or not at all. Read the files first: base_version must be the newest version, or the call fails with a conflict so that nobody's work is overwritten. For a folder or large files use get_upload_link.",
@@ -294,4 +292,4 @@ export const fileTools: RegisterTool[] = [
       };
     },
   }),
-];
+};
