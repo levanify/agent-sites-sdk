@@ -11,6 +11,8 @@
   #title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
   button:hover { border-color: var(--quiet); }
+  /* A press on it still reaches the question around it. */
+  button:disabled { opacity: .45; pointer-events: none; }
   button:focus-visible { outline: 2px solid #3b7dd8; outline-offset: 1px; }
   #note { margin: 0; padding: 0 14px 10px; color: var(--quiet); }
   #question { padding: 0 14px 12px; }

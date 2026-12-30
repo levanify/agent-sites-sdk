@@ -183,7 +183,7 @@ test("clicks meant for the site do not land on the question that comes up under 
   }
 
   // What moves the panel in the chat puts another part of it under the pointer.
-  await expect.poll(() => agree.isEnabled()).toBe(true);
+  await expect.poll(() => agree.isEnabled(), { timeout: 5_000 }).toBe(true);
   const waitsAgain = agree.evaluate(
     (button: HTMLButtonElement) =>
       new Promise((done) => {
@@ -202,7 +202,7 @@ test("a double click or two keys on Open agree to one address, not to the next",
   const { asked, tab, panel, site } = await shown();
   await site.getByRole("link", { name: "Map" }).click();
   const agree = panel.getByRole("alert").getByRole("button", { name: "Open" });
-  await expect.poll(() => agree.isEnabled()).toBe(true);
+  await expect.poll(() => agree.isEnabled(), { timeout: 5_000 }).toBe(true);
   await site.locator("body").evaluate((_, next) => {
     setInterval(() => parent.postMessage(next, "*"), 5);
   }, EVIL);
@@ -212,7 +212,7 @@ test("a double click or two keys on Open agree to one address, not to the next",
   await tab.mouse.click(...spot);
   await expect.poll(asked).toEqual(["https://example.com/map"]);
 
-  await expect.poll(() => agree.isEnabled()).toBe(true);
+  await expect.poll(() => agree.isEnabled(), { timeout: 5_000 }).toBe(true);
   await agree.focus();
   for (let key = 0; key < 3; key++) {
     await tab.keyboard.press("Enter");

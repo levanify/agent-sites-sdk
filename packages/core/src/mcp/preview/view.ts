@@ -42,6 +42,7 @@ const openButton = byId<HTMLButtonElement>("open");
 const enlargeButton = byId<HTMLButtonElement>("enlarge");
 const question = byId("question");
 const address = byId("address");
+const agreeButton = byId<HTMLButtonElement>("agree");
 
 const pending = new Map<number, { resolve(result: unknown): void; reject(error: Error): void }>();
 let sent = 0;
@@ -141,6 +142,24 @@ function askToOpen(url: string) {
   if (!/^https?:\/\//.test(url) || !URL.canParse(url)) return;
   address.textContent = new URL(url).href;
   question.hidden = false;
+  waitForCalm();
+}
+
+/** Longer than between two clicks of somebody who has not seen that something new is there. */
+const CALM_MS = 1_000;
+let calm: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * The site chooses when the question appears, and its size moves this page in the chat. So a click
+ * that was meant for the site can land here, and "Open" works only once the question has stood still
+ * under no clicks for a while.
+ */
+function waitForCalm() {
+  clearTimeout(calm);
+  agreeButton.disabled = true;
+  calm = setTimeout(() => {
+    agreeButton.disabled = false;
+  }, CALM_MS);
 }
 
 const openLink = (url: string) =>
@@ -197,7 +216,10 @@ openButton.addEventListener("click", () => {
   url.pathname = shown.page;
   void openLink(url.href);
 });
-byId("agree").addEventListener("click", () => {
+question.addEventListener("pointerdown", () => {
+  if (agreeButton.disabled) waitForCalm();
+});
+agreeButton.addEventListener("click", () => {
   question.hidden = true;
   void openLink(address.textContent ?? "");
 });
@@ -211,12 +233,13 @@ enlargeButton.addEventListener("click", () => {
     () => {},
   );
 });
-new ResizeObserver(() =>
+new ResizeObserver(() => {
+  waitForCalm();
   notify("ui/notifications/size-changed", {
     width: document.documentElement.scrollWidth,
     height: Math.ceil(document.documentElement.getBoundingClientRect().height),
-  }),
-).observe(document.documentElement);
+  });
+}).observe(document.documentElement);
 
 void request<{ hostContext?: HostContext }>("ui/initialize", {
   protocolVersion: "2026-01-26",

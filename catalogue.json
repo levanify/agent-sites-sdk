@@ -377,6 +377,8 @@
       "packages/core/test/preview-panel.test.ts: the preview opens the site through the chat, and links to elsewhere once a person agrees",
       "packages/core/test/preview-panel.test.ts: a site's own script cannot have anything opened",
       "packages/core/test/preview-panel.test.ts: a site's own script cannot change what the person is asked",
+      "packages/core/test/preview-panel.test.ts: clicks meant for the site do not land on the question that comes up under them",
+      "packages/core/test/preview-panel.test.ts: a double click or two keys on Open agree to one address, not to the next",
       "packages/core/test/preview-panel.test.ts: the button opens the site, whatever page the site's own script names",
       "packages/core/test/preview-panel.test.ts: the preview says so when its call %s",
       "packages/core/test/preview.test.ts: a chat that kept the address of an earlier preview can still open it"
