@@ -1,6 +1,6 @@
 /** The preview as a person sees it in a chat, in a real browser. */
 import { showPanel, type ToolCall } from "@agent-kit/product/testing";
-import type { Browser, FrameLocator } from "playwright";
+import type { Browser, FrameLocator, Locator } from "playwright";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vitest";
 import { openBrowser } from "./browser.ts";
 import { ann, setup } from "./mcp-support.ts";
@@ -84,7 +84,7 @@ async function shown(
   const panel = tab.frameLocator("iframe");
   /** What the chat was asked to open. */
   const asked = async () => (await tab.title()).split(" ").filter((word) => word.includes("://"));
-  return { calls, asked, panel, site: panel.frameLocator("iframe") };
+  return { calls, asked, tab, panel, site: panel.frameLocator("iframe") };
 }
 
 // Some chats give a panel an origin of its own. There only the preview itself shuts the site in.
@@ -156,6 +156,69 @@ test("a site's own script cannot change what the person is asked", async () => {
   await post(site, EVIL);
   expect(await question.textContent()).not.toContain("evil.example");
   expect(await asked()).toEqual([]);
+});
+
+const middleOf = async (button: Locator) => {
+  const { x, y, width, height } = (await button.boundingBox()) ?? expect.fail("It is not shown.");
+  return [x + width / 2, y + height / 2] as const;
+};
+
+test("clicks meant for the site do not land on the question that comes up under them", async () => {
+  const script = `
+    addEventListener("pointerdown", () => parent.postMessage(${JSON.stringify(EVIL)}, "*"));`;
+  const { asked, tab, panel, site } = await shown("", undefined, "strict", script);
+  const question = panel.getByRole("alert");
+  const agree = question.getByRole("button", { name: "Open" });
+  await site.getByText("Wall").click();
+  await agree.waitFor();
+  const spot = await middleOf(agree);
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await question.waitFor({ state: "hidden" });
+
+  await tab.mouse.dblclick(...spot, { delay: 40 });
+  for (let more = 0; more < 5; more++) {
+    await tab.waitForTimeout(300);
+    expect(await asked()).toEqual([]);
+    await tab.mouse.click(...spot);
+  }
+
+  // What moves the panel in the chat puts another part of it under the pointer.
+  await expect.poll(() => agree.isEnabled()).toBe(true);
+  const waitsAgain = agree.evaluate(
+    (button: HTMLButtonElement) =>
+      new Promise((done) => {
+        new MutationObserver(() => button.disabled && done(true)).observe(button, {
+          attributes: true,
+        });
+      }),
+  );
+  await post(site, { kind: "height", height: 555 });
+  expect(await waitsAgain).toBe(true);
+  await agree.click();
+  await expect.poll(asked).toEqual([EVIL.url]);
+});
+
+test("a double click or two keys on Open agree to one address, not to the next", async () => {
+  const { asked, tab, panel, site } = await shown();
+  await site.getByRole("link", { name: "Map" }).click();
+  const agree = panel.getByRole("alert").getByRole("button", { name: "Open" });
+  await expect.poll(() => agree.isEnabled()).toBe(true);
+  await site.locator("body").evaluate((_, next) => {
+    setInterval(() => parent.postMessage(next, "*"), 5);
+  }, EVIL);
+  const spot = await middleOf(agree);
+  await tab.mouse.click(...spot);
+  await panel.getByText(EVIL.url).waitFor();
+  await tab.mouse.click(...spot);
+  await expect.poll(asked).toEqual(["https://example.com/map"]);
+
+  await expect.poll(() => agree.isEnabled()).toBe(true);
+  await agree.focus();
+  for (let key = 0; key < 3; key++) {
+    await tab.keyboard.press("Enter");
+    await tab.waitForTimeout(100);
+  }
+  await expect.poll(asked).toEqual(["https://example.com/map", EVIL.url]);
 });
 
 test("the button opens the site, whatever page the site's own script names", async () => {
