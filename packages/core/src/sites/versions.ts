@@ -61,7 +61,8 @@ function applyEdits(path: string, bytes: Uint8Array, edits: Edits, budget: { lef
   }
   edits.forEach(({ oldText, newText }, index) => {
     const where = `${path}, edit ${index + 1}`;
-    if (!oldText) throw new SiteError("invalid", `${where}: the text to replace must not be empty.`);
+    if (!oldText)
+      throw new SiteError("invalid", `${where}: the text to replace must not be empty.`);
     budget.left -= text.length;
     if (budget.left < 0 || oldText.length > OLD_TEXT_LENGTH)
       throw new SiteError(
