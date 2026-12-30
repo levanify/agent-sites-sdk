@@ -25,6 +25,7 @@ export const asUser = (identity: Identity): UserActor => ({
 export const asAgent = (identity: AgentIdentity): AgentActor => ({
   ...asUser(identity),
   kind: "agent",
+  delegated: identity.kit !== undefined,
   clientId: identity.agent.id,
   clientName: identity.agent.name,
   scopes: SCOPES.filter((scope) => identity.scopes.includes(scope)),

@@ -339,6 +339,8 @@ export const siteTools: RegisterTool[] = [
       console_url: z.string(),
     }),
     async run({ site: ref, version, expected_draft: draft, expected_live: live }, call) {
+      if (call.agent.delegated && version === undefined)
+        throw new SiteError("invalid", "Give the version approved in the Sites console.");
       if ((draft === undefined) !== (live === undefined))
         throw new SiteError("invalid", "Supply both expected_draft and expected_live.");
       const site = await openSite(call, ref, "editor");

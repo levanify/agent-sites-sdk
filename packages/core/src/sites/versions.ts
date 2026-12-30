@@ -139,7 +139,7 @@ export async function saveVersion(
 
 export function createVersions(
   context: Context,
-): Pick<SitesService, "readVersion" | "history" | "commit" | "publish"> &
+): Pick<SitesService, "readVersion" | "history" | "commit" | "approvePublication" | "publish"> &
   Pick<UncheckedSites, "version" | "readFile"> {
   const { ports, config, services } = context;
   const { control, blobs } = ports;
@@ -269,10 +269,56 @@ export function createVersions(
       return saveVersion(context, actor, site, { baseVersion, files, manifest, message });
     },
 
+    async approvePublication(actor, siteId, draft, live, address) {
+      if (actor.kind !== "user")
+        throw new SiteError(
+          "forbidden",
+          "Only the person reviewing this site may approve publication.",
+        );
+      const site = await open(context, actor, siteId, "editor");
+      if (address !== site.url || site.draftVersion !== draft || site.liveVersion !== live)
+        throw new SiteError(
+          "conflict",
+          "The destination or version changed. Review the draft again.",
+        );
+      const now = ports.now();
+      await guarded(
+        control,
+        [
+          guard(
+            sql`EXISTS (SELECT 1 FROM sites WHERE id=${site.id} AND slug=${site.slug} AND draft_version=${draft} AND COALESCE(live_version,0)=${live ?? 0} AND trashed_at IS NULL)`,
+          ),
+          sql`DELETE FROM publish_reviews WHERE site_id=${site.id} AND person=${actor.userId}`,
+          sql`INSERT INTO publish_reviews VALUES(${site.id},${actor.userId},${draft},${live ?? 0},${address},${new Date(now.getTime() + 600000).toISOString()})`,
+          logged(site.id, now.toISOString(), attribute(actor, site.role), "version.approved", {
+            version: draft,
+          }),
+        ],
+        () => new SiteError("conflict", "Review the newest draft."),
+      );
+    },
     async publish(actor, siteId, number, expected) {
       requireScope(actor, "publish");
       const site = await open(context, actor, siteId, "editor");
-      const { manifest } = await version(site.id, number);
+      const managed = actor.kind === "agent" && actor.delegated;
+      if (managed && (!expected || expected.draft !== number || expected.live === undefined))
+        throw new SiteError(
+          "invalid",
+          "Send the exact reviewed version, expected_draft and expected_live. Use null before first publication.",
+        );
+      const { manifest, files } = await version(site.id, number);
+      if (managed) {
+        for (const [path, entry] of Object.entries(files)) {
+          if (
+            path.includes("kitref.v1.") ||
+            new TextDecoder().decode(await readFile(site.id, entry)).includes("kitref.v1.")
+          )
+            throw new SiteError(
+              "invalid",
+              "Remove private Agent Kit references before publishing.",
+            );
+        }
+      }
       const now = ports.now();
       const at = now.toISOString();
       await guarded(
@@ -285,6 +331,14 @@ export function createVersions(
                 ),
               ]
             : []),
+          ...(managed && expected
+            ? [
+                guard(sql`EXISTS (SELECT 1 FROM publish_reviews r JOIN sites s ON r.site_id=s.id
+            WHERE s.id=${site.id} AND s.slug=${site.slug} AND r.person=${actor.userId} AND r.draft=${number}
+            AND r.live=${expected.live ?? 0} AND r.destination=${site.url} AND r.until_at>${at})`),
+              ]
+            : []),
+          sql`DELETE FROM publish_reviews WHERE site_id=${site.id}`,
           sql`UPDATE sites SET live_version = ${number}, updated_at = ${at} WHERE id = ${site.id}`,
           logged(site.id, at, attribute(actor, site.role), "version.published", {
             version: number,
@@ -295,7 +349,9 @@ export function createVersions(
         () =>
           new SiteError(
             "conflict",
-            "The draft or live version changed. Read the site again before publishing.",
+            managed
+              ? "Open the Sites console and approve this exact draft for Agent Kit. Review the live version again."
+              : "The draft or live version changed. Read the site again before publishing.",
           ),
       );
 

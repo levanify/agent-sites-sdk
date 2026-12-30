@@ -23,6 +23,7 @@ export type PageHandler = (visit: Visit, form: FormData | null) => Promise<Respo
 /** Messages after a redirect. The address carries only the key, so nobody can put words here. */
 const DONE = {
   published: "Published. Visitors see that version now.",
+  approved: "Agent Kit may publish this reviewed draft once in the next ten minutes.",
   opened: "Everyone on the internet can open it now, once it is published.",
   closed: "Only you can open it now.",
   allowed: "Allowed. The page can load from that host now.",

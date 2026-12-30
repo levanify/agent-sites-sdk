@@ -274,6 +274,13 @@ function NeedsAttention({ page, visit }: Props) {
             </>
           )}
         </div>
+        <Act
+          action="approve-agent"
+          values={{ version: site.draftVersion, live: site.liveVersion ?? 0, address: site.url }}
+          confirm={`Allow Agent Kit to publish version ${site.draftVersion} at ${site.url} once in the next ten minutes?`}
+        >
+          Approve this draft for Agent Kit
+        </Act>
         <Act action="publish" values={{ version: site.draftVersion }}>
           Publish version {site.draftVersion}
         </Act>
@@ -695,6 +702,8 @@ function describe({ action, detail }: ActivityEntry): string {
       return "restored it from trash";
     case "version.committed":
       return `made version ${detail.version}`;
+    case "version.approved":
+      return `approved version ${detail.version} for Agent Kit`;
     case "version.published":
       return `made version ${detail.version} live`;
     case "sharing.changed":
@@ -798,6 +807,16 @@ async function change(visit: Visit, id: string, form: FormData): Promise<Respons
   const { sites, sources, transfer } = services;
   const here = `/sites/${id}`;
   switch (form.get("do")) {
+    case "approve-agent": {
+      await sites.approvePublication(
+        user,
+        id,
+        Number(form.get("version")),
+        Number(form.get("live")) || null,
+        String(form.get("address")),
+      );
+      return done(here, "approved");
+    }
     case "publish": {
       const version = Number(form.get("version"));
       if (!Number.isInteger(version) || version < 1) throw unknownForm();

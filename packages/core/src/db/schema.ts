@@ -50,6 +50,11 @@ const CONTROL: string[][] = [
     `CREATE INDEX activity_by_site ON activity (site_id, at)`,
     `CREATE INDEX activity_by_action ON activity (action, site_id, at)`,
   ],
+  [
+    `CREATE TABLE publish_reviews (site_id TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+     person TEXT NOT NULL, draft INTEGER NOT NULL, live INTEGER NOT NULL, destination TEXT NOT NULL,
+     until_at TEXT NOT NULL, PRIMARY KEY(site_id,person))`,
+  ],
 ];
 
 const SITE_DATA: string[][] = [
