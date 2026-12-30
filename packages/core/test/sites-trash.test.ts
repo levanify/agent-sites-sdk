@@ -2,7 +2,8 @@ import { Manifest } from "@agent-sites/format";
 import { describe, expect, test, vi } from "vitest";
 import { all, sql } from "../src/db/sql.ts";
 import { purgeTrash } from "../src/sites/index.ts";
-import { ann, bob, eve, setup } from "./sites-support.ts";
+import { ann, bob, eve, manifest, setup } from "./sites-support.ts";
+import { entry, tgz, tokenOf } from "./transfer-support.ts";
 
 describe("trash", () => {
   test("a trashed site is gone, keeps its address, and comes back within 30 days", async () => {
@@ -125,5 +126,54 @@ describe("trash", () => {
         }),
       ).toEqual([]);
     expect((await sites.create(eve, { name: "x", slug: gone.slug })).slug).toBe(gone.slug);
+  });
+
+  test("a purge also deletes the files of commits, uploads and imports that failed", async () => {
+    const { context, ports, sites, transfer, later, newSite } = await setup();
+    const { blobs } = ports;
+    const { put, delete: remove } = blobs;
+    const stored = new Set<string>();
+    /** Happens once, after the next file is stored. */
+    let then: (() => Promise<unknown>) | undefined;
+    blobs.put = async (key, bytes) => {
+      stored.add(key);
+      await put(key, bytes);
+      const now = then;
+      then = undefined;
+      await now?.();
+    };
+    blobs.delete = async (keys) => {
+      for (const key of keys) stored.delete(key);
+      await remove(keys);
+    };
+    const { id } = await newSite();
+    const commit = (baseVersion: number, content: string) => {
+      const changes = [{ path: "a.txt", content }];
+      return sites.commit(ann, id, { baseVersion, message: "", changes });
+    };
+    const upload = async (baseVersion: number, content: string) => {
+      const archive = await tgz(entry("a.txt", content));
+      const input = { baseVersion, mode: "merge", message: "" } as const;
+      const link = await transfer.createUpload(ann, id, input);
+      return transfer.receiveUpload(tokenOf(link), async () => archive);
+    };
+    for (const [index, save] of [commit, upload].entries()) {
+      const base = index + 1;
+      const before = stored.size;
+      then = () => commit(base, `first ${base}`);
+      await expect(save(base, `too late ${base}`)).rejects.toMatchObject({ code: "conflict" });
+      expect(stored.size).toBe(before + 2);
+    }
+
+    then = () => Promise.reject(new Error("storage is down"));
+    const files = [entry("files/site.json", manifest()), entry("files/a.txt")];
+    const failed = await transfer.importSite(ann, await tgz(...files), {}).catch((error) => error);
+    const { trashedSiteId } = failed.details;
+    expect([...stored].filter((key) => key.startsWith(trashedSiteId)).length).toBeGreaterThan(0);
+
+    await sites.trash(ann, id);
+    later(30 * 24 * 60);
+    expect(await purgeTrash(context)).toBe(2);
+    expect([...stored]).toEqual([]);
   });
 });
