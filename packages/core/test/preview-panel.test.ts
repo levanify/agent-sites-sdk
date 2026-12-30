@@ -1,6 +1,6 @@
 /** The preview as a person sees it in a chat, in a real browser. */
 import { showPanel, type ToolCall } from "@agent-kit/product/testing";
-import type { Browser, FrameLocator, Page } from "playwright";
+import type { Browser, FrameLocator } from "playwright";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vitest";
 import { openBrowser } from "./browser.ts";
 import { ann, setup } from "./mcp-support.ts";
@@ -28,6 +28,7 @@ async function shown(
   named = "",
   answer?: (call: ToolCall) => unknown,
   chat: "strict" | "loose" = "strict",
+  script = "",
 ) {
   const { connect } = await setup();
   const { client, ok } = await connect(ann);
@@ -36,7 +37,7 @@ async function shown(
     name: "Trip",
     files: [
       { path: "index.html", content: page },
-      { path: "app.js", content: app },
+      { path: "app.js", content: app + script },
       { path: "days/index.html", content: "<h1>Days</h1>" },
       {
         path: "site.json",
@@ -57,6 +58,12 @@ async function shown(
   const calls: string[] = [];
   const tab = await browser.newPage();
   onTestFinished(() => tab.close());
+  await tab.addInitScript(() => {
+    if (parent !== window) return;
+    addEventListener("message", ({ data }) => {
+      if (data?.method === "ui/open-link") document.title += ` ${data.params.url}`;
+    });
+  });
   if (chat === "loose")
     await tab.addInitScript(() => {
       addEventListener("DOMContentLoaded", () => {
@@ -75,7 +82,9 @@ async function shown(
     },
   });
   const panel = tab.frameLocator("iframe");
-  return { calls, tab, panel, site: panel.frameLocator("iframe") };
+  /** What the chat was asked to open. */
+  const asked = async () => (await tab.title()).split(" ").filter((word) => word.includes("://"));
+  return { calls, asked, panel, site: panel.frameLocator("iframe") };
 }
 
 // Some chats give a panel an origin of its own. There only the preview itself shuts the site in.
@@ -100,17 +109,6 @@ test("the preview calls its tool by the name that Agent Kit gives it", async () 
   expect(new Set(calls)).toEqual(new Set(["sites__load_preview"]));
 });
 
-/** What the chat is asked to open, from now on. */
-async function opened(tab: Page) {
-  await tab.evaluate(() => {
-    document.title = "";
-    addEventListener("message", ({ data }) => {
-      if (data.method === "ui/open-link") document.title += ` ${data.params.url}`;
-    });
-  });
-  return async () => (await tab.title()).split(" ").filter(Boolean);
-}
-
 /** Said by the site's own script to the preview, which has read it when this is done. */
 const post = (site: FrameLocator, message: object) =>
   site.locator("body").evaluate(async (_, sent) => {
@@ -119,9 +117,8 @@ const post = (site: FrameLocator, message: object) =>
   }, message);
 
 test("the preview opens the site through the chat, and links to elsewhere once a person agrees", async () => {
-  const { tab, panel, site } = await shown();
+  const { asked, panel, site } = await shown();
   await site.getByText("Wall").waitFor();
-  const asked = await opened(tab);
   await panel.getByRole("button", { name: "Open site" }).click();
   await expect.poll(asked).toEqual([SITE]);
 
@@ -138,27 +135,32 @@ test("the preview opens the site through the chat, and links to elsewhere once a
   await question.waitFor({ state: "hidden" });
 });
 
-test("a site's own script cannot have anything opened, with or without a click elsewhere", async () => {
-  const { tab, panel, site } = await shown();
-  await site.getByText("Wall").waitFor();
-  const asked = await opened(tab);
-  const question = panel.getByRole("alert");
-  await post(site, { kind: "link", url: "https://evil.example/?Wall" });
-  expect(await asked()).toEqual([]);
-  expect(await question.isVisible()).toBe(false);
+const EVIL = { kind: "link", url: "https://evil.example/?Wall" };
 
+test("a site's own script cannot have anything opened", async () => {
+  const script = `
+    parent.postMessage(${JSON.stringify(EVIL)}, "*");
+    await fetch("/_sites/data/stops?limit=1");`;
+  const { asked, calls, panel } = await shown("", undefined, "strict", script);
+  // Playwright's own look at a page counts as a click in it, so this waits for the chat instead.
+  await expect.poll(() => calls.length).toBe(3);
+  expect(await panel.getByRole("alert").isVisible()).toBe(false);
+  expect(await asked()).toEqual([]);
+});
+
+test("a site's own script cannot change what the person is asked", async () => {
+  const { asked, panel, site } = await shown();
   await site.getByRole("link", { name: "Map" }).click();
+  const question = panel.getByRole("alert");
   await question.getByText("https://example.com/map").waitFor();
-  // Nor can it change what the person is about to agree to.
-  await post(site, { kind: "link", url: "https://evil.example/?Wall" });
+  await post(site, EVIL);
   expect(await question.textContent()).not.toContain("evil.example");
   expect(await asked()).toEqual([]);
 });
 
 test("the button opens the site, whatever page the site's own script names", async () => {
-  const { tab, panel, site } = await shown();
+  const { asked, panel, site } = await shown();
   await site.getByText("Wall").waitFor();
-  const asked = await opened(tab);
   await post(site, { kind: "open", path: "//evil.example/Wall" });
   await panel.getByText("Trip //evil.example/Wall").waitFor();
   await panel.getByRole("button", { name: "Open site" }).click();
