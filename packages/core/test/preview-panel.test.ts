@@ -1,0 +1,106 @@
+/** The preview as a person sees it in a chat, in a real browser. */
+import { showPanel, type ToolCall } from "@agent-kit/product/testing";
+import type { Browser } from "playwright";
+import { afterAll, beforeAll, expect, onTestFinished, test } from "vitest";
+import { openBrowser } from "./browser.ts";
+import { ann, setup } from "./mcp-support.ts";
+
+let browser: Browser;
+beforeAll(async () => {
+  browser = await openBrowser();
+});
+afterAll(() => browser.close());
+
+const app = `import { collection } from "/_sites/client.js";
+const say = (id, text) => { document.getElementById(id).textContent = text; };
+const { documents } = await collection("stops").list();
+say("stops", documents.map(({ data }) => data.title).join(", "));
+collection("stops").create({ title: "Mine" }).catch((error) => say("write", error.message));
+try { say("chat", parent.document.title); } catch { say("chat", "closed"); }`;
+const page = `<title>Trip</title><h1>Trip</h1><p id="stops"></p><p id="write"></p><p id="chat"></p>
+<a href="/days/">Days</a> <a href="https://example.com/map">Map</a>
+<script type="module" src="app.js"></script>`;
+
+/** A preview of a new site, by a chat that calls tools as `named`. */
+async function shown(named = "", answer?: (call: ToolCall) => unknown) {
+  const { connect } = await setup();
+  const { client, ok } = await connect(ann);
+  const stops = { access: { read: "viewer", create: "viewer" } };
+  await ok("create_site", {
+    name: "Trip",
+    files: [
+      { path: "index.html", content: page },
+      { path: "app.js", content: app },
+      { path: "days/index.html", content: "<h1>Days</h1>" },
+      {
+        path: "site.json",
+        content: JSON.stringify({ format: 1, name: "Trip", collections: { stops } }),
+      },
+    ],
+  });
+  const writes = [{ op: "create", collection: "stops", data: { title: "Wall" } }];
+  await ok("write_data", { site: "trip", writes });
+
+  const { resources } = await client.listResources();
+  const { contents } = await client.readResource({ uri: resources[0]?.uri ?? "" });
+  const [{ text: html }] = contents as unknown as [{ text: string }];
+  const args = { site: "trip" };
+  const calls: string[] = [];
+  const tab = await browser.newPage();
+  onTestFinished(() => tab.close());
+  await showPanel(tab, {
+    // Where Kit shows a panel, it writes into it what comes before the names of tools.
+    html: html.replace("<title>", `<meta name="agent-kit-tools" content="${named}"><title>`),
+    ...{ args, result: await client.callTool({ name: "preview_site", arguments: args }) },
+    callTool(call) {
+      calls.push(call.name);
+      if (answer) return answer(call);
+      const name = call.name.slice(named.length);
+      return client.callTool({ name, arguments: call.arguments as never });
+    },
+  });
+  const panel = tab.frameLocator("iframe");
+  return { calls, tab, panel, site: panel.frameLocator("iframe") };
+}
+
+test("the preview runs the site with its data, reads only, and stays inside its frame", async () => {
+  const { calls, panel, site } = await shown();
+  await site.getByText("Wall").waitFor();
+  await site.getByText("This is a preview. Open the site to change anything.").waitFor();
+  await site.getByText("closed").waitFor();
+  expect(new Set(calls)).toEqual(new Set(["load_preview"]));
+
+  await site.getByRole("link", { name: "Days" }).click();
+  await site.getByRole("heading", { name: "Days" }).waitFor();
+  expect(await panel.locator("#title").textContent()).toBe("Trip /days/");
+});
+
+test("the preview calls its tool by the name that Agent Kit gives it", async () => {
+  const { calls, site } = await shown("sites__");
+  await site.getByText("Wall").waitFor();
+  expect(new Set(calls)).toEqual(new Set(["sites__load_preview"]));
+});
+
+test("the preview opens the site, and links to elsewhere, through the chat", async () => {
+  const { tab, panel, site } = await shown();
+  await site.getByText("Wall").waitFor();
+  await tab.evaluate(() => {
+    addEventListener("message", ({ data }) => {
+      if (data.method === "ui/open-link") document.title += ` ${data.params.url}`;
+    });
+  });
+  await panel.getByRole("button", { name: "Open site" }).click();
+  await site.getByRole("link", { name: "Map" }).click();
+  await expect
+    .poll(() => tab.title())
+    .toBe("http://trip--draft.localhost:8787/ https://example.com/map");
+});
+
+test.each([
+  ["is lost", () => "lost"],
+  ["fails", () => ({ isError: true, content: [{ type: "text", text: "no" }] })],
+])("the preview says so when its call %s", async (_, answer) => {
+  const { panel } = await shown("", answer);
+  await panel.getByText("This chat could not load the preview. Open the site instead.").waitFor();
+  await panel.getByRole("button", { name: "Open site" }).waitFor();
+});
