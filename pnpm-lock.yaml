@@ -47,8 +47,11 @@ importers:
   packages/core:
     dependencies:
       '@agent-access/client':
-        specifier: file:../../vendor/agent-access-client-0.2.3.tgz
-        version: file:vendor/agent-access-client-0.2.3.tgz
+        specifier: file:../../vendor/agent-access-client-0.3.0.tgz
+        version: file:vendor/agent-access-client-0.3.0.tgz
+      '@agent-kit/product':
+        specifier: file:../../vendor/agent-kit-product-0.1.0.tgz
+        version: file:vendor/agent-kit-product-0.1.0.tgz
       '@agent-sites/client':
         specifier: workspace:*
         version: link:../client
@@ -127,9 +130,13 @@ importers:
 
 packages:
 
-  '@agent-access/client@file:vendor/agent-access-client-0.2.3.tgz':
-    resolution: {integrity: sha512-bXK1iqMDbtQCNovKr6HVo/53lC4AciLyUbKswo+MqPQ5ifF4rgOFeYHsTmtvv+tE6HAkDcPKzxGIejU9cBfMjQ==, tarball: file:vendor/agent-access-client-0.2.3.tgz}
-    version: 0.2.3
+  '@agent-access/client@file:vendor/agent-access-client-0.3.0.tgz':
+    resolution: {integrity: sha512-qJ5TNheuHs1rmib6an8eCg3y1rZ5dw9EuTrv5vFt/XrOhdWsSUCDt1XcIXjOGtkW69dRtWqDmOFsAOssyb4+2w==, tarball: file:vendor/agent-access-client-0.3.0.tgz}
+    version: 0.3.0
+
+  '@agent-kit/product@file:vendor/agent-kit-product-0.1.0.tgz':
+    resolution: {integrity: sha512-5lKfGKki9/hUtXBfik5F4czgtUWhH3dhGhXKd/CxpOH/SaseW5DOGaGf8c+CiYm6B492Io3/ks89dX4UCF2z+g==, tarball: file:vendor/agent-kit-product-0.1.0.tgz}
+    version: 0.1.0
 
   '@azure/abort-controller@2.2.0':
     resolution: {integrity: sha512-fNAjWnA/nZ2jz31kxR/AqRaUT8ewHBw/WuBIosK0moMy1C9e5ValbDfFdIxJzVOOYaYkV/b2F1S4H/aHiqfVQg==}
@@ -1599,7 +1606,9 @@ packages:
 
 snapshots:
 
-  '@agent-access/client@file:vendor/agent-access-client-0.2.3.tgz': {}
+  '@agent-access/client@file:vendor/agent-access-client-0.3.0.tgz': {}
+
+  '@agent-kit/product@file:vendor/agent-kit-product-0.1.0.tgz': {}
 
   '@azure/abort-controller@2.2.0':
     dependencies:

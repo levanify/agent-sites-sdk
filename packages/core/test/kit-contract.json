@@ -1,0 +1,62 @@
+{
+  "create_site": {
+    "version": 1,
+    "shape": "8ed9858b082ad582"
+  },
+  "edit_files": {
+    "version": 1,
+    "shape": "482379b5f61e01b1"
+  },
+  "get_download_link": {
+    "version": 1,
+    "shape": "f394282c16deda68"
+  },
+  "get_guide": {
+    "version": 1,
+    "shape": "6d94ddc368b9ccb8"
+  },
+  "get_site": {
+    "version": 1,
+    "shape": "2014d9fe5a779387"
+  },
+  "get_upload_link": {
+    "version": 1,
+    "shape": "9bb39214beebbbbd"
+  },
+  "list_sites": {
+    "version": 1,
+    "shape": "164581252ea2935c"
+  },
+  "load_preview": {
+    "version": 1,
+    "shape": "e03157cd6be01878"
+  },
+  "preview_site": {
+    "version": 1,
+    "shape": "e88dca95951809e1"
+  },
+  "publish_site": {
+    "version": 2,
+    "shape": "3af7b0e5a36acce7"
+  },
+  "query_data": {
+    "version": 1,
+    "shape": "e5319f6910feaeef"
+  },
+  "read_files": {
+    "version": 1,
+    "shape": "ef04344c01f97a0a"
+  },
+  "refresh_source": {
+    "version": 1,
+    "shape": "fa3f7ce4e7ec277e"
+  },
+  "trash_site": {
+    "version": 1,
+    "shape": "2cc60c084f6829df"
+  },
+  "write_data": {
+    "version": 1,
+    "shape": "13465d9bd99f5b2d"
+  }
+}

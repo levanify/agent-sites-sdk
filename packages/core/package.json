@@ -14,7 +14,8 @@
     "build": "node build.ts"
   },
   "dependencies": {
-    "@agent-access/client": "file:../../vendor/agent-access-client-0.2.3.tgz",
+    "@agent-access/client": "file:../../vendor/agent-access-client-0.3.0.tgz",
+    "@agent-kit/product": "file:../../vendor/agent-kit-product-0.1.0.tgz",
     "@agent-sites/client": "workspace:*",
     "@agent-sites/format": "workspace:*",
     "@modelcontextprotocol/server": "2.6.0",
