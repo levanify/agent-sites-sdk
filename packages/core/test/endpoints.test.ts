@@ -91,8 +91,8 @@ interface Example {
   send?: (world: World) => RequestInit;
   /** What each of `PEOPLE` gets. 303 sends to sign in, or back to the page with a message. */
   answers: [stranger: number, outsider: number, viewer: number, editor: number, owner: number];
-  /** For whom it changed something. Everybody else changes nothing at all. */
-  changes?: Who[];
+  /** For whom it changes something, and what is stored then. Everybody else changes nothing at all. */
+  changes?: { by: Who[]; adds: RegExp };
   shows?: RegExp;
 }
 
@@ -108,11 +108,17 @@ const json = (method: string, body: unknown, origin = APP) => ({
   body: JSON.stringify(body),
 });
 /** What a button on the page of a site sends. Editors and the owner see most of them. */
-const button = (fields: Record<string, string>, answers: Example["answers"]): Example => ({
+const button = (
+  fields: Record<string, string>,
+  answers: Example["answers"],
+  adds?: RegExp,
+): Example => ({
   at: ({ id }) => `${APP}/sites/${id}`,
   send: () => form(fields),
   answers,
-  changes: EVERYBODY.filter((_, index) => answers[index] === 303 && index > 0),
+  ...(adds && {
+    changes: { by: EVERYBODY.filter((_, index) => answers[index] === 303 && index > 0), adds },
+  }),
 });
 const editors: Example["answers"] = [303, 404, 404, 303, 303];
 const owners: Example["answers"] = [303, 404, 404, 404, 303];
@@ -146,14 +152,14 @@ const examples: Record<Ours, Example> = {
     at: ({ upload }) => `${APP}/transfer/${upload}`,
     send: ({ archive }) => ({ method: "PUT", body: archive }),
     answers: all(200),
-    changes: EVERYBODY,
+    changes: { by: EVERYBODY, adds: /version\.committed.*"version\\?":3/ },
     shows: /"version":3/,
   },
   "POST /transfer/:token": {
     at: ({ upload }) => `${APP}/transfer/${upload}`,
     send: ({ archive }) => ({ method: "POST", body: archive }),
     answers: all(200),
-    changes: EVERYBODY,
+    changes: { by: EVERYBODY, adds: /version\.committed.*"version\\?":3/ },
     shows: /"version":3/,
   },
   "POST /transfer/import": {
@@ -162,7 +168,7 @@ const examples: Record<Ours, Example> = {
       ...{ method: "POST", body: archive, headers: { authorization: `Bearer ${key}` } },
     }),
     answers: all(201),
-    changes: EVERYBODY,
+    changes: { by: EVERYBODY, adds: /site\.imported/ },
     shows: /"name":"Copy"/,
   },
   "GET /open/:site": {
@@ -182,13 +188,13 @@ const examples: Record<Ours, Example> = {
     at: ({ id }) => `${APP}/sites/${id}/sharing`,
     send: () => json("POST", { principal: `organization:${acme}`, role: "viewer" }),
     answers: [401, 404, 403, 403, 200],
-    changes: ["owner"],
+    changes: { by: ["owner"], adds: /sharing\.changed.*viewer/ },
   },
   "DELETE /sites/:id/sharing": {
     at: ({ id }) => `${APP}/sites/${id}/sharing`,
     send: () => json("DELETE", { principal: member(bob) }),
     answers: [401, 404, 403, 403, 200],
-    changes: ["owner"],
+    changes: { by: ["owner"], adds: /sharing\.changed.*null/ },
   },
   "GET /": { at: () => `${APP}/`, answers: all(200) },
   "GET /share.js": { at: () => `${APP}/share.js`, answers: all(200) },
@@ -202,7 +208,7 @@ const examples: Record<Ours, Example> = {
     at: () => `${APP}/trash`,
     send: ({ trashed }) => form({ site: trashed }),
     answers: owners,
-    changes: ["owner"],
+    changes: { by: ["owner"], adds: /site\.restored/ },
   },
   "GET /import": { at: () => `${APP}/import`, answers: [303, 200, 200, 200, 200] },
   "POST /import": {
@@ -213,7 +219,7 @@ const examples: Record<Ours, Example> = {
       return { method: "POST", headers: { origin: APP }, body };
     },
     answers: all(303),
-    changes: ["outsider", "viewer", "editor", "owner"],
+    changes: { by: ["outsider", "viewer", "editor", "owner"], adds: /site\.imported/ },
   },
   "GET /sites/:id": {
     at: ({ id }) => `${APP}/sites/${id}`,
@@ -226,25 +232,51 @@ const examples: Record<Ours, Example> = {
   "POST /sites/:id do=approve-agent": button(
     { do: "approve-agent", version: "2", live: "1", address: SITE },
     editors,
+    /version\.approved/,
   ),
-  "POST /sites/:id do=publish": button({ do: "publish", version: "2" }, editors),
-  "POST /sites/:id do=open": button({ do: "open" }, owners),
+  "POST /sites/:id do=publish": button(
+    { do: "publish", version: "2" },
+    editors,
+    /version\.published.*"version\\?":2/,
+  ),
+  "POST /sites/:id do=open": button({ do: "open" }, owners, /sharing\.changed.*everyone/),
   "POST /sites/:id do=close": {
-    ...button({ do: "close" }, owners),
+    ...button({ do: "close" }, owners, /sharing\.changed.*everyone.*null/),
     at: ({ fair }) => `${APP}/sites/${fair}`,
   },
-  "POST /sites/:id do=allow-host": button({ do: "allow-host", host: "maps.example.org" }, owners),
-  "POST /sites/:id do=remove-host": button({ do: "remove-host", host: "old.example.org" }, owners),
-  "POST /sites/:id do=refresh": button({ do: "refresh", source: "weather" }, editors),
+  "POST /sites/:id do=allow-host": button(
+    { do: "allow-host", host: "maps.example.org" },
+    owners,
+    /host\.approved.*maps/,
+  ),
+  "POST /sites/:id do=remove-host": button(
+    { do: "remove-host", host: "old.example.org" },
+    owners,
+    /host\.withdrawn.*old/,
+  ),
+  "POST /sites/:id do=refresh": button(
+    { do: "refresh", source: "weather" },
+    editors,
+    /source\.refreshed.*ok/,
+  ),
   "POST /sites/:id do=secret": button(
     { do: "secret", name: "API_KEY", host: "api.example.org", value: "another-long-value" },
     owners,
+    /secret\.saved.*API_KEY/,
   ),
-  "POST /sites/:id do=delete-secret": button({ do: "delete-secret", name: "OLD_KEY" }, owners),
-  "POST /sites/:id do=rename": button({ do: "rename", name: "Journey" }, editors),
-  "POST /sites/:id do=trash": button({ do: "trash" }, owners),
+  "POST /sites/:id do=delete-secret": button(
+    { do: "delete-secret", name: "OLD_KEY" },
+    owners,
+    /secret\.deleted.*OLD_KEY/,
+  ),
+  "POST /sites/:id do=rename": button(
+    { do: "rename", name: "Journey" },
+    editors,
+    /site\.renamed.*Journey/,
+  ),
+  "POST /sites/:id do=trash": button({ do: "trash" }, owners, /site\.trashed/),
   "POST /sites/:id do=download": {
-    ...button({ do: "download" }, [303, 404, 303, 303, 303]),
+    ...button({ do: "download" }, [303, 404, 303, 303, 303], /"download"/),
   },
 
   "GET site /_sites/client.js": {
@@ -268,7 +300,7 @@ const examples: Record<Ours, Example> = {
     at: () => `${FAIR}/_sites/report?path=/`,
     send: () => form({ reason: "It lies" }, FAIR),
     answers: all(200),
-    changes: EVERYBODY,
+    changes: { by: EVERYBODY, adds: /reported.*It lies/ },
   },
   "GET site /_sites/me": {
     at: () => `${SITE}/_sites/me`,
@@ -280,7 +312,7 @@ const examples: Record<Ours, Example> = {
     send: () =>
       json("POST", { writes: [{ op: "create", collection: "notes", data: { text: "Hi" } }] }, SITE),
     answers: [401, 401, 200, 200, 200],
-    changes: ["viewer", "editor", "owner"],
+    changes: { by: ["viewer", "editor", "owner"], adds: /"Hi/ },
   },
   "GET site /_sites/data/:collection": {
     at: () => `${SITE}/_sites/data/notes`,
@@ -311,11 +343,22 @@ const untouched = async () => {
   return shared;
 };
 
+type Rows = Awaited<ReturnType<World["rows"]>>;
+/** Rows that are there now and were not before, as text. */
+const added = (before: Rows, after: Rows) =>
+  Object.entries(after)
+    .flatMap(([table, rows]) => {
+      const known = new Set(before[table]?.map((row) => JSON.stringify(row)));
+      return rows.map((row) => JSON.stringify(row)).filter((row) => !known.has(row));
+    })
+    .join("\n");
+
 test.each(Object.entries(examples))(
   "%s answers everybody as their role says, and who is refused changes nothing",
   async (_, example) => {
     const got: number[] = [];
     const changed: Who[] = [];
+    const { by = [], adds = /^$/ } = example.changes ?? {};
     for (const who of EVERYBODY) {
       const here = await untouched();
       const url = example.at(here);
@@ -324,16 +367,18 @@ test.each(Object.entries(examples))(
       const response = await browser.once(url, example.send?.(here));
       const text = await response.text();
       got.push(response.status);
-      if (JSON.stringify(await here.rows()) !== JSON.stringify(before)) {
+      const after = await here.rows();
+      if (JSON.stringify(after) !== JSON.stringify(before)) {
         changed.push(who);
         shared = undefined;
+        expect(added(before, after)).toMatch(adds);
       }
       if (example.shows && response.status < 300) expect(text).toMatch(example.shows);
       if (response.status >= 400) expect(text).not.toMatch(/Trip|Hello/);
     }
     expect({ answers: got, changed }).toEqual({
       answers: example.answers,
-      changed: example.changes ?? [],
+      changed: by,
     });
   },
 );
