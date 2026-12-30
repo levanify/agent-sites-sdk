@@ -18,12 +18,14 @@
       "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/mcp.test.ts: pages through long files without losing or repeating a line",
-      "packages/core/test/mcp.test.ts: search finds plain text with the lines around it"
+      "packages/core/test/mcp.test.ts: search finds plain text with the lines around it",
+      "packages/core/test/mcp.test.ts: names a binary file once, also where a page ends at it"
     ],
     "query_data": [
       "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
-      "packages/core/test/mcp.test.ts: what strangers wrote is kept apart, whole, and marked"
+      "packages/core/test/mcp.test.ts: what strangers wrote is kept apart, whole, and marked",
+      "packages/core/test/data-query.test.ts: a filter on a time means the moment, however it is written"
     ],
     "preview_site": [
       "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
@@ -39,7 +41,8 @@
       "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
       "packages/core/test/tools.test.ts: does what the role allows, and nothing more",
       "packages/core/test/tools.test.ts: is safe to send again",
-      "packages/core/test/mcp-permissions.test.ts: the commands in upload and download links work in a real shell"
+      "packages/core/test/mcp-permissions.test.ts: the commands in upload and download links work in a real shell",
+      "packages/core/test/transfer.test.ts: an agent's link gives what the agent may read, and not what its person may"
     ],
     "create_site": [
       "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
@@ -173,7 +176,8 @@
     ],
     "POST /sites/:id do=publish": [
       "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
-      "packages/core/test/publish.test.ts: publishing needs the role, the scope, and what was reviewed: every combination"
+      "packages/core/test/publish.test.ts: publishing needs the role, the scope, and what was reviewed: every combination",
+      "packages/core/test/console-roles.test.ts: a page that is behind cannot undo what a colleague published"
     ],
     "POST /sites/:id do=open": [
       "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
@@ -197,7 +201,8 @@
       "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
     ],
     "POST /sites/:id do=rename": [
-      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing",
+      "packages/core/test/sites.test.ts: an editor's new name and the owner's new address at once are both kept"
     ],
     "POST /sites/:id do=trash": [
       "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
@@ -344,7 +349,8 @@
     ],
     "agent-sites push": [
       "packages/cli/test/cli.test.ts: create, edit, push and publish",
-      "packages/cli/test/cli.test.ts: a conflict sends nothing, loses nothing and says what to do"
+      "packages/cli/test/cli.test.ts: a conflict sends nothing, loses nothing and says what to do",
+      "packages/cli/test/cli.test.ts: publishing a folder without changes does not undo a colleague's newer version"
     ],
     "agent-sites validate": [
       "packages/cli/test/cli.test.ts: validate reports by file and line and needs no server"
@@ -368,7 +374,10 @@
     "preview_site": [
       "packages/core/test/preview-panel.test.ts: the preview runs the site with its data, reads only, and stays inside its frame, in a %s chat",
       "packages/core/test/preview-panel.test.ts: the preview calls its tool by the name that Agent Kit gives it",
-      "packages/core/test/preview-panel.test.ts: the preview opens the site, and links to elsewhere, through the chat",
+      "packages/core/test/preview-panel.test.ts: the preview opens the site through the chat, and links to elsewhere once a person agrees",
+      "packages/core/test/preview-panel.test.ts: a site's own script cannot have anything opened",
+      "packages/core/test/preview-panel.test.ts: a site's own script cannot change what the person is asked",
+      "packages/core/test/preview-panel.test.ts: the button opens the site, whatever page the site's own script names",
       "packages/core/test/preview-panel.test.ts: the preview says so when its call %s",
       "packages/core/test/preview.test.ts: a chat that kept the address of an earlier preview can still open it"
     ]

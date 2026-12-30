@@ -108,7 +108,8 @@ download therefore store who made them, and ask again each time they are used.
 
 An agent acts for one person, in one organization, with a token or key from Agent Access. It never has more
 than that person's role there, narrowed by its scopes (`read`, `write`, `publish`). It sees nothing
-of the person's other organizations or of what is theirs alone.
+of the person's other organizations or of what is theirs alone, and neither does a link that it makes for
+a shell.
 
 Some actions are for people only, in the console, whatever an agent's scopes: share a site, open it
 to everyone, enter a secret, approve an outside host, trash permanently. An agent that needs one gets an
