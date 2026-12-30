@@ -5,6 +5,7 @@ import {
   McpServer,
   WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/server";
+import packageJson from "../../package.json" with { type: "json" };
 import { asAgent } from "../actors.ts";
 import type { AgentActor } from "../contracts.ts";
 import type { Context } from "../platform.ts";
@@ -100,7 +101,7 @@ async function serve(context: Context, agent: AgentActor, request: Request): Pro
 
 function createServer(context: Context, agent: AgentActor): McpServer {
   const server = new McpServer(
-    { name: "agent-sites", title: "Agent Sites", version: "0.3.1" },
+    { name: "agent-sites", title: "Agent Sites", version: packageJson.version },
     { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } },
   );
   for (const register of [...siteTools, ...fileTools, ...dataTools, ...previewTools])
