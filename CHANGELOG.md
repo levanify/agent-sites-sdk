@@ -9,6 +9,7 @@
   person may do, also what is theirs alone.
 - A site in the preview cannot make the chat open an address by itself. A click on a link to another website shows
   the address and asks first, and "Open site" always opens the site.
+- "Open" under that question works after a second without clicks, so a double click meant for the site opens nothing.
 - `agent-sites push --publish` stops with a conflict, exit code 3, if somebody saved a newer version. From a folder
   without changes, it put the old version live.
 - Publish and "Make live" in the console answer with a conflict if somebody saved or published since the page was
