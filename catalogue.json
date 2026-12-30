@@ -323,7 +323,8 @@
     ],
     "/_sites/client.js collection": [
       "packages/client/test/client.test.ts: creates, reads, changes and removes documents",
-      "packages/client/test/client.test.ts: watch polls the revision and lists again only when it changed"
+      "packages/client/test/client.test.ts: watch polls the revision and lists again only when it changed",
+      "packages/client/test/client.test.ts: a change on top of an old revision never overwrites what somebody else wrote"
     ],
     "/_sites/client.js me": [
       "packages/client/test/client.test.ts: asks who is there once, and again only after a failure"
