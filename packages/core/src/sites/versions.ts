@@ -61,7 +61,7 @@ function applyEdits(path: string, bytes: Uint8Array, edits: Edits, budget: { lef
   }
   edits.forEach(({ oldText, newText }, index) => {
     const where = `${path}, edit ${index + 1}`;
-    if (!oldText) throw new SiteError("invalid", `${where}: oldText must not be empty.`);
+    if (!oldText) throw new SiteError("invalid", `${where}: the text to replace must not be empty.`);
     budget.left -= text.length;
     if (budget.left < 0 || oldText.length > OLD_TEXT_LENGTH)
       throw new SiteError(
@@ -72,12 +72,12 @@ function applyEdits(path: string, bytes: Uint8Array, edits: Edits, budget: { lef
     if (at === undefined)
       throw new SiteError(
         "invalid",
-        `${where}: oldText was found 0 times and must occur exactly once. Read the file again and copy the text exactly, spaces and line breaks included. Earlier edits in the same change apply first.`,
+        `${where}: the text to replace was found 0 times and must occur exactly once. Read the file again and copy the text exactly, spaces and line breaks included. Earlier edits in the same change apply first.`,
       );
     if (second !== undefined)
       throw new SiteError(
         "invalid",
-        `${where}: oldText was found 2 times or more and must occur exactly once. Add the lines around it until only one place matches.`,
+        `${where}: the text to replace was found 2 times or more and must occur exactly once. Add the lines around it until only one place matches.`,
       );
     text = text.slice(0, at) + newText + text.slice(at + oldText.length);
   });
