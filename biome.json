@@ -17,7 +17,8 @@
       "!.claude-plugin",
       "!.agents",
       "!**/*.md",
-      "!**/scripts/standard.mjs"
+      "!**/scripts/standard.mjs",
+      "!**/scripts/bench.mjs"
     ]
   },
   "formatter": {
