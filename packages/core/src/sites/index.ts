@@ -123,13 +123,17 @@ export function createSites(context: Context): SitesService {
       const site = await open(context, actor, siteId, moving ? "owner" : "editor");
       const name = input.name === undefined ? site.name : checkName(input.name);
       const slug = input.slug === undefined ? site.slug : checkSlug(input.slug);
+      // Only what is new is written: a colleague may be changing the other one right now.
+      const changed = { ...(name !== site.name && { name }), ...(slug !== site.slug && { slug }) };
+      if (!Object.keys(changed).length) return site;
       const at = ports.now().toISOString();
       await guarded(
         control,
         [
-          ...(slug === site.slug ? [] : [slugIsFree(slug)]),
-          sql`UPDATE sites SET name = ${name}, slug = ${slug}, updated_at = ${at} WHERE id = ${site.id}`,
-          logged(site.id, at, attribute(actor, site.role), "site.renamed", { name, slug }),
+          ...(changed.slug === undefined ? [] : [slugIsFree(slug)]),
+          sql`UPDATE sites SET name = COALESCE(${changed.name ?? null}, name),
+            slug = COALESCE(${changed.slug ?? null}, slug), updated_at = ${at} WHERE id = ${site.id}`,
+          logged(site.id, at, attribute(actor, site.role), "site.renamed", changed),
         ],
         () => slugTaken(slug),
       );

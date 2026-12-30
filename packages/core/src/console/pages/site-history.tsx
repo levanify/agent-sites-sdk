@@ -102,7 +102,12 @@ function describe({ action, detail }: ActivityEntry): string {
     case "site.imported":
       return detail.from ? `imported it from an export of ${detail.from}` : "imported its files";
     case "site.renamed":
-      return `named it ${detail.name}, at the address ${detail.slug}`;
+      return [
+        detail.name !== undefined && `named it ${detail.name}`,
+        detail.slug !== undefined && `gave it the address ${detail.slug}`,
+      ]
+        .filter(Boolean)
+        .join(" and ");
     case "site.trashed":
       return "moved it to trash";
     case "site.restored":

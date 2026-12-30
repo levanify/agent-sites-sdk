@@ -235,7 +235,8 @@ export interface UncheckedSites {
 export interface ActivityDetails {
   "site.created": { name: string; slug: string };
   "site.imported": { from: string | null; documents: number };
-  "site.renamed": { name: string; slug: string };
+  /** What was changed of the two. */
+  "site.renamed": { name?: string; slug?: string };
   "site.trashed": object;
   "site.restored": object;
   "version.committed": { version: number; files: number };
