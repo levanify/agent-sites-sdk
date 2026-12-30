@@ -14,7 +14,7 @@ import type { SiteWithRole, Version } from "../../contracts.ts";
 import { SiteError } from "../../errors.ts";
 import { findFile, typeOf } from "../../http/files.ts";
 import { readData } from "../../http/site-data.ts";
-import { PREVIEW_HTML, PREVIEW_URI } from "../preview/generated.ts";
+import { PREVIEW_HTML, PREVIEW_URI } from "../preview/generated/view.ts";
 import type { PreviewFiles } from "../preview/shared.ts";
 import { type Call, dataContext, openSite, READ, siteInput, tool, untrusted } from "../tool.ts";
 

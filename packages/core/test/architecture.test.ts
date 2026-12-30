@@ -79,7 +79,7 @@ function problemsOf(files: Files): string[] {
 async function sources(): Promise<Files> {
   const files: Files = new Map();
   for await (const path of glob("{packages,targets}/*/src/**/*.{ts,tsx}", { cwd: ROOT }))
-    if (!/generated\.ts$/.test(path)) files.set(path, readFileSync(join(ROOT, path), "utf8"));
+    if (!/\/generated\//.test(path)) files.set(path, readFileSync(join(ROOT, path), "utf8"));
   return files;
 }
 

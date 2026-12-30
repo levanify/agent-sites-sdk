@@ -3,6 +3,7 @@ import { asUser } from "../actors.ts";
 import { expected, SiteError } from "../errors.ts";
 import { requireSameOrigin } from "../http/respond.ts";
 import type { Context } from "../platform.ts";
+import { SHARE_JS } from "./generated/share.ts";
 import { errorPage, type PageUser, SHARE_SCRIPT } from "./layout.tsx";
 import { connectPage } from "./pages/connect.tsx";
 import { dataPage } from "./pages/data.tsx";
@@ -10,7 +11,6 @@ import { doorPage, importPage, reportsPage, trashPage } from "./pages/other.tsx"
 import type { PageHandler } from "./pages/shared.tsx";
 import { sitePage } from "./pages/site.tsx";
 import { sitesPage } from "./pages/sites.tsx";
-import { SHARE_JS } from "./share.generated.ts";
 
 const FIXED: Record<string, PageHandler> = {
   "/": sitesPage,
