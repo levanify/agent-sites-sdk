@@ -53,7 +53,7 @@ export function readSettings(env: Env): Settings {
     port,
     trustProxy: env.TRUST_PROXY === "1",
     dataDir,
-    databaseUrl: env.DATABASE_URL || undefined,
+    ...(env.DATABASE_URL && { databaseUrl: env.DATABASE_URL }),
     blobs: readBlobs(env),
     madeOwnerKey,
   };
@@ -96,7 +96,7 @@ function readBlobs(env: Env): BlobSettings {
         kind,
         bucket: need(env, "S3_BUCKET", "the bucket for site files, because BLOBS=s3"),
         region: need({ S3_REGION: env.S3_REGION || env.AWS_REGION }, "S3_REGION", "as us-east-1"),
-        endpoint: env.S3_ENDPOINT || undefined,
+        ...(env.S3_ENDPOINT && { endpoint: env.S3_ENDPOINT }),
       };
     case "azure":
       return {

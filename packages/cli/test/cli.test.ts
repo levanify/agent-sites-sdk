@@ -36,7 +36,7 @@ let cli: ReturnType<typeof shell>;
 const servers: TestServer[] = [];
 
 beforeAll(async () => {
-  const built = await run(process.execPath, ["--experimental-strip-types", "build.ts"], {
+  const built = await run(process.execPath, ["build.ts"], {
     cwd: PACKAGE,
   });
   expect(built.code, built.err).toBe(0);

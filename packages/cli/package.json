@@ -15,7 +15,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "build": "node --experimental-strip-types build.ts && chmod +x dist/cli.js"
+    "build": "node build.ts && chmod +x dist/cli.js"
   },
   "devDependencies": {
     "@agent-sites/core": "workspace:*",

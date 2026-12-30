@@ -63,7 +63,7 @@ export function awsCredentials(env: NodeJS.ProcessEnv): S3Options["credentials"]
     const fixed = {
       accessKeyId: AWS_ACCESS_KEY_ID,
       secretAccessKey: AWS_SECRET_ACCESS_KEY,
-      sessionToken: AWS_SESSION_TOKEN || undefined,
+      ...(AWS_SESSION_TOKEN && { sessionToken: AWS_SESSION_TOKEN }),
     };
     return async () => fixed;
   }
@@ -91,7 +91,7 @@ export function awsCredentials(env: NodeJS.ProcessEnv): S3Options["credentials"]
     const value = {
       accessKeyId: body.AccessKeyId as string,
       secretAccessKey: body.SecretAccessKey as string,
-      sessionToken: body.Token,
+      ...(body.Token && { sessionToken: body.Token }),
     };
     current = { value, expires: Date.parse(body.Expiration as string) };
     return value;

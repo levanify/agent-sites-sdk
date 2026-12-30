@@ -17,7 +17,7 @@ a server only you can reach.
 
 ## On your machine
 
-You need Node 22.19 or later and pnpm (`corepack enable` gives you pnpm).
+You need Node 26 or later and pnpm (`npm install --global pnpm@10.11.1`).
 
 ```sh
 pnpm install

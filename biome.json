@@ -15,7 +15,8 @@
       "!packages/cli/plugin",
       "!.claude-plugin",
       "!.agents",
-      "!**/*.md"
+      "!**/*.md",
+      "!**/scripts/standard.mjs"
     ]
   },
   "formatter": {
@@ -27,19 +28,24 @@
     "rules": {
       "nursery": {
         "noFloatingPromises": "error",
-        "noMisusedPromises": "error"
+        "noMisusedPromises": "error",
+        "useExhaustiveSwitchCases": "error"
       },
       "suspicious": {
-        "noImportCycles": "error"
+        "noImportCycles": "error",
+        "noExplicitAny": "error"
       },
       "correctness": {
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error",
         "useImportExtensions": {
           "level": "error",
           "options": {
             "forceJsExtensions": false
           }
         }
-      }
+      },
+      "style": { "noNonNullAssertion": "error" }
     }
   },
   "overrides": [

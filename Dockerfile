@@ -1,10 +1,11 @@
 # By digest, so the same commit always builds on the same base. For security fixes, take the new digest
-# of node:24-alpine from https://hub.docker.com/_/node/tags now and then.
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
+# of node:26-alpine from https://hub.docker.com/_/node/tags now and then.
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS base
 
 FROM base AS build
 WORKDIR /app
-RUN corepack enable
+COPY package.json .
+RUN npm install --global "$(node -p 'require("./package.json").packageManager')"
 COPY . .
 RUN pnpm install --frozen-lockfile --filter agent-sites-sdk --filter "@agent-sites/node..." \
  && pnpm --filter @agent-sites/node build

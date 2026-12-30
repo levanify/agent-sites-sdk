@@ -204,7 +204,7 @@ function readCondition(field: string, condition: Condition): Promise<Comparison[
           sql: `${isExact || time ? value : `substr(${value}, 1, ${SORT_KEY_LENGTH})`} ${operator} ?`,
           params: [key],
         }),
-        equalTo: name === "eq" ? key : undefined,
+        ...(name === "eq" && { equalTo: key }),
       };
     }),
   );

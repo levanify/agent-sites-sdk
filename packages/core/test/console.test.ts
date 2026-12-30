@@ -22,8 +22,14 @@ function post(
   const body = new URLSearchParams();
   for (const [name, value] of Object.entries(fields))
     for (const each of [value].flat()) body.append(name, each);
-  const headers = origin === null ? undefined : { origin };
-  return handleConsole(context, new Request(ORIGIN + path, { method: "POST", body, headers }));
+  return handleConsole(
+    context,
+    new Request(ORIGIN + path, {
+      method: "POST",
+      body,
+      ...(origin !== null && { headers: { origin } }),
+    }),
+  );
 }
 
 describe("getting in", () => {

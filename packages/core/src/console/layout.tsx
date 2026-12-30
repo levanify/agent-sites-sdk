@@ -132,7 +132,7 @@ export function Page({ title, user, nonce, tab, narrow, shares, children }: Page
   );
 }
 
-function Navigation({ user, tab }: { user: PageUser; tab?: Tab }) {
+function Navigation({ user, tab }: { user: PageUser; tab?: Tab | undefined }) {
   const links: [Tab, string, string][] = [
     ["sites", "/", "Sites"],
     ["connect", "/connect", "Agents"],

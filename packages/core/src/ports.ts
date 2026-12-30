@@ -8,7 +8,7 @@ export type SqlValue = string | number | null;
 export interface Statement {
   /** Uses `?` for parameters. At most 100 parameters, which is Cloudflare D1's limit. */
   sql: string;
-  params?: SqlValue[];
+  params?: SqlValue[] | undefined;
 }
 
 export interface SqlResult<Row = Record<string, SqlValue>> {

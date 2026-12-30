@@ -5,7 +5,7 @@ site format, open an issue first: the format has to mean the same on every serve
 
 ## Set up
 
-Node 22.19 or later and pnpm. Docker is needed only for the tests against Postgres, S3 and Azure
+Node 26 or later and pnpm (`npm install --global pnpm@10.11.1`). Docker is needed only for the tests against Postgres, S3 and Azure
 storage, and for the infrastructure modules.
 
 ```sh

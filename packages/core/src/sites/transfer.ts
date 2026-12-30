@@ -172,7 +172,7 @@ export function createTransfer(context: Context): TransferService {
   async function downloadable(
     actor: Person,
     siteId: string,
-    input: { version?: number; includeData: boolean },
+    input: { version?: number | undefined; includeData: boolean },
   ) {
     const { sites } = services;
     const site = await sites.get(actor, siteId, input.includeData ? "editor" : "viewer");

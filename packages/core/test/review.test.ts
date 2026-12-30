@@ -8,7 +8,7 @@ test("delegated publication is tied to a person, destination, draft and live ver
   const first = { draft: 1, live: null };
   await expect(sites.publish(agent, id, 1)).rejects.toMatchObject({ code: "invalid" });
   await expect(sites.publish(agent, id, 1, first)).rejects.toMatchObject({ code: "conflict" });
-  await expect(sites.approvePublication(ann, id, 1, null, url + "other")).rejects.toMatchObject({
+  await expect(sites.approvePublication(ann, id, 1, null, `${url}other`)).rejects.toMatchObject({
     code: "conflict",
   });
   await sites.approvePublication(ann, id, 1, null, url);

@@ -77,8 +77,8 @@ export function Act({
 }: {
   action: string;
   values?: Record<string, string | number>;
-  look?: "main" | "danger" | "text";
-  confirm?: string;
+  look?: "main" | "danger" | "text" | undefined;
+  confirm?: string | undefined;
   /** For screen readers, when the visible words repeat down a list. */
   label?: string;
   children: Child;

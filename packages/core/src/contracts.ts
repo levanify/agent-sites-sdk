@@ -140,7 +140,7 @@ export interface PublishResult {
 export interface NewSite {
   name: string;
   /** Null for one that belongs to its maker alone. */
-  organization?: string | null;
+  organization?: string | null | undefined;
 }
 
 export interface SitesService {
@@ -291,13 +291,13 @@ export type Scalar = string | number | boolean | null;
 export type Condition =
   | Scalar
   | {
-      eq?: Scalar;
-      ne?: Scalar;
-      gt?: Scalar;
-      gte?: Scalar;
-      lt?: Scalar;
-      lte?: Scalar;
-      in?: Scalar[];
+      eq?: Scalar | undefined;
+      ne?: Scalar | undefined;
+      gt?: Scalar | undefined;
+      gte?: Scalar | undefined;
+      lt?: Scalar | undefined;
+      lte?: Scalar | undefined;
+      in?: Scalar[] | undefined;
     };
 
 /**
@@ -308,13 +308,13 @@ export type Condition =
  * `nextCursor` tells whether there is more.
  */
 export interface Query {
-  where?: Record<string, Condition>;
+  where?: Record<string, Condition> | undefined;
   /** Default `createdAt`. */
-  orderBy?: string;
-  direction?: "asc" | "desc";
+  orderBy?: string | undefined;
+  direction?: "asc" | "desc" | undefined;
   /** Default 50, at most LIMITS.pageSize. */
-  limit?: number;
-  cursor?: string;
+  limit?: number | undefined;
+  cursor?: string | undefined;
 }
 export interface Page {
   documents: Document[];
@@ -327,13 +327,13 @@ export interface Page {
 export type Write =
   /** Without `id` the host makes one. With `id`, a second create of the same id is a conflict, so
    * a client that picks the id can retry safely. */
-  | { op: "create"; collection: string; id?: string; data: DocumentData }
+  | { op: "create"; collection: string; id?: string | undefined; data: DocumentData }
   /** Top-level merge; a field set to null is stored as null. */
-  | { op: "update"; collection: string; id: string; data: DocumentData; rev?: number }
-  | { op: "replace"; collection: string; id: string; data: DocumentData; rev?: number }
+  | { op: "update"; collection: string; id: string; data: DocumentData; rev?: number | undefined }
+  | { op: "replace"; collection: string; id: string; data: DocumentData; rev?: number | undefined }
   /** Create, or replace the whole document if it exists. Safe to repeat. */
   | { op: "upsert"; collection: string; id: string; data: DocumentData }
-  | { op: "delete"; collection: string; id: string; rev?: number };
+  | { op: "delete"; collection: string; id: string; rev?: number | undefined };
 
 /** What the data service needs to know about where a request comes from. */
 export interface DataContext {
@@ -437,7 +437,7 @@ export interface TransferService {
   createDownload(
     actor: AgentActor | UserActor,
     siteId: string,
-    input: { version?: number; includeData: boolean },
+    input: { version?: number | undefined; includeData: boolean },
   ): Promise<{ url: string; expiresAt: string }>;
   /**
    * Accepts a .tar.gz of a plain folder or of an export. Data in an export is ignored here.

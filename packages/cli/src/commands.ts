@@ -65,7 +65,7 @@ export async function login(
   };
 }
 
-export async function list(options: { server?: string }): Promise<Output> {
+export async function list(options: { server?: string | undefined }): Promise<Output> {
   const server = await connect(options.server);
   const { sites } = await server.tool<{ sites: SiteInfo[] }>("list_sites");
   const width = Math.max(0, ...sites.map((site) => site.slug.length));
@@ -89,7 +89,7 @@ export async function list(options: { server?: string }): Promise<Output> {
 export async function pull(
   site: string,
   folder: string | undefined,
-  options: { server?: string; data?: boolean },
+  options: { server?: string | undefined; data?: boolean | undefined },
 ): Promise<Output> {
   const known = folder ? await readLinkIfAny(folder) : null;
   const server = await connect(options.server ?? known?.server);
@@ -167,7 +167,7 @@ const DATA = ".agent-sites/data";
 
 export async function push(
   folder: string,
-  options: { message?: string; publish?: boolean },
+  options: { message?: string | undefined; publish?: boolean | undefined },
 ): Promise<Output> {
   const link = await needLink(folder);
   const server = await connect(link.server);
@@ -249,7 +249,7 @@ const describePublished = (published: Published) =>
 
 export async function create(
   folder: string,
-  options: { server?: string; name?: string; starter?: string },
+  options: { server?: string | undefined; name?: string | undefined; starter?: string | undefined },
 ): Promise<Output> {
   const kind = await kindOf(folder);
   if (kind === "file")
@@ -296,7 +296,7 @@ export async function create(
 export async function exportSite(
   site: string,
   file: string | undefined,
-  options: { server?: string },
+  options: { server?: string | undefined },
 ): Promise<Output> {
   const server = await connect(options.server);
   const bytes = await server.download(site, true);
@@ -330,7 +330,12 @@ export async function exportSite(
 
 export async function importSite(
   path: string,
-  options: { server?: string; name?: string; data?: string; collection?: string },
+  options: {
+    server?: string | undefined;
+    name?: string | undefined;
+    data?: string | undefined;
+    collection?: string | undefined;
+  },
 ): Promise<Output> {
   if (Boolean(options.data) !== Boolean(options.collection))
     throw new UsageError(
@@ -393,7 +398,7 @@ async function sendNew(
 /** Whatever someone has: an export, a page saved from another tool, or a folder of built files. */
 async function readBundle(
   path: string,
-): Promise<{ bundle: Archive; findings: Finding[]; title?: string }> {
+): Promise<{ bundle: Archive; findings: Finding[]; title?: string | undefined }> {
   const kind = await kindOf(path);
   if (kind === "missing") throw new UsageError(`There is nothing at ${path}.`);
   if (kind === "empty") throw new UsageError(`${path} is empty.`);
@@ -499,7 +504,7 @@ export async function validate(folder: string): Promise<Output> {
 
 export async function move(
   site: string,
-  options: { server?: string; to: string; name?: string },
+  options: { server?: string | undefined; to: string; name?: string | undefined },
 ): Promise<Output> {
   const from = await connect(options.server);
   const to = await connect(options.to);

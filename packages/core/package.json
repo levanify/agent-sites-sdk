@@ -11,7 +11,7 @@
     "./testing": "./test/conformance.ts"
   },
   "scripts": {
-    "build": "node --experimental-strip-types build.ts"
+    "build": "node build.ts"
   },
   "dependencies": {
     "@agent-access/client": "file:../../vendor/agent-access-client-0.2.3.tgz",

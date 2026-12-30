@@ -26,12 +26,12 @@ test("with nothing set it runs on localhost, and keeps the keys it makes", async
   const first = readSettings({ DATA_DIR });
   expect(first).toMatchObject({
     port: 8787,
-    databaseUrl: undefined,
     blobs: { kind: "files" },
     madeOwnerKey: expect.stringMatching(/^[0-9a-f]{48}$/),
     people: { kind: "me" },
     config: { appOrigin: "http://localhost:8787", sitesHost: "localhost:8787" },
   });
+  expect(first.databaseUrl).toBeUndefined();
   const { config, madeOwnerKey } = readSettings({ DATA_DIR });
   expect({ config, madeOwnerKey }).toEqual({
     config: first.config,
