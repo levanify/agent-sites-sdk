@@ -19,7 +19,7 @@ import type {
 } from "../contracts.ts";
 import { all, first, guard, guarded, sql } from "../db/sql.ts";
 import { SiteError } from "../errors.ts";
-import { hashBytes } from "../ids.ts";
+import { hashBytes, newId } from "../ids.ts";
 import type { Context } from "../platform.ts";
 import { find } from "../search.ts";
 import { publishSources } from "../sources/schedule.ts";
@@ -105,6 +105,20 @@ export async function openForCommit(
   return site;
 }
 
+/**
+ * Before any of them is stored, so that a purge finds them if the rest fails. They cannot be deleted
+ * then and there: a commit at the same time may have stored the same file.
+ */
+export async function announceFiles({ ports }: Context, siteId: string, hashes: string[]) {
+  if (!hashes.length) return null;
+  const id = newId("files");
+  await ports.control.batch([
+    sql`INSERT INTO unsaved_files (site_id, id, hashes)
+      VALUES (${siteId}, ${id}, ${hashes.join(" ")})`,
+  ]);
+  return id;
+}
+
 /** The last step of a commit: the files are checked and their bytes are stored. */
 export async function saveVersion(
   context: Context,
@@ -113,11 +127,13 @@ export async function saveVersion(
   input: {
     baseVersion: number;
     files: Map<string, FileEntry>;
+    /** From `announceFiles`. */
+    announced: string | null;
     manifest: Manifest;
     message: string;
   },
 ): Promise<Version> {
-  const { baseVersion, files, manifest, message } = input;
+  const { baseVersion, files, announced, manifest, message } = input;
   const number = baseVersion + 1;
   const at = context.ports.now().toISOString();
   const by = attribute(actor, site.role);
@@ -130,6 +146,7 @@ export async function saveVersion(
         VALUES (${site.id}, ${number}, ${message}, ${JSON.stringify(by)},
           ${JSON.stringify(Object.fromEntries(files))}, ${JSON.stringify(manifest)}, ${files.size}, ${at})`,
       sql`UPDATE sites SET draft_version = ${number}, updated_at = ${at} WHERE id = ${site.id}`,
+      sql`DELETE FROM unsaved_files WHERE site_id = ${site.id} AND id = ${announced}`,
       logged(site.id, at, by, "version.committed", { version: number, files: files.size }),
     ],
     // Reopening it reports a site trashed in the meantime as not found.
@@ -259,6 +276,7 @@ export function createVersions(
       const bytes = added.get(siteJson.hash) ?? (await readFile(site.id, siteJson));
       const manifest = readManifest(new TextDecoder().decode(bytes));
 
+      const announced = await announceFiles(context, site.id, [...added.keys()]);
       const uploads = [...added];
       for (let i = 0; i < uploads.length; i += PARALLEL_UPLOADS)
         await Promise.all(
@@ -267,7 +285,9 @@ export function createVersions(
             .map(([hash, bytes]) => blobs.put(blobKey(site.id, hash), bytes)),
         );
 
-      return saveVersion(context, actor, site, { baseVersion, files, manifest, message });
+      return saveVersion(context, actor, site, {
+        ...{ baseVersion, files, announced, manifest, message },
+      });
     },
 
     async approvePublication(actor, siteId, draft, live, address) {

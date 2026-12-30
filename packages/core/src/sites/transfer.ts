@@ -29,7 +29,13 @@ import { open } from "./access.ts";
 import { type Archive, type ArchiveEntry, openArchive, writeArchive } from "./archive.ts";
 import { checkFiles, checkMessage, readManifest } from "./check.ts";
 import { moveToTrash } from "./trash.ts";
-import { blobKey, openForCommit, PARALLEL_UPLOADS, saveVersion } from "./versions.ts";
+import {
+  announceFiles,
+  blobKey,
+  openForCommit,
+  PARALLEL_UPLOADS,
+  saveVersion,
+} from "./versions.ts";
 
 const LINK_MINUTES = 15;
 /** A tar entry states its size first, so this much of a collection is held before it is sent. */
@@ -103,6 +109,11 @@ async function* documentsOf(archive: Archive, collection: string) {
     if (place.kind === "data" && place.collection === collection)
       yield* readDocuments(dataPath(place.collection, place.part), await bytes());
 }
+
+const entryOf = async (bytes: Uint8Array): Promise<FileEntry> => ({
+  hash: await hashBytes(bytes),
+  size: bytes.length,
+});
 
 const isManifest = (place: ArchivePlace) => place.kind === "file" && place.path === MANIFEST_PATH;
 
@@ -196,27 +207,26 @@ export function createTransfer(context: Context): TransferService {
     yield await services.sites.unchecked.readFile(siteId, entry);
   }
 
-  /** Stores the site files of an archive, holding only a few at a time. */
+  /** Stores the `files` of an archive that are not `stored` yet, holding only a few at a time. */
   async function storeFiles(
     archive: Archive,
     siteId: string,
-    stored: Set<string>,
-  ): Promise<Map<string, FileEntry>> {
-    const files = new Map<string, FileEntry>();
+    files: Map<string, FileEntry>,
+    stored: Set<string> = new Set(),
+  ) {
+    const hashes = [...files.values()].map(({ hash }) => hash);
+    const missing = new Set(hashes.filter((hash) => !stored.has(hash)));
+    const announced = await announceFiles(context, siteId, [...missing]);
     const sending = new Set<Promise<void>>();
     let held = 0;
-    for await (const { place, bytes: read } of archive.entries()) {
-      if (place.kind !== "file") continue;
-      const bytes = await read();
-      const { length: size } = bytes;
-      const hash = await hashBytes(bytes);
-      files.set(place.path, { hash, size });
-      if (stored.has(hash)) continue;
-      stored.add(hash);
+    for await (const { place, bytes } of archive.entries()) {
+      const file = place.kind === "file" && files.get(place.path);
+      if (!file || !missing.delete(file.hash)) continue;
+      const { hash, size } = file;
       while (sending.size && (sending.size >= PARALLEL_UPLOADS || held + size > HELD_BYTES))
         await Promise.race(sending);
       held += size;
-      const sent = ports.blobs.put(blobKey(siteId, hash), bytes).then(() => {
+      const sent = ports.blobs.put(blobKey(siteId, hash), await bytes()).then(() => {
         held -= size;
         sending.delete(sent);
       });
@@ -224,7 +234,7 @@ export function createTransfer(context: Context): TransferService {
       sending.add(sent);
     }
     await Promise.all(sending);
-    return files;
+    return announced;
   }
 
   async function* exportEntries(
@@ -307,12 +317,18 @@ export function createTransfer(context: Context): TransferService {
         throw new SiteError("invalid", "The archive has no files that belong to a site.");
       checkFiles(new Map([...kept, ...archive.files]));
       let manifest = base?.manifest;
-      for await (const { place, bytes } of archive.entries())
-        if (isManifest(place)) manifest = readManifest(new TextDecoder().decode(await bytes()));
+      const files = new Map<string, FileEntry>();
+      for await (const { place, bytes: read } of archive.entries()) {
+        if (place.kind !== "file") continue;
+        const bytes = await read();
+        files.set(place.path, await entryOf(bytes));
+        if (isManifest(place)) manifest = readManifest(new TextDecoder().decode(bytes));
+      }
       const stored = new Set(current.map(([, entry]) => entry.hash));
-      const files = await storeFiles(archive, site.id, stored);
+      const announced = await storeFiles(archive, site.id, files, stored);
       return saveVersion(context, actor, site, {
         baseVersion,
+        announced,
         message,
         manifest: manifest as Manifest, // checkFiles made sure that there is a site.json.
         files: new Map([...kept, ...files]),
@@ -382,13 +398,15 @@ export function createTransfer(context: Context): TransferService {
       if (inParts.length > LIMITS.importDataBytes / PART_BYTES)
         throw new SiteError("invalid", "The files in data/ are not as an export makes them.");
       const texts = { manifest: "", info: null as string | null };
+      const files = new Map<string, FileEntry>();
       let count = 0;
-      for await (const { place, bytes } of archive.entries()) {
-        if (isManifest(place)) texts.manifest = new TextDecoder().decode(await bytes());
-        if (place.kind === "info") texts.info = new TextDecoder().decode(await bytes());
+      for await (const { place, bytes: read } of archive.entries()) {
+        const bytes = await read();
+        if (place.kind === "file") files.set(place.path, await entryOf(bytes));
+        if (isManifest(place)) texts.manifest = new TextDecoder().decode(bytes);
+        if (place.kind === "info") texts.info = new TextDecoder().decode(bytes);
         if (place.kind === "data")
-          for (const _ of readDocuments(dataPath(place.collection, place.part), await bytes()))
-            count++;
+          for (const _ of readDocuments(dataPath(place.collection, place.part), bytes)) count++;
       }
       const manifest = readManifest(texts.manifest);
       const about = texts.info === null ? null : Info.safeParse(parseJson(texts.info));
@@ -405,7 +423,7 @@ export function createTransfer(context: Context): TransferService {
       });
       try {
         const ctx: DataContext = { siteId: site.id, manifest, actor, membership: "owner" };
-        const files = await storeFiles(archive, site.id, new Set());
+        const announced = await storeFiles(archive, site.id, files);
         for await (const { place, bytes } of archive.entries())
           if (place.kind === "data" && !inParts.includes(place.collection)) {
             const documents = readDocuments(dataPath(place.collection, place.part), await bytes());
@@ -416,8 +434,7 @@ export function createTransfer(context: Context): TransferService {
         await saveVersion(context, actor, site, {
           baseVersion: 0,
           message: origin ? `Imported from ${origin.slug}, version ${origin.version}` : "Imported",
-          manifest,
-          files,
+          ...{ manifest, files, announced },
         });
       } catch (error) {
         await moveToTrash(context, actor, site.id);

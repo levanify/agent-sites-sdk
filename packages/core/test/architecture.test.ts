@@ -28,6 +28,7 @@ const WRITTEN_IN: Record<string, string[]> = {
   shares: ["sites/index.ts", "sites/shares.ts", PURGE],
   site_sessions: ["sessions.ts", PURGE],
   versions: ["sites/versions.ts", PURGE],
+  unsaved_files: ["sites/versions.ts", PURGE],
   publish_reviews: ["sites/versions.ts"],
   approved_hosts: ["sites/shares.ts", PURGE],
   secrets: ["sources/secrets.ts", PURGE],
