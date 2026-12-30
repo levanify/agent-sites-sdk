@@ -74,7 +74,13 @@ export function tool<I extends z.ZodObject, O extends z.ZodObject>(
         _meta: {
           ...(maxResultChars && { "anthropic/maxResultSizeChars": maxResultChars }),
           ...(definition.ui && { ui: definition.ui }),
-          kit: { v: 1, scope, ...definition.kit },
+          kit: {
+            v: 1,
+            scope,
+            ...(name === "publish_site" && { actionVersion: 2, retry: "reconcile" }),
+            ...(name === "preview_site" && { actionVersion: 1 }),
+            ...definition.kit,
+          },
         },
       },
       async (args) => {

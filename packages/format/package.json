@@ -1,6 +1,6 @@
 {
   "name": "@agent-sites/format",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "The open site format: site.json, limits, access rules and the export archive.",
   "type": "module",
   "private": true,

@@ -30,6 +30,7 @@ export interface UserActor extends Person {
 export interface AgentActor extends Person {
   kind: "agent";
   /** Its connection, and its name for people: "Claude Code", "Codex". */
+  delegated?: boolean;
   clientId: string;
   clientName: string;
   scopes: Scope[];
@@ -175,6 +176,13 @@ export interface SitesService {
     input: { baseVersion: number; changes: FileChange[]; message: string; replaceAll?: boolean },
   ): Promise<Version>;
   /** Point visitors at a version; an older one is a rollback. Data is not rolled back. */
+  approvePublication(
+    actor: UserActor,
+    siteId: string,
+    draft: number,
+    live: number | null,
+    address: string,
+  ): Promise<void>;
   publish(
     actor: Actor,
     siteId: string,
@@ -231,6 +239,7 @@ export interface ActivityDetails {
   "site.trashed": object;
   "site.restored": object;
   "version.committed": { version: number; files: number };
+  "version.approved": { version: number };
   "version.published": { version: number; previous: number | null };
   /** `name` as people saw it then. `role` is null when access was taken away. */
   "sharing.changed": { principal: Principal; name: string; role: Role | null };

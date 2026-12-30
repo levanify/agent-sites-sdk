@@ -1,6 +1,6 @@
 {
   "name": "@agent-sites/core",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Everything that must behave the same on every cloud.",
   "type": "module",
   "private": true,
@@ -14,7 +14,7 @@
     "build": "node --experimental-strip-types build.ts"
   },
   "dependencies": {
-    "@agent-access/client": "file:../../vendor/agent-access-client-0.1.0-730d183.tgz",
+    "@agent-access/client": "file:../../vendor/agent-access-client-0.2.3.tgz",
     "@agent-sites/client": "workspace:*",
     "@agent-sites/format": "workspace:*",
     "@modelcontextprotocol/server": "2.6.0",

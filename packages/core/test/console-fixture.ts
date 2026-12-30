@@ -232,6 +232,9 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
     },
     listTrash: async () =>
       scenario === "empty" ? [] : [site("site_old", "garden-plan", "Garden plan", {})],
+    approvePublication: async (_actor, id, draft, live, address) => {
+      called("approvePublication", id, draft, live, address);
+    },
     publish: async (_actor, id, number) => {
       called("publish", id, number);
       return {

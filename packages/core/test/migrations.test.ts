@@ -6,7 +6,7 @@ import { memorySql } from "./support.ts";
 
 /** Steps that servers out there have applied, by the first characters of their SHA-256. */
 const SHIPPED: Record<Schema, string[]> = {
-  control: ["68f5defd6fd1bfb2"],
+  control: ["68f5defd6fd1bfb2", "ab67a34e08ab1c56"],
   site_data: ["504bccd9fcc9cdbc"],
 };
 
