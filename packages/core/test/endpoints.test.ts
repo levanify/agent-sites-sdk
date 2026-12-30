@@ -275,9 +275,11 @@ const examples: Record<Ours, Example> = {
     /site\.renamed.*Journey/,
   ),
   "POST /sites/:id do=trash": button({ do: "trash" }, owners, /site\.trashed/),
-  "POST /sites/:id do=download": {
-    ...button({ do: "download" }, [303, 404, 303, 303, 303], /"download"/),
-  },
+  "POST /sites/:id do=download": button(
+    { do: "download" },
+    [303, 404, 303, 303, 303],
+    /"download"/,
+  ),
 
   "GET site /_sites/client.js": {
     at: () => `${SITE}/_sites/client.js`,
