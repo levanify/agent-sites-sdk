@@ -115,6 +115,30 @@ describe("working on a site from a folder", () => {
     expect(site.draftVersion).toBe(2);
   });
 
+  test("publishing a folder without changes does not undo a colleague's newer version", async () => {
+    await cli(["create", "mine", "--name", "Shared"]);
+    await cli(["pull", "shared", "theirs"]);
+    await put({ "theirs/index.html": "theirs" });
+    expect((await cli(["push", "theirs", "--publish"])).code).toBe(0);
+
+    const { code, out, err } = await cli(["push", "mine", "--publish"]);
+    expect({ code, out }).toEqual({ code: 3, out: "" });
+    expect(err).toContain("saved version 2 of shared after you took version 1");
+    expect(err).toContain("agent-sites pull shared mine");
+    expect(await json(["push", "mine", "--publish"])).toMatchObject({
+      code: 3,
+      error: { code: "conflict", currentVersion: 2, baseVersion: 1 },
+    });
+    const { sites } = server.platform.services;
+    expect((await sites.get(server.owner, "shared")).liveVersion).toBe(2);
+
+    expect((await cli(["pull", "shared", "mine"])).code).toBe(0);
+    expect(await json(["push", "mine", "--publish"])).toMatchObject({
+      code: 0,
+      published: { version: 2 },
+    });
+  });
+
   test("a push whose reply was lost is finished by the next one", async () => {
     await put({ "mine/index.html": "one", "mine/old.txt": "old" });
     await cli(["create", "mine", "--name", "Shared"]);
