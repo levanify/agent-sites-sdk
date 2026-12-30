@@ -14,9 +14,17 @@ describe("upload links", () => {
 
     const archive = await tgz(entry("new.txt"));
     const body = async () => archive;
+    // Both have been let in before the first has sent its last byte.
+    let waiting = 0;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const slowBody = async () => {
+      if (++waiting === 2) resolve();
+      await promise;
+      return archive;
+    };
     const both = await Promise.allSettled([
-      transfer.receiveUpload(token, body),
-      transfer.receiveUpload(token, body),
+      transfer.receiveUpload(token, slowBody),
+      transfer.receiveUpload(token, slowBody),
     ]);
     expect(both.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
     const lost = both.find((result) => result.status === "rejected")?.reason;
