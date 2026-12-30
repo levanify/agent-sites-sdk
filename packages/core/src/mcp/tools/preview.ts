@@ -4,7 +4,11 @@
  */
 import { CLIENT_JS } from "@agent-sites/client";
 import { MANIFEST_PATH } from "@agent-sites/format";
-import type { McpServer } from "@modelcontextprotocol/server";
+import {
+  type McpServer,
+  ResourceNotFoundError,
+  ResourceTemplate,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { SiteWithRole, Version } from "../../contracts.ts";
 import { SiteError } from "../../errors.ts";
@@ -34,21 +38,31 @@ const versionInput = z
   .optional()
   .describe("Version to show. Default: the newest, including an unpublished draft.");
 
+const ABOUT = { mimeType: MIME_TYPE, description: "Shows a site inside the chat." };
+
+/** Chats keep the address that a preview had when it was shown, and read it again. All get today's page. */
+const EARLIER = /^ui:\/\/agent-sites\/preview(-[0-9a-f]{12}\.html)?$/;
+
 export function registerPreview(server: McpServer): void {
+  const page = (uri: string) => ({
+    contents: [
+      {
+        uri,
+        mimeType: MIME_TYPE,
+        text: PREVIEW_HTML,
+        _meta: { ui: { prefersBorder: false } },
+      },
+    ],
+  });
+  server.registerResource("Site preview", PREVIEW_URI, ABOUT, () => page(PREVIEW_URI));
   server.registerResource(
-    "Site preview",
-    PREVIEW_URI,
-    { mimeType: MIME_TYPE, description: "Shows a site inside the chat." },
-    () => ({
-      contents: [
-        {
-          uri: PREVIEW_URI,
-          mimeType: MIME_TYPE,
-          text: PREVIEW_HTML,
-          _meta: { ui: { prefersBorder: false } },
-        },
-      ],
-    }),
+    "Site preview, as earlier chats know it",
+    new ResourceTemplate("ui://agent-sites/{page}", { list: undefined }),
+    ABOUT,
+    ({ href }) => {
+      if (!EARLIER.test(href)) throw new ResourceNotFoundError(href);
+      return page(href);
+    },
   );
 }
 
