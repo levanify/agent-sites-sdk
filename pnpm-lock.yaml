@@ -134,7 +134,7 @@ importers:
 packages:
 
   '@agent-access/client@file:vendor/agent-access-client-0.3.0.tgz':
-    resolution: {integrity: sha512-Xor2sOpqP5U8G4ktre7O9HY5OtNFNIf7FwYPcTjmUzS3sUIuz2QjXYUFZnt65m08ntT9LXGb3waNzUpXSc702Q==, tarball: file:vendor/agent-access-client-0.3.0.tgz}
+    resolution: {integrity: sha512-6XjXEjbD81FsNDtFKkz92wsDPwJPiGt06gP780Nq04aQSawNTZFv3eDr5hZnCiPa+uXY4W8KxIksemjxP8pmSw==, tarball: file:vendor/agent-access-client-0.3.0.tgz}
     version: 0.3.0
 
   '@agent-kit/product@file:vendor/agent-kit-product-0.1.0.tgz':
