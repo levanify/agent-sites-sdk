@@ -134,11 +134,11 @@ importers:
 packages:
 
   '@agent-access/client@file:vendor/agent-access-client-0.3.0.tgz':
-    resolution: {integrity: sha512-qJ5TNheuHs1rmib6an8eCg3y1rZ5dw9EuTrv5vFt/XrOhdWsSUCDt1XcIXjOGtkW69dRtWqDmOFsAOssyb4+2w==, tarball: file:vendor/agent-access-client-0.3.0.tgz}
+    resolution: {integrity: sha512-Xor2sOpqP5U8G4ktre7O9HY5OtNFNIf7FwYPcTjmUzS3sUIuz2QjXYUFZnt65m08ntT9LXGb3waNzUpXSc702Q==, tarball: file:vendor/agent-access-client-0.3.0.tgz}
     version: 0.3.0
 
   '@agent-kit/product@file:vendor/agent-kit-product-0.1.0.tgz':
-    resolution: {integrity: sha512-5lKfGKki9/hUtXBfik5F4czgtUWhH3dhGhXKd/CxpOH/SaseW5DOGaGf8c+CiYm6B492Io3/ks89dX4UCF2z+g==, tarball: file:vendor/agent-kit-product-0.1.0.tgz}
+    resolution: {integrity: sha512-mnRGNPwuzedii6IGDYcBWswqmis62+ZObtmwU7PXQnNNGnpwhzD+tFruVyLNtGaFGC+9eXjoL8bXnPRKJMEq8A==, tarball: file:vendor/agent-kit-product-0.1.0.tgz}
     version: 0.1.0
 
   '@azure/abort-controller@2.2.0':
