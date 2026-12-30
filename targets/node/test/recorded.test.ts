@@ -10,7 +10,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { startServer } from "../src/server.ts";
 import { readSettings } from "../src/settings.ts";
 
-test("a server that stops first tells Agent Access what agents did", async () => {
+test("agents learn where to sign in, and a server that stops first tells Agent Access what agents did", async () => {
   const told: unknown[] = [];
   /** An Agent Access that knows one agent, and takes its time to write down what that did. */
   const access = createServer(async (request, response) => {
@@ -59,9 +59,16 @@ test("a server that stops first tells Agent Access what agents did", async () =>
     AGENT_ACCESS_URL: `http://127.0.0.1:${(access.address() as AddressInfo).port}`,
   });
   const server = await startServer(settings);
+  const app = `http://localhost:${port}`;
+  // agents learn where to sign in from here.
+  const { headers } = await fetch(`${app}/mcp`, { method: "POST" });
+  const about = /resource_metadata="([^"]+)"/.exec(headers.get("www-authenticate") ?? "")?.[1];
+  expect(about).toBe(`${app}/.well-known/oauth-protected-resource/mcp`);
+  expect(await (await fetch(about ?? "")).json()).toMatchObject({ resource: `${app}/mcp` });
+
   const client = new Client({ name: "test", version: "1" });
   await client.connect(
-    new StreamableHTTPClientTransport(new URL(`http://localhost:${port}/mcp`), {
+    new StreamableHTTPClientTransport(new URL(`${app}/mcp`), {
       requestInit: { headers: { authorization: "Bearer token" } },
     }),
   );

@@ -1,0 +1,148 @@
+{
+  "endpoints": {
+    "GET /healthz": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /mcp": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "OPTIONS /mcp": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /.well-known/oauth-protected-resource/mcp": [
+      "targets/node/test/recorded.test.ts: agents learn where to sign in"
+    ],
+    "GET /transfer/:token": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "PUT /transfer/:token": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /transfer/:token": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /transfer/import": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /open/:site": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /open/:site": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /sites/:id/sharing": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id/sharing": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "DELETE /sites/:id/sharing": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /share.js": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /connect": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /reports": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /trash": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /trash": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /import": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /import": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /sites/:id": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET /sites/:id/data/:collection": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=approve-agent": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=publish": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=open": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=close": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=allow-host": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=remove-host": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=refresh": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=secret": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=delete-secret": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=rename": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=trash": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST /sites/:id do=download": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /_sites/client.js": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /_sites/signin": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /_sites/session": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST site /_sites/signout": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /_sites/report": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST site /_sites/report": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /_sites/me": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "POST site /_sites/data": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /_sites/data/:collection": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /_sites/data/:collection/:id": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET site /:file": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "GET draft /:file": [
+      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    ],
+    "/access/*": [
+      "packages/core/test/journey.ts: the owner key signs in, a wrong one does not"
+    ]
+  }
+}
