@@ -1,4 +1,5 @@
 /** Whole sites in and out: short-lived links for an agent's shell, exports and imports. */
+import type { Principal } from "@agent-access/client";
 import {
   ARCHIVE,
   type ArchivedDocument,
@@ -37,8 +38,10 @@ const PART_BYTES = 4 * 1024 * 1024;
 const HELD_BYTES = LIMITS.fileBytes;
 
 type Person = AgentActor | UserActor;
-/** The agent a link was made by, stored without the person it acts for. */
-type Agent = Pick<AgentActor, "clientId" | "clientName" | "scopes" | "organization">;
+/** The agent a link was made by, with what it could be let in by then. */
+type Agent = Pick<AgentActor, "clientId" | "clientName" | "scopes" | "organization"> & {
+  principals: Principal[];
+};
 type UploadInput = Parameters<TransferService["createUpload"]>[2];
 interface DownloadInput {
   version: number;
@@ -121,6 +124,7 @@ export function createTransfer(context: Context): TransferService {
             clientName: actor.clientName,
             scopes: actor.scopes,
             organization: actor.organization,
+            principals: actor.identity.principals,
           }
         : null;
     const now = ports.now();
@@ -164,8 +168,16 @@ export function createTransfer(context: Context): TransferService {
         "forbidden",
         "Whoever made this link signed out or was removed, so it no longer works. Ask for a new one.",
       );
-    const user = asUser(identity);
-    return agent ? ({ ...user, ...agent, kind: "agent" } satisfies AgentActor) : user;
+    if (!agent) return asUser(identity);
+    // The person can do more than their agent, in other organizations and with what is theirs alone.
+    const { principals, ...made } = agent;
+    const its = new Set(principals);
+    const narrowed = {
+      ...identity,
+      organizations: identity.organizations.filter(({ id }) => id === agent.organization),
+      principals: identity.principals.filter((principal) => its.has(principal)),
+    };
+    return { ...asUser(narrowed), ...made, kind: "agent" } satisfies AgentActor;
   }
 
   /** Viewers get what visitors get: the live version, without data or site.json. */
