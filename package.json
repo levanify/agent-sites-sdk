@@ -13,7 +13,8 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
-    "check": "node scripts/standard.mjs && pnpm run lint && pnpm run typecheck && pnpm run test",
+    "bench": "node scripts/bench.mjs sh -c 'pnpm --filter @agent-sites/node build >&2 && node evals/changes.ts'",
+    "check": "node scripts/standard.mjs && node scripts/bench.mjs --check && pnpm run lint && pnpm run typecheck && pnpm run test",
     "dev": "pnpm --filter @agent-sites/node dev"
   },
   "devDependencies": {

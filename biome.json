@@ -18,7 +18,8 @@
       "!.agents",
       "!**/*.md",
       "!**/scripts/standard.mjs",
-      "!**/scripts/bench.mjs"
+      "!**/scripts/bench.mjs",
+      "!evals/baselines"
     ]
   },
   "formatter": {

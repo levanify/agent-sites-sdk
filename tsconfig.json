@@ -32,6 +32,7 @@
     "targets/*/src",
     "targets/*/test",
     "*.ts",
-    "scripts/*.ts"
+    "scripts/*.ts",
+    "evals"
   ]
 }
