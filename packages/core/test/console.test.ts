@@ -235,6 +235,16 @@ describe("one site", () => {
   });
 
   it.each([
+    [
+      {
+        do: "approve-agent",
+        version: "5",
+        live: "4",
+        address: "https://quarterly-numbers.sites.example.org",
+      },
+      "approved",
+      ["approvePublication", "site_trip", 5, 4, "https://quarterly-numbers.sites.example.org"],
+    ],
     [{ do: "publish", version: "5" }, "published", ["publish", "site_trip", 5]],
     [{ do: "open" }, "opened", ["share", "site_trip", { principal: "everyone", role: "viewer" }]],
     [{ do: "close" }, "closed", ["unshare", "site_trip", "everyone"]],
