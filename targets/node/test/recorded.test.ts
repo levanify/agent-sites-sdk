@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -74,8 +74,17 @@ test("agents learn where to sign in, and a server that stops first tells Agent A
   );
   await client.callTool({ name: "list_sites", arguments: {} });
   await client.close();
+  // The rest of this request never comes. A container is killed ten seconds after it is asked to end.
+  const half = connect(port, "localhost").on("error", () => {});
+  onTestFinished(() => void half.destroy());
+  await once(half, "connect");
+  half.write("POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\n{");
+  // An answer to what came later: the half was read.
+  await fetch(about ?? "");
+  const asked = performance.now();
   await server.close();
+  expect(performance.now() - asked).toBeLessThan(8_000);
   expect(told).toMatchObject([
     { action: "list_sites", outcome: "ok", person: "usr_ann", connection: "con_1" },
   ]);
-});
+}, 20_000);

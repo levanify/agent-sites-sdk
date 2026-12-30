@@ -9,6 +9,8 @@ import type { Settings } from "./settings.ts";
 import { openSqlite } from "./sqlite.ts";
 
 const TICK_MS = 60_000;
+/** The other half of a request may never come, and Docker kills a container ten seconds after asking it to stop. */
+const PATIENCE_MS = 3_000;
 
 export interface RunningServer {
   port: number;
@@ -72,9 +74,11 @@ export async function startServer(settings: Settings): Promise<RunningServer> {
       clearTimeout(timer);
       // Otherwise a connection that has just been answered stays open for minutes, and so do we.
       server.keepAliveTimeout = 1;
+      const late = setTimeout(() => server.closeAllConnections(), PATIENCE_MS);
       await new Promise((resolve) => server.close(resolve));
-      await ticking;
-      await Promise.all([...deferred, settings.people.recorded()]);
+      clearTimeout(late);
+      await Promise.all([ticking, settings.people.recorded()]);
+      await Promise.all(deferred);
       await db.close();
     },
   };
