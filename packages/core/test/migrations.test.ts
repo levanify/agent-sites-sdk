@@ -39,3 +39,11 @@ test("an upgrade keeps every row, and several servers may do it at once", async 
   const steps = await all(db, sql`SELECT step FROM migrations WHERE name = 'control'`);
   expect(steps).toHaveLength(MIGRATIONS.control.length);
 });
+
+test("of two servers that take the same step at once, one does it", async () => {
+  const db = memorySql();
+  // Unlike a table that is made twice, nothing in the step itself would stop the second one.
+  const steps = [["CREATE TABLE IF NOT EXISTS seen (at TEXT)", "INSERT INTO seen VALUES ('now')"]];
+  await Promise.all([migrate(db, "control", steps), migrate(db, "control", steps)]);
+  expect(await all(db, sql`SELECT * FROM seen`)).toHaveLength(1);
+});

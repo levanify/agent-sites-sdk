@@ -149,11 +149,18 @@ describe("opening a private site", () => {
     test.addMember(site, "mallory", "viewer");
     const mallory = await actor(test.people, test.personOf("mallory").id);
     const code = await test.services.sessions.createCode(mallory, site.id);
-    const victim = await browser.once(
-      `${test.origin("trip")}/_sites/session?code=${code}&state=state_guess&return=/`,
-    );
-    expect(victim.status).toBe(400);
-    expect(victim.headers.getSetCookie()).toEqual([]);
+    const link = `${test.origin("trip")}/_sites/session?code=${code}&state=state_guess&return=/`;
+    const visit = async () => {
+      const victim = await browser.once(link);
+      expect(victim.status).toBe(400);
+      expect(victim.headers.getSetCookie()).toEqual([]);
+    };
+    await visit();
+    // Nor in the middle of signing in by itself.
+    await browser.once(`${test.origin("trip")}/_sites/signin?return=/`);
+    const { host } = new URL(link);
+    expect(browser.cookies.get(host)?.has("__Host-site_signin")).toBe(true);
+    await visit();
   });
 
   it("never lets `return` leave the origin", async () => {

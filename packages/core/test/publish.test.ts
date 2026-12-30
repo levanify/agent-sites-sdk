@@ -250,3 +250,16 @@ test("publishing without a review leaves a site alone that is trashed meanwhile"
   await expect(sites.publish(ann, id, 2)).rejects.toMatchObject({ code: "not_found" });
   expect(await row()).toMatchObject({ live_version: null });
 });
+
+test("an approval is good for one publication, also after somebody rolled back", async () => {
+  const { sites, id, url } = await world();
+  const agent = agentOf(ann, { delegated: true });
+  await sites.publish(ann, id, 1);
+  await sites.approvePublication(ann, id, 2, 1, url);
+  await sites.publish(agent, id, 2, { draft: 2, live: 1 });
+  await sites.publish(ann, id, 1);
+  await expect(sites.publish(agent, id, 2, { draft: 2, live: 1 })).rejects.toMatchObject({
+    code: "conflict",
+  });
+  expect((await sites.get(ann, id)).liveVersion).toBe(1);
+});

@@ -78,7 +78,8 @@
       "packages/core/test/tools.test.ts: is safe to send again",
       "packages/core/test/publish.test.ts: publishing needs the role, the scope, and what was reviewed: every combination",
       "packages/core/test/publish.test.ts: of two at once, publishing and %s, both see what they did",
-      "packages/core/test/properties.test.ts: after any steps by anybody, only what was allowed has happened"
+      "packages/core/test/properties.test.ts: after any steps by anybody, only what was allowed has happened",
+      "packages/core/test/publish.test.ts: an approval is good for one publication, also after somebody rolled back"
     ],
     "trash_site": [
       "packages/core/test/tools.test.ts: gives what it promises to %s clients, and Agent Access hears once of what an agent did",
@@ -305,7 +306,8 @@
       "targets/node/test/settings.test.ts: a public address is held to production rules even without NODE_ENV"
     ],
     "@agent-sites/core migrate": [
-      "packages/core/test/migrations.test.ts: an upgrade keeps every row, and several servers may do it at once"
+      "packages/core/test/migrations.test.ts: an upgrade keeps every row, and several servers may do it at once",
+      "packages/core/test/migrations.test.ts: of two servers that take the same step at once, one does it"
     ],
     "@agent-sites/core need": [
       "targets/node/test/settings.test.ts: production refuses %s and says what to set"

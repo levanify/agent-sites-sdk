@@ -19,6 +19,8 @@ describe("upload links", () => {
       transfer.receiveUpload(token, body),
     ]);
     expect(both.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const lost = both.find((result) => result.status === "rejected")?.reason;
+    expect(lost).toMatchObject({ code: "not_found", message: expect.stringContaining("used") });
     const version = both.find((result) => result.status === "fulfilled")?.value;
     expect(Object.keys(version?.files ?? {}).sort()).toEqual([
       "index.html",

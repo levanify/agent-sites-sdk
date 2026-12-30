@@ -224,6 +224,14 @@ describe("names and addresses", () => {
     expect(renamed).toMatchObject({ name: "New", slug: "newer" });
     expect(await sites.unchecked.find("mine")).toBeNull();
     expect((await sites.unchecked.find("newer"))?.id).toBe(site.id);
+
+    // An editor may give it another name, but a new address breaks everybody's links.
+    await sites.share(ann, site.id, { principal: member(bob), role: "editor" });
+    expect(await sites.rename(bob, site.id, { name: "Ours" })).toMatchObject({ name: "Ours" });
+    await expect(sites.rename(bob, site.id, { slug: "ours" })).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect((await sites.get(ann, site.id)).slug).toBe("newer");
   });
 });
 
@@ -405,6 +413,8 @@ test("publish reports access, hosts and secrets still to settle; an old version 
   await ports.control.batch([
     sql`INSERT INTO secrets (site_id, name, host, ciphertext, created_at) VALUES (${id}, 'TOKEN', 'h', 'c', 't')`,
   ]);
+  await sites.setHostApproval(ann, id, "b.example.com", true);
+  await sites.setHostApproval(ann, id, "b.example.com", false);
   const result = await sites.publish(agentOf(ann), id, 2);
   expect(result).toMatchObject({
     version: 2,
