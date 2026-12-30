@@ -233,6 +233,27 @@ describe("names and addresses", () => {
     });
     expect((await sites.get(ann, site.id)).slug).toBe("newer");
   });
+
+  test("an editor's new name and the owner's new address at once are both kept", async () => {
+    const { ports, sites, newSite, share } = await setup();
+    const { id } = await newSite();
+    await share(id, bob, "editor");
+    const { batch } = ports.control;
+    // What Bob sends was made from the site as it was before Ann's change.
+    ports.control.batch = async (statements) => {
+      if (statements.some((statement) => statement.sql.includes("UPDATE sites SET"))) {
+        ports.control.batch = batch;
+        await sites.rename(ann, id, { slug: "elsewhere" });
+      }
+      return batch(statements);
+    };
+    const renamed = await sites.rename(bob, id, { name: "Ours" });
+    expect(renamed).toMatchObject({ name: "Ours", slug: "elsewhere" });
+    expect((await sites.activity(ann, id)).map(({ detail }) => detail).slice(0, 2)).toEqual([
+      { name: "Ours" },
+      { slug: "elsewhere" },
+    ]);
+  });
 });
 
 describe("commit", () => {
