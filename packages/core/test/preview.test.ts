@@ -120,6 +120,20 @@ it("shows a site in chats that can, and gives the address to others", async () =
   ]);
 });
 
+it("a chat that kept the address of an earlier preview can still open it", async () => {
+  const { connect } = await setup();
+  const { client } = await connect(ann);
+  const { resources } = await client.listResources();
+  expect(resources).toHaveLength(1);
+  const now = await client.readResource({ uri: resources[0]?.uri ?? "" });
+  // As 0.2 and 0.4 had it.
+  for (const uri of ["ui://agent-sites/preview", "ui://agent-sites/preview-a62be325e9c8.html"]) {
+    const { contents } = await client.readResource({ uri });
+    expect(contents).toEqual(now.contents.map((page) => ({ ...page, uri })));
+  }
+  await expect(client.readResource({ uri: "ui://agent-sites/other" })).rejects.toThrow();
+});
+
 it("the preview gets the files without site.json, and data under the site's rules", async () => {
   const { connect, visitorWrites } = await setup();
   const { ok, call } = await connect(ann);
