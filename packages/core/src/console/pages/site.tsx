@@ -1,88 +1,24 @@
-import { describeAccess, type Manifest, secretsUsed } from "@agent-sites/format";
+import { describeAccess, type Manifest } from "@agent-sites/format";
 import type { Child } from "hono/jsx";
 import { atLeast } from "../../actors.ts";
-import type {
-  ActivityEntry,
-  CollectionStats,
-  SecretSummary,
-  SiteWithRole,
-  SourceStatus,
-  VersionSummary,
-} from "../../contracts.ts";
-import { SiteError } from "../../errors.ts";
+import type { SiteWithRole } from "../../contracts.ts";
 import { Field, htmlPage } from "../layout.tsx";
 import {
   Act,
-  capital,
   count,
-  done,
   Flash,
   openTo,
   type PageHandler,
   Plate,
-  redirect,
   Section,
-  text,
-  unknownForm,
   type Visit,
   When,
   who,
 } from "./shared.tsx";
-
-/** Everything the page shows, loaded for this person's role. Empty where the role may not look. */
-interface Loaded {
-  site: SiteWithRole;
-  /** Rules visitors live under now, and those of the newest version. Null before either exists. */
-  live: Manifest | null;
-  /** Null for everyone but editors, as the draft itself is. */
-  draft: Manifest | null;
-  history: VersionSummary[];
-  approved: string[];
-  stats: CollectionStats[];
-  sources: SourceStatus[];
-  /** Null for editors, who may not list them. */
-  secrets: SecretSummary[] | null;
-  activity: ActivityEntry[];
-}
-
-async function load({ services, user }: Visit, id: string): Promise<Loaded> {
-  const { sites, data, sources } = services;
-  const site = await sites.get(user, id);
-  const editor = atLeast(site.role, "editor");
-  const manifest = async (number: number | null) =>
-    number ? (await sites.readVersion(site, number)).manifest : null;
-  const [live, draft] = await Promise.all([
-    manifest(site.liveVersion),
-    editor ? manifest(site.draftVersion) : null,
-  ]);
-  const base = { site, live, draft };
-  if (!editor)
-    return {
-      ...base,
-      history: [],
-      approved: [],
-      stats: [],
-      sources: [],
-      secrets: null,
-      activity: [],
-    };
-  const [history, approved, stats, status, secrets, activity] = await Promise.all([
-    sites.history(user, site.id),
-    sites.unchecked.approvedHosts(site.id),
-    draft
-      ? data.stats({
-          siteId: site.id,
-          manifest: draft,
-          actor: user,
-          membership: site.role,
-        })
-      : Promise.resolve([]),
-    sources.status(user, site.id),
-    site.role === "owner" ? sources.listSecrets(user, site.id) : null,
-    sites.activity(user, site.id),
-  ]);
-  return { ...base, history, approved, stats, sources: status, secrets, activity };
-}
+import { change } from "./site-actions.ts";
+import { Activity, Versions } from "./site-history.tsx";
+import { declaredHosts, load, missingSecrets, type Props } from "./site-loaded.ts";
+import { Hosts, Sources } from "./site-outside.tsx";
 
 export const sitePage =
   (id: string): PageHandler =>
@@ -133,12 +69,6 @@ export const sitePage =
     });
   };
 
-interface Props {
-  page: Loaded;
-  visit: Visit;
-}
-
-/** Replaced in place when the share dialog changes it. */
 const Audience = ({ site, visit }: { site: SiteWithRole; visit: Visit }) => (
   <span data-audience>{openTo(site, visit)}</span>
 );
@@ -180,24 +110,6 @@ function Opening({ site, visit }: { site: SiteWithRole; visit: Visit }) {
 // ---------------------------------------------------------------------------------------------
 
 /** Hosts either manifest asks for: approving one before publishing avoids a broken page after. */
-const declaredHosts = ({ live, draft }: Loaded) => [
-  ...new Set([...(live?.hosts ?? []), ...(draft?.hosts ?? [])]),
-];
-
-/** Secrets the sources refer to, with the one host each is for. */
-function neededSecrets({ live, draft }: Loaded): { name: string; host: string }[] {
-  const needed = new Map<string, string>();
-  for (const manifest of [draft, live])
-    for (const source of Object.values(manifest?.sources ?? {}))
-      for (const name of secretsUsed(source)) needed.set(name, new URL(source.url).hostname);
-  return [...needed].map(([name, host]) => ({ name, host }));
-}
-
-const missingSecrets = (page: Loaded) =>
-  page.secrets
-    ? neededSecrets(page).filter(({ name }) => !page.secrets?.some((s) => s.name === name))
-    : [];
-
 function NeedsAttention({ page, visit }: Props) {
   const { site, live, draft, approved, sources } = page;
   const owner = site.role === "owner";
@@ -365,68 +277,6 @@ function Sharers({ site, visit }: { site: SiteWithRole; visit: Visit }) {
 
 // ---------------------------------------------------------------------------------------------
 
-const FIRST_VERSIONS = 6;
-
-function Versions({ page: { site, history }, visit }: Props) {
-  const track = (versions: VersionSummary[]) => (
-    <ol class="track">
-      {versions.map((version) => (
-        <li class={trackClass(version, site)}>
-          <div class="stack tight">
-            <h3>{version.message || "No description"}</h3>
-            <small>
-              Version {version.number} by {who(version.by, visit.user)},{" "}
-              <When at={version.createdAt} now={visit.now} />, {count(version.fileCount, "file")}
-            </small>
-            {version.live && <p class="live">Live: this is what visitors see</p>}
-            {!version.live && version.number === site.draftVersion && (
-              <p>
-                <a href={site.draftUrl}>Newest draft</a>
-              </p>
-            )}
-          </div>
-          {!version.live && (
-            <Act
-              action="publish"
-              values={{ version: version.number }}
-              label={`Make version ${version.number} live`}
-              confirm={
-                site.liveVersion === null
-                  ? `Publish version ${version.number}?`
-                  : `Visitors will see version ${version.number} instead of version ${site.liveVersion}. The site's data stays as it is.`
-              }
-            >
-              Make live
-            </Act>
-          )}
-        </li>
-      ))}
-    </ol>
-  );
-  return (
-    <Section id="versions" title="Versions">
-      {history.length === 0 && <p>None yet. Every change an agent makes shows up here.</p>}
-      {history.length > 0 && (
-        <p class="prose quiet">
-          Any version can be made live again. That changes the pages, not the data.
-        </p>
-      )}
-      {track(history.slice(0, FIRST_VERSIONS))}
-      {history.length > FIRST_VERSIONS && (
-        <details>
-          <summary>{count(history.length - FIRST_VERSIONS, "older version")}</summary>
-          <div class="inside">{track(history.slice(FIRST_VERSIONS))}</div>
-        </details>
-      )}
-    </Section>
-  );
-}
-
-const trackClass = (version: VersionSummary, site: SiteWithRole) =>
-  version.live ? "current" : version.number > (site.liveVersion ?? 0) ? "ahead" : undefined;
-
-// ---------------------------------------------------------------------------------------------
-
 function Data({ page: { site, draft, stats } }: Props) {
   return (
     <Section id="data" title="Data">
@@ -456,273 +306,6 @@ function Data({ page: { site, draft, stats } }: Props) {
       </ul>
     </Section>
   );
-}
-
-// ---------------------------------------------------------------------------------------------
-
-function Sources({ page, visit }: Props) {
-  const { sources, secrets } = page;
-  const missing = missingSecrets(page);
-  return (
-    <Section id="sources" title="Sources">
-      <p class="prose quiet">
-        {sources.length
-          ? "Data this server fetches for the site."
-          : "This site fetches nothing from other servers on a schedule."}
-      </p>
-      <ul class="list">
-        {sources.map((source) => (
-          <li>
-            <div class="stack tight">
-              <h3>{source.name}</h3>
-              <p>
-                <SourceState source={source} now={visit.now} />
-              </p>
-              {source.message && source.state !== "waiting" && <small>{source.message}</small>}
-            </div>
-            <Act action="refresh" values={{ source: source.name }} label={`Refresh ${source.name}`}>
-              Refresh now
-            </Act>
-          </li>
-        ))}
-      </ul>
-      {secrets && (secrets.length > 0 || missing.length > 0 || sources.length > 0) && (
-        <>
-          <h3 id="secrets">Secrets</h3>
-          <p class="prose quiet">
-            Keys the sources use. Each is sent to one host only, and nobody can read it back: not
-            you, not an agent, not the page.
-          </p>
-          {missing.map((secret) => (
-            <SecretForm {...secret} />
-          ))}
-          <ul class="list">
-            {secrets.map((secret) => (
-              <li>
-                <div>
-                  <h3>{secret.name}</h3>
-                  <small>
-                    For {secret.host}, entered <When at={secret.createdAt} now={visit.now} />
-                  </small>
-                </div>
-                <Act
-                  action="delete-secret"
-                  values={{ name: secret.name }}
-                  look="text"
-                  label={`Delete ${secret.name}`}
-                  confirm={`Delete ${secret.name}? Sources that use it stop working until you enter it again.`}
-                >
-                  Delete
-                </Act>
-                <details class="wide">
-                  <summary>Replace {secret.name}</summary>
-                  <div class="inside">
-                    <SecretForm name={secret.name} host={secret.host} />
-                  </div>
-                </details>
-              </li>
-            ))}
-          </ul>
-          <details>
-            <summary>Add another secret</summary>
-            <div class="inside">
-              <SecretForm />
-            </div>
-          </details>
-        </>
-      )}
-    </Section>
-  );
-}
-
-function SourceState({ source, now }: { source: SourceStatus; now: Date }) {
-  const next = source.nextRunAt && (
-    <>
-      {" "}
-      Next: <When at={source.nextRunAt} now={now} />.
-    </>
-  );
-  const last = source.lastRunAt && <When at={source.lastRunAt} now={now} />;
-  switch (source.state) {
-    case "never_run":
-      return <>Has not run yet.{next}</>;
-    case "ok":
-      return (
-        <>
-          <span class="live">Working.</span> Refreshed {last}.{next}
-        </>
-      );
-    case "failed":
-      return (
-        <>
-          <span class="failed">Failed</span> {last}.{next}
-        </>
-      );
-    case "waiting":
-      return <>Waiting for a secret.</>;
-  }
-}
-
-/** With a name it is for one secret, whose name and host are not up for editing. */
-function SecretForm({ name, host }: { name?: string; host?: string }) {
-  return (
-    <form method="post" class="stack" id={name && `secret-${name}`}>
-      {name ? (
-        <>
-          <input type="hidden" name="name" value={name} />
-          <input type="hidden" name="host" value={host} />
-        </>
-      ) : (
-        <>
-          <Field
-            label="Name"
-            name="name"
-            id="new-secret-name"
-            required
-            pattern="[A-Z][A-Z0-9_]*"
-            autocomplete="off"
-            hint="As site.json refers to it, such as WEATHER_KEY."
-          />
-          <Field
-            label="Host"
-            name="host"
-            id="new-secret-host"
-            required
-            autocomplete="off"
-            hint="The only server it is sent to, such as api.example.com."
-          />
-        </>
-      )}
-      <Field
-        label={name ? `${name} for ${host}` : "Value"}
-        name="value"
-        id={`value-${name ?? "new"}`}
-        type="password"
-        required
-        autocomplete="off"
-      />
-      <button type="submit" name="do" value="secret" class="main">
-        Save secret
-      </button>
-    </form>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------
-
-function Hosts({ page }: Props) {
-  const { site, approved } = page;
-  const hosts = [...new Set([...declaredHosts(page), ...approved])];
-  const owner = site.role === "owner";
-  return (
-    <Section id="hosts" title="Outside hosts">
-      <p class="prose quiet">
-        {hosts.length
-          ? "Servers the page loads things from, such as maps or fonts. Browsers block all others."
-          : "The page loads nothing from other servers."}
-      </p>
-      <ul class="list">
-        {hosts.map((host) => {
-          const allowed = approved.includes(host);
-          return (
-            <li>
-              <div>
-                <h3>{host}</h3>
-                <small>{allowed ? "Allowed" : "Blocked until the owner allows it"}</small>
-              </div>
-              {owner && (
-                <Act
-                  action={allowed ? "remove-host" : "allow-host"}
-                  values={{ host }}
-                  look={allowed ? "text" : undefined}
-                  label={`${allowed ? "Remove" : "Allow"} ${host}`}
-                  confirm={
-                    allowed
-                      ? `Stop the page loading from ${host}? Parts of it may break.`
-                      : undefined
-                  }
-                >
-                  {allowed ? "Remove" : "Allow"}
-                </Act>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </Section>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------
-
-const FIRST_ENTRIES = 8;
-
-function Activity({ page: { activity }, visit }: Props) {
-  const list = (entries: ActivityEntry[]) => (
-    <ul class="log">
-      {entries.map((entry) => (
-        <li>
-          <span>
-            <strong>{capital(who(entry.by, visit.user))}</strong> {describe(entry)}
-          </span>
-          <small>
-            <When at={entry.at} now={visit.now} />
-          </small>
-        </li>
-      ))}
-    </ul>
-  );
-  return (
-    <Section id="activity" title="Activity">
-      {list(activity.slice(0, FIRST_ENTRIES))}
-      {activity.length > FIRST_ENTRIES && (
-        <details>
-          <summary>
-            {count(activity.length - FIRST_ENTRIES, "earlier entry", "earlier entries")}
-          </summary>
-          <div class="inside">{list(activity.slice(FIRST_ENTRIES))}</div>
-        </details>
-      )}
-    </Section>
-  );
-}
-
-/** A new action does not compile until it has a sentence here. */
-function describe({ action, detail }: ActivityEntry): string {
-  switch (action) {
-    case "site.created":
-      return "created the site";
-    case "site.imported":
-      return detail.from ? `imported it from an export of ${detail.from}` : "imported its files";
-    case "site.renamed":
-      return `named it ${detail.name}, at the address ${detail.slug}`;
-    case "site.trashed":
-      return "moved it to trash";
-    case "site.restored":
-      return "restored it from trash";
-    case "version.committed":
-      return `made version ${detail.version}`;
-    case "version.approved":
-      return `approved version ${detail.version} for Agent Kit`;
-    case "version.published":
-      return `made version ${detail.version} live`;
-    case "sharing.changed":
-      if (detail.principal === "everyone")
-        return detail.role ? "opened it to everyone on the internet" : "closed it to the internet";
-      return detail.role
-        ? `gave ${detail.name} the role ${detail.role}`
-        : `took access away from ${detail.name}`;
-    case "host.approved":
-      return `allowed ${detail.host}`;
-    case "host.withdrawn":
-      return `stopped allowing ${detail.host}`;
-    case "source.refreshed":
-      return `refreshed ${detail.source}${detail.state === "ok" ? "" : ", which did not work"}`;
-    case "secret.saved":
-      return `entered the secret ${detail.name} for ${detail.host}`;
-    case "secret.deleted":
-      return `deleted the secret ${detail.name}`;
-  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -798,78 +381,4 @@ function Manage({ site }: { site: SiteWithRole }) {
       )}
     </Section>
   );
-}
-
-// ---------------------------------------------------------------------------------------------
-
-async function change(visit: Visit, id: string, form: FormData): Promise<Response> {
-  const { services, user, config } = visit;
-  const { sites, sources, transfer } = services;
-  const here = `/sites/${id}`;
-  switch (form.get("do")) {
-    case "approve-agent": {
-      await sites.approvePublication(
-        user,
-        id,
-        Number(form.get("version")),
-        Number(form.get("live")) || null,
-        String(form.get("address")),
-      );
-      return done(here, "approved");
-    }
-    case "publish": {
-      const version = Number(form.get("version"));
-      if (!Number.isInteger(version) || version < 1) throw unknownForm();
-      await sites.publish(user, id, version);
-      return done(here, "published");
-    }
-    case "open":
-      await sites.share(user, id, { principal: "everyone", role: "viewer" });
-      return done(here, "opened");
-    case "close":
-      await sites.unshare(user, id, "everyone");
-      return done(here, "closed");
-    case "allow-host":
-      await sites.setHostApproval(user, id, text(form, "host", "the host"), true);
-      return done(here, "allowed");
-    case "remove-host":
-      await sites.setHostApproval(user, id, text(form, "host", "the host"), false);
-      return done(here, "blocked");
-    case "refresh": {
-      const status = await sources.refresh(user, id, text(form, "source", "the source"));
-      return done(here, status.state === "ok" ? "refreshed" : "refresh-failed");
-    }
-    case "secret":
-      await sources.setSecret(user, id, {
-        name: text(form, "name", "the name of the secret"),
-        host: text(form, "host", "the host it is for"),
-        value: text(form, "value", "the value of the secret"),
-      });
-      return done(here, "secret");
-    case "delete-secret":
-      await sources.deleteSecret(user, id, text(form, "name", "the name of the secret"));
-      return done(here, "secret-deleted");
-    case "rename": {
-      const renamed = await sites.rename(user, id, {
-        name: text(form, "name", "a name"),
-        // Editors get no address field; only the owner may change it.
-        ...(form.has("slug") && { slug: text(form, "slug", "an address") }),
-      });
-      // `here` may be the old address.
-      return done(`/sites/${renamed.id}`, "renamed");
-    }
-    case "trash":
-      await sites.trash(user, id);
-      return done("/trash", "trashed");
-    case "download": {
-      const { url } = await transfer.createDownload(user, id, {
-        includeData: form.get("data") === "yes",
-      });
-      if (new URL(url).origin !== config.appOrigin)
-        throw new SiteError("upstream", "The download link was not for this server.");
-      return redirect(url);
-    }
-    default:
-      throw unknownForm();
-  }
 }
