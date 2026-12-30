@@ -51,6 +51,50 @@ test("a draft and who made it are shown to editors only", async () => {
   expect(later).not.toContain("newer_plans");
 });
 
+/** What the page's own buttons send that make a version live, by version. */
+const publishing = (html: string) => {
+  const forms = html.split("<form").filter((form) => form.includes('value="publish"'));
+  const sent = forms.map((form) =>
+    Object.fromEntries(
+      [...form.matchAll(/type="hidden" name="(\w+)" value="([^"]*)"/g)].map(([, name, value]) => [
+        name ?? "",
+        value ?? "",
+      ]),
+    ),
+  );
+  return new Map(sent.map((fields) => [Number(fields.version), { ...fields, do: "publish" }]));
+};
+
+test("a page that is behind cannot undo what a colleague published", async () => {
+  const { sites, newSite, share, page, send } = await setup();
+  const { id } = await newSite();
+  await share(id, bob, "editor");
+  const commit = (as: UserActor, baseVersion: number, content: string) =>
+    sites.commit(as, id, { baseVersion, changes: [{ path: "index.html", content }], message: "" });
+  const press = (fields: Record<string, string> | undefined) =>
+    send(ann, `/sites/${id}`, {
+      method: "POST",
+      headers: { origin: testConfig.appOrigin },
+      body: new URLSearchParams(fields),
+    });
+  const live = async () => (await sites.get(ann, id)).liveVersion;
+
+  const first = publishing((await page(ann, `/sites/${id}`)).html);
+  await commit(bob, 1, "two");
+  await sites.publish(bob, id, 2);
+  const refused = await press(first.get(1));
+  expect(refused.status).toBe(409);
+  expect(await refused.text()).toContain("Something changed in the meantime");
+  expect(await live()).toBe(2);
+
+  // Seen as it is now, an older version can be chosen on purpose.
+  const second = publishing((await page(ann, `/sites/${id}`)).html);
+  expect((await press(second.get(1))).status).toBe(303);
+  expect(await live()).toBe(1);
+  await commit(bob, 2, "three");
+  expect((await press(second.get(1))).status).toBe(409);
+});
+
 test("a new address leads back to the site's page, not to the old address", async () => {
   const { sites, page: open, send } = await setup();
   await sites.create(ann, { name: "Trip" });
