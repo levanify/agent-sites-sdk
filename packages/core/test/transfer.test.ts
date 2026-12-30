@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import type { TransferService } from "../src/contracts.ts";
+import type { AgentActor, TransferService, UserActor } from "../src/contracts.ts";
 import { all, sql } from "../src/db/sql.ts";
 import { acme, agentOf, ann, bob, eve, manifest, member, setup, start } from "./sites-support.ts";
 import { document, entry, tgz, tokenOf, unpack, withUpload } from "./transfer-support.ts";
@@ -123,6 +123,23 @@ describe("downloads", () => {
       code: "forbidden",
     });
     await expect(get(bob, { includeData: true })).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  test("an agent's link gives what the agent may read, and not what its person may", async () => {
+    const { sites, transfer, site, share } = await withUpload();
+    await sites.publish(ann, site.id, 1);
+    await share(site.id, bob, "viewer");
+    await sites.share(ann, site.id, { principal: `person:${bob.userId}`, role: "editor" });
+    const agent = agentOf(bob);
+    expect(await sites.get(agent, site.id)).toMatchObject({ role: "viewer" });
+    expect(await sites.get(bob, site.id)).toMatchObject({ role: "editor" });
+
+    const read = async (actor: AgentActor | UserActor) => {
+      const link = await transfer.createDownload(actor, site.id, { includeData: false });
+      return [...(await unpack(await transfer.sendDownload(tokenOf(link)))).keys()];
+    };
+    expect(await read(bob)).toContain("files/site.json");
+    expect(await read(agent)).toEqual(["archive.json", "files/index.html"]);
   });
 });
 

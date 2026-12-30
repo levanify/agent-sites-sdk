@@ -43,12 +43,23 @@ export const [ann, bob, eve, gus] = await Promise.all([
 /** As a colleague's shares name them. */
 export const member = (user: UserActor): Principal => `member:${acme}:${user.userId}`;
 
-export const agentOf = (user: UserActor, limits: Partial<AgentActor> = {}): AgentActor => ({
-  ...user,
-  kind: "agent",
-  clientId: "client_1",
-  clientName: "Codex",
-  scopes: [...SCOPES],
-  organization: user.identity.organizations[0]?.id ?? null,
-  ...limits,
-});
+/** As Agent Access hands them over: of one organization, without what is the person's alone. */
+export const agentOf = (user: UserActor, limits: Partial<AgentActor> = {}): AgentActor => {
+  const { organizations, principals } = user.identity;
+  const organization = organizations[0]?.id ?? null;
+  const own = (principal: Principal) => /^(person|invite):/.test(principal);
+  return {
+    ...user,
+    identity: {
+      ...user.identity,
+      organizations: organizations.slice(0, 1),
+      principals: principals.filter((principal) => own(principal) === (organization === null)),
+    },
+    kind: "agent",
+    clientId: "client_1",
+    clientName: "Codex",
+    scopes: [...SCOPES],
+    organization,
+    ...limits,
+  };
+};
