@@ -13,27 +13,31 @@ export class ConfigError extends Schema.TaggedError<
 >()("ConfigError", { message: Schema.String }) {}
 const wrong = (message: string) => new ConfigError({ message });
 
-/** Settings from an environment. An empty one is the same as none. */
+/**
+ * Settings from an environment. An empty one is the same as none. One of only spaces is a mistake that
+ * has to be seen: with `MASTER_KEY=" "` a server must not start with a key of its own.
+ */
 export const providerOf = (env: Env) =>
   ConfigProvider.fromEnv({
     env: Object.fromEntries(
-      Object.entries(env).flatMap(([name, value]) => (value?.trim() ? [[name, value]] : [])),
+      Object.entries(env).flatMap(([name, value]) => (value ? [[name, value]] : [])),
     ),
   });
 
-/** One setting, or null when it is not set. */
+/** One setting as it was given, or null when it is not set. */
 export const setting = (name: string): Effect.Effect<string | null, ConfigError> =>
   Config.option(Config.String(name)).pipe(
-    Effect.map((value) => Option.getOrNull(value)?.trim() || null),
+    Effect.map((value) => Option.getOrNull(value)),
     Effect.mapError(() => wrong(`${name} cannot be read.`)),
   );
 /** One that nobody may see, not even in a log. */
 export const secret = (name: string) =>
   Effect.map(setting(name), (value) => (value === null ? null : Redacted.make(value)));
 
-const missing = (name: string, what: string) => wrong(`Set ${name} (${what}).`);
-export const need = Effect.fnUntraced(function* (name: string, what: string) {
-  return (yield* setting(name)) ?? (yield* missing(name, what));
+/** One that has to be set, without spaces around it. `other` is where else it may be. */
+export const need = Effect.fnUntraced(function* (name: string, what: string, other?: string) {
+  const given = (yield* setting(name)) ?? (other === undefined ? null : yield* setting(other));
+  return given?.trim() || (yield* wrong(`Set ${name} (${what}).`));
 });
 
 /** The development server: this machine only, so weak settings cannot expose anything. */
@@ -59,9 +63,9 @@ export const readConfig = Effect.fnUntraced(function* (options: { production: bo
           `APP_ORIGIN=https://sites.example.com with SITES_HOST=example-sites.com.`,
       );
   }
-  const masterKey =
-    (yield* secret("MASTER_KEY")) ??
-    (yield* missing("MASTER_KEY", "32 random bytes in base64: openssl rand -base64 32"));
+  const masterKey = Redacted.make(
+    yield* need("MASTER_KEY", "32 random bytes in base64: openssl rand -base64 32"),
+  );
   if (keyBytes(Redacted.value(masterKey)) < 32)
     return yield* wrong(
       "MASTER_KEY must be at least 32 random bytes in base64. Make one with: openssl rand -base64 32",

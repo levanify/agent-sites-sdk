@@ -126,10 +126,7 @@ const readBlobs = Effect.gen(function* () {
 
 const readS3 = Effect.gen(function* () {
   const bucket = yield* need("S3_BUCKET", "the bucket for site files, because BLOBS=s3");
-  const region =
-    (yield* setting("S3_REGION")) ??
-    (yield* setting("AWS_REGION")) ??
-    (yield* need("S3_REGION", "as us-east-1"));
+  const region = yield* need("S3_REGION", "as us-east-1", "AWS_REGION");
   const endpoint = yield* setting("S3_ENDPOINT");
   const account = yield* readS3Account;
   return {
