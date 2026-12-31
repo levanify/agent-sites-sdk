@@ -1,4 +1,5 @@
-/** Which file answers a path. Also used in the chat preview, so nothing is imported here. */
+/** Which file answers a path. The chat preview takes this file into the browser, so it stays small. */
+import { MANIFEST_PATH } from "./archive.ts";
 
 export interface FoundPath {
   path: string;
@@ -25,4 +26,16 @@ export function findPath(
   if (fallback) candidates.push(fallback);
   const found = candidates.find(exists);
   return found === undefined ? null : { path: found, isFolder: found === index };
+}
+
+/** The same among the files of a version. */
+export function findFile<Entry>(
+  files: Record<string, Entry>,
+  pathname: string,
+  fallback?: string | null,
+): (FoundPath & { entry: Entry }) | null {
+  // site.json names data sources and their addresses, which are the editors' business.
+  const served = (path: string) => path !== MANIFEST_PATH && Object.hasOwn(files, path);
+  const found = findPath(served, pathname, fallback);
+  return found && { ...found, entry: files[found.path] as Entry };
 }

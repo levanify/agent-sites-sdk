@@ -1,8 +1,24 @@
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { People } from "@agent-access/client/effect";
+import type { Env } from "@agent-sites/core";
+import { Effect, Redacted } from "effect";
 import { afterAll, expect, test } from "vitest";
-import { readSettings } from "../src/settings.ts";
+import * as settings from "../src/settings.ts";
+
+/** As the server reads them, with who the people are, and what is secret as text. */
+const readSettings = (env: Env) =>
+  Effect.gen(function* () {
+    const { config, people, madeOwnerKey, ...rest } = yield* settings.readSettings(env);
+    const { kind } = yield* Effect.provide(People, people);
+    return {
+      ...rest,
+      config: { ...config, masterKey: Redacted.value(config.masterKey) },
+      madeOwnerKey: madeOwnerKey && Redacted.value(madeOwnerKey),
+      people: { kind },
+    };
+  }).pipe(Effect.runSync);
 
 const DATA_DIR = await mkdtemp(join(tmpdir(), "agent-sites-settings-"));
 afterAll(() => rm(DATA_DIR, { recursive: true }));
@@ -31,7 +47,7 @@ test("with nothing set it runs on localhost, and keeps the keys it makes", async
     people: { kind: "me" },
     config: { appOrigin: "http://localhost:8787", sitesHost: "localhost:8787" },
   });
-  expect(first.databaseUrl).toBeUndefined();
+  expect(first.databaseUrl).toBeNull();
   const { config, madeOwnerKey } = readSettings({ DATA_DIR });
   expect({ config, madeOwnerKey }).toEqual({
     config: first.config,
@@ -86,6 +102,29 @@ test.each([
   ["a pool that is no number", { DATABASE_POOL: "many" }, /DATABASE_POOL/],
 ])("production refuses %s and says what to set", (_, change, message) => {
   expect(() => readSettings({ ...production, ...change })).toThrow(message);
+});
+
+test("a setting of only spaces is a mistake, and other spaces stay where they are", async () => {
+  // On this machine the server would otherwise start with a key of its own, and read no secret again.
+  const folder = join(DATA_DIR, "blank");
+  const { MASTER_KEY, OWNER_KEY } = production;
+  expect(() => readSettings({ DATA_DIR: folder, OWNER_KEY, MASTER_KEY: " " })).toThrow(
+    /Set MASTER_KEY/,
+  );
+  expect(() => readSettings({ DATA_DIR: folder, MASTER_KEY, APP_ORIGIN: " " })).toThrow(
+    /Set APP_ORIGIN/,
+  );
+  expect(() => readSettings({ ...production, PORT: " " })).toThrow(/PORT/);
+  expect(() => readSettings({ ...production, DATABASE_POOL: " " })).toThrow(/DATABASE_POOL/);
+  expect(() => readSettings({ ...production, OWNER_KEY: " " })).toThrow(/owner key/);
+  expect(() =>
+    readSettings({ ...production, BLOBS: "s3", S3_BUCKET: "b", S3_REGION: " ", AWS_REGION: "x" }),
+  ).toThrow(/Set S3_REGION/);
+  // Another name is another folder: the data must be found where it was.
+  expect(readSettings({ DATA_DIR: `${folder} ` }).dataDir).toBe(`${folder} `);
+  expect(readSettings({ ...production, MASTER_KEY: ` ${MASTER_KEY}\n` }).config.masterKey).toBe(
+    MASTER_KEY,
+  );
 });
 
 test("a public address is held to production rules even without NODE_ENV", () => {

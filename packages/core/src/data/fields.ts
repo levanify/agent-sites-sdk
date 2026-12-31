@@ -7,8 +7,9 @@
  * a query treats them all as null.
  */
 import { LIMITS } from "@agent-sites/format";
+import { Effect, Result } from "effect";
 import type { Scalar } from "../contracts.ts";
-import { SiteError } from "../errors.ts";
+import { refuse, type SiteError } from "../errors.ts";
 import { hashBytes } from "../ids.ts";
 
 export const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -38,11 +39,11 @@ export function sortKey(value: Scalar): string {
 }
 
 /** The sort key, plus a hash of the whole string when the key holds only its beginning. */
-export async function exactKey(value: Scalar): Promise<string> {
+export function exactKey(value: Scalar): Effect.Effect<string> {
   const key = sortKey(value);
   return typeof value === "string" && key.length <= value.length
-    ? key + (await hashBytes(new TextEncoder().encode(value)))
-    : key;
+    ? Effect.map(hashBytes(new TextEncoder().encode(value)), (hash) => key + hash)
+    : Effect.succeed(key);
 }
 
 /** Whole characters only. No character takes more than two units, so the first slice is enough. */
@@ -63,9 +64,9 @@ function numberKey(value: number): string {
   return BigInt.asUintN(64, ordered).toString(16).padStart(16, "0");
 }
 
-export async function indexedFields(
+export function indexedFields(
   data: Record<string, unknown>,
-): Promise<{ field: string; key: string }[]> {
+): Effect.Effect<{ field: string; key: string }[]> {
   const fields: [string, Scalar][] = [];
   for (const field of Object.keys(data)) {
     const value = data[field];
@@ -73,64 +74,78 @@ export async function indexedFields(
     fields.push([field, value]);
     if (fields.length === LIMITS.indexedFields) break;
   }
-  return Promise.all(fields.map(async ([field, value]) => ({ field, key: await exactKey(value) })));
+  return Effect.forEach(
+    fields,
+    ([field, value]) => Effect.map(exactKey(value), (key) => ({ field, key })),
+    { concurrency: 1 },
+  );
 }
 
 /** Deep enough for real data, shallow enough that no recursive reader of it runs out of stack. */
 const MAX_DEPTH = 64;
 
 /** Checks that `data` is a plain JSON object that fits and can be stored. Returns it as text. */
-export function toJson(data: unknown, where: string): string {
-  if (!isPlainObject(data))
-    throw new SiteError("invalid", `${where}: "data" must be a JSON object.`);
-  checkValue(data, where, 0);
-  return toText(data, where);
+export function toJson(sent: unknown, where: string): Result.Result<string, SiteError> {
+  if (!isPlainObject(sent))
+    return Result.fail(refuse("invalid", `${where}: "data" must be a JSON object.`));
+  // Left out, because a page that copies a stranger's document would get another prototype from it.
+  const { ["__proto__"]: _, ...data } = sent;
+  const problem = problemOf(data, 0);
+  return problem ? Result.fail(refuse("invalid", `${where}: ${problem}`)) : toText(data, where);
 }
 
 /**
  * The text of data whose parts were checked before. `isHidden`: it holds fields the writer may not
  * read, so its size is not told.
  */
-export function toText(data: Record<string, unknown>, where: string, isHidden = false): string {
+export function toText(
+  data: Record<string, unknown>,
+  where: string,
+  isHidden = false,
+): Result.Result<string, SiteError> {
   const json = JSON.stringify(data);
   const bytes = new TextEncoder().encode(json).length;
-  if (bytes > LIMITS.documentBytes && isHidden)
-    throw new SiteError("limit", `${where}: the document would become too large. Send less.`, {
-      limit: LIMITS.documentBytes,
-    });
-  if (bytes > LIMITS.documentBytes)
-    throw new SiteError(
-      "limit",
-      `${where}: the document is ${bytes} bytes as JSON and the limit is ${LIMITS.documentBytes}. Split it into several documents, or store large content as a site file.`,
-      { bytes, limit: LIMITS.documentBytes },
-    );
-  return json;
+  if (bytes <= LIMITS.documentBytes) return Result.succeed(json);
+  return Result.fail(
+    isHidden
+      ? refuse("limit", `${where}: the document would become too large. Send less.`, {
+          limit: LIMITS.documentBytes,
+        })
+      : refuse(
+          "limit",
+          `${where}: the document is ${bytes} bytes as JSON and the limit is ${LIMITS.documentBytes}. Split it into several documents, or store large content as a site file.`,
+          { bytes, limit: LIMITS.documentBytes },
+        ),
+  );
 }
 
-function checkValue(value: unknown, where: string, depth: number): void {
-  if (depth > MAX_DEPTH)
-    throw new SiteError("invalid", `${where}: nested more than ${MAX_DEPTH} levels deep.`);
-  if (typeof value === "string") checkText(value, where);
-  else if (Array.isArray(value)) for (const item of value) checkValue(item, where, depth + 1);
-  else if (isPlainObject(value))
-    for (const [key, item] of Object.entries(value)) {
-      checkText(key, where);
-      checkValue(item, where, depth + 1);
+/** Why a value cannot be stored, or null when it can. */
+function problemOf(value: unknown, depth: number): string | null {
+  if (depth > MAX_DEPTH) return `nested more than ${MAX_DEPTH} levels deep.`;
+  if (typeof value === "string") return problemOfText(value);
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const problem = problemOf(item, depth + 1);
+      if (problem) return problem;
     }
-  else if (!isScalar(value))
-    throw new SiteError(
-      "invalid",
-      `${where}: only JSON values can be stored, not ${typeof value === "number" ? value : typeof value}.`,
-    );
+    return null;
+  }
+  if (isPlainObject(value)) {
+    for (const [key, item] of Object.entries(value)) {
+      const problem = problemOfText(key) ?? problemOf(item, depth + 1);
+      if (problem) return problem;
+    }
+    return null;
+  }
+  return isScalar(value)
+    ? null
+    : `only JSON values can be stored, not ${typeof value === "number" ? value : typeof value}.`;
 }
 
-function checkText(text: string, where: string): void {
-  if (!isStorableText(text))
-    throw new SiteError(
-      "invalid",
-      `${where}: text must not contain NUL (\\u0000) or half of a surrogate pair. Remove those characters.`,
-    );
-}
+const problemOfText = (text: string) =>
+  isStorableText(text)
+    ? null
+    : "text must not contain NUL (\\u0000) or half of a surrogate pair. Remove those characters.";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null) return false;

@@ -1,20 +1,29 @@
 /** Everything on `{slug}.{sitesHost}` and `{slug}--draft.{sitesHost}`. Site files are untrusted. */
 import { CLIENT_JS } from "@agent-sites/client";
-import { atLeast, roleIn } from "../actors.ts";
-import type { Role, Site, UserActor, Version } from "../contracts.ts";
-import { newId, newToken } from "../ids.ts";
-import type { Context } from "../platform.ts";
-import { isPublic } from "../sites/access.ts";
-import { fileResponse, findFile } from "./files.ts";
-import { canOpen, nameOf } from "./open.ts";
+import { findFile } from "@agent-sites/format";
+import { Effect } from "effect";
 import {
+  type Role,
+  Sessions,
+  type Site,
+  Sites,
+  type UserActor,
+  type Version,
+} from "../contracts.ts";
+import { newId, newToken } from "../ids.ts";
+import { Settings } from "../ports.ts";
+import { atLeast } from "../who.ts";
+import { fileResponse } from "./files.ts";
+import { nameOf } from "./open.ts";
+import { notFoundPage, page } from "./page.tsx";
+import {
+  answered,
   cookieName,
-  failure,
   json,
   limitBody,
   methodNotAllowed,
-  notFoundPage,
-  page,
+  type Origins,
+  readBody,
   readCookie,
   redirect,
   requireSameOrigin,
@@ -22,7 +31,7 @@ import {
   setCookie,
   siteOrigin,
 } from "./respond.ts";
-import { handleData, mayReport } from "./site-data.ts";
+import { addressKey, handleData } from "./site-data.ts";
 
 const SESSION = "site_session";
 const SIGN_IN_STATE = "site_signin";
@@ -30,7 +39,7 @@ const BODY_BYTES = 5 * 1024 * 1024;
 
 /** One request to a site's address. Identity and role are looked up afresh each time. */
 interface Arrival {
-  context: Context;
+  config: Origins;
   request: Request;
   url: URL;
   /** The site's own origin, live or draft. */
@@ -40,28 +49,25 @@ interface Arrival {
   site: Site | null;
   draft: boolean;
   user: UserActor | null;
-  /** Null for visitors, and for signed-in people it is not shared with. */
-  role: Role | null;
 }
 
 /** An arrival that may see the site. */
 export interface Visit extends Arrival {
   site: Site;
+  /** Null for visitors, and for signed-in people it is not shared with. */
+  role: Role | null;
   /** Everybody on the internet may see it. */
   open: boolean;
 }
 
-export async function handleSite(
-  context: Context,
+export const handleSite = Effect.fn("http.site")(function* (
   request: Request,
   slug: string,
   draft: boolean,
-): Promise<Response> {
+) {
   const path = new URL(request.url).pathname;
   const api = path === "/_sites/me" || /^\/_sites\/data(\/|$)/.test(path);
-  const response = await route(context, request, slug, draft).catch((error) =>
-    failure(request, error, api),
-  );
+  const response = yield* answered(route(request, slug, draft), request, api);
   const headers = new Headers(response.headers);
   const defaults = {
     "content-security-policy": contentSecurityPolicy([]),
@@ -77,16 +83,12 @@ export async function handleSite(
     status: response.status,
     headers,
   });
-}
+});
 
-async function route(
-  context: Context,
-  incoming: Request,
-  slug: string,
-  draft: boolean,
-): Promise<Response> {
-  const { config, services } = context;
-  const request = limitBody(incoming, BODY_BYTES);
+const route = Effect.fnUntraced(function* (incoming: Request, slug: string, draft: boolean) {
+  const config = yield* Settings;
+  const sites = yield* Sites;
+  const request = yield* Effect.fromResult(limitBody(incoming, BODY_BYTES));
   // A service worker would outlive a rollback, a change of permission and the site itself.
   if (request.headers.get("service-worker"))
     return new Response("Service workers are not available on sites.\n", { status: 403 });
@@ -104,12 +106,11 @@ async function route(
         })
       : methodNotAllowed("GET", "HEAD");
 
-  const site = await services.sites.unchecked.find(slug);
+  const site = yield* sites.unchecked.find(slug);
   const token = readCookie(request, cookieName(config, SESSION));
-  const user = site && token ? await services.sessions.user(site.id, token) : null;
-  const role = site && user && roleIn(site, user);
+  const user = site && token ? yield* (yield* Sessions).user(site.id, token) : null;
   const origin = siteOrigin(config, slug, draft);
-  const arrival: Arrival = { context, request, url, origin, slug, site, draft, user, role };
+  const arrival: Arrival = { config, request, url, origin, slug, site, draft, user };
 
   // These work without access: they are how someone gets it, or gives it up.
   switch (url.pathname) {
@@ -118,15 +119,18 @@ async function route(
         ? startSignIn(arrival, returnPath(url.searchParams.get("return")))
         : methodNotAllowed("GET");
     case "/_sites/session":
-      return request.method === "GET" ? finishSignIn(arrival) : methodNotAllowed("GET");
+      return request.method === "GET" ? yield* finishSignIn(arrival) : methodNotAllowed("GET");
     case "/_sites/signout":
-      return request.method === "POST" ? signOut(arrival, token) : methodNotAllowed("POST");
+      return request.method === "POST" ? yield* signOut(arrival, token) : methodNotAllowed("POST");
   }
 
-  if (!site || !(await canOpen(context, site, draft, user))) return refuse(arrival);
-  const visit: Visit = { ...arrival, site, open: !draft && (await isPublic(context.people, site)) };
+  const opening = site && (yield* sites.unchecked.opening(site, draft, user));
+  if (!site || !opening?.mayOpen) return refuse(arrival);
+  const { role } = opening;
+  const open = !draft && (yield* sites.unchecked.isPublic(site));
+  const visit: Visit = { ...arrival, site, role, open };
 
-  if (url.pathname === "/_sites/report" && visit.open) return report(visit);
+  if (url.pathname === "/_sites/report" && visit.open) return yield* report(visit);
 
   const number = draft ? site.draftVersion : site.liveVersion;
   if (!number)
@@ -141,21 +145,21 @@ async function route(
           link: { href: siteOrigin(config, slug, true), label: "Open the draft" },
         }),
     });
-  const version = await services.sites.unchecked.version(site.id, number);
+  const version = yield* sites.unchecked.version(site.id, number);
 
   if (url.pathname === "/_sites/me")
     return reading
       ? json({ signedIn: user !== null, name: user?.name ?? null, role })
       : methodNotAllowed("GET", "HEAD");
-  if (/^\/_sites\/data(\/|$)/.test(url.pathname)) return handleData(visit, version.manifest);
+  if (/^\/_sites\/data(\/|$)/.test(url.pathname)) return yield* handleData(visit, version.manifest);
   if (/^\/_sites(\/|$)/.test(url.pathname)) return notFoundPage();
-  return reading ? serveFile(visit, version) : methodNotAllowed("GET", "HEAD");
-}
+  return reading ? yield* serveFile(visit, version) : methodNotAllowed("GET", "HEAD");
+});
 
-async function serveFile(visit: Visit, version: Version): Promise<Response> {
+const serveFile = Effect.fnUntraced(function* (visit: Visit, version: Version) {
   const { request, site, open, url } = visit;
-  const { sites } = visit.context.services;
-  const file = findFile(version, url.pathname);
+  const sites = yield* Sites;
+  const file = findFile(version.files, url.pathname, version.manifest.fallback);
   if (!file) return notFoundPage();
   if (file.isFolder && !url.pathname.endsWith("/"))
     return new Response(null, {
@@ -167,9 +171,9 @@ async function serveFile(visit: Visit, version: Version): Promise<Response> {
       },
     });
   const approved = version.manifest.hosts.length
-    ? await sites.unchecked.approvedHosts(site.id)
+    ? yield* sites.unchecked.approvedHosts(site.id)
     : [];
-  return fileResponse(request, file, () => sites.unchecked.readFile(site.id, file.entry), {
+  return yield* fileResponse(request, file, sites.unchecked.readFile(site.id, file.entry), {
     "content-security-policy": contentSecurityPolicy(
       version.manifest.hosts.filter((host) => approved.includes(host)),
     ),
@@ -178,7 +182,7 @@ async function serveFile(visit: Visit, version: Version): Promise<Response> {
     // file may be loaded from elsewhere.
     ...(open && { "cross-origin-resource-policy": "cross-origin", "x-robots-tag": "all" }),
   });
-}
+});
 
 function contentSecurityPolicy(hosts: string[]): string {
   const outside = hosts.map((host) => ` https://${host}`).join("");
@@ -201,7 +205,7 @@ function contentSecurityPolicy(hosts: string[]): string {
  * whom to ask. A stranger gets the same answer for both, so that nobody can find out which private
  * sites exist.
  */
-async function refuse(arrival: Arrival): Promise<Response> {
+function refuse(arrival: Arrival): Response {
   const { request, url, user } = arrival;
   const path = url.pathname + url.search;
   const mode = request.headers.get("sec-fetch-mode");
@@ -234,7 +238,7 @@ async function refuse(arrival: Arrival): Promise<Response> {
  * opened together can both finish.
  */
 function startSignIn(arrival: Arrival, returnTo: string): Response {
-  const { config } = arrival.context;
+  const { config } = arrival;
   const state = readCookie(arrival.request, cookieName(config, SIGN_IN_STATE)) ?? newToken("state");
   const open = new URL(`${config.appOrigin}/open/${arrival.slug}`);
   open.searchParams.set("return", returnTo);
@@ -243,13 +247,13 @@ function startSignIn(arrival: Arrival, returnTo: string): Response {
   return redirect(open.href, { "set-cookie": setCookie(config, SIGN_IN_STATE, state, 600) });
 }
 
-async function finishSignIn(arrival: Arrival): Promise<Response> {
-  const { url, site, request, context, origin } = arrival;
+const finishSignIn = Effect.fnUntraced(function* (arrival: Arrival) {
+  const { url, site, request, config, origin } = arrival;
   const returnTo = returnPath(url.searchParams.get("return"));
-  const expected = readCookie(request, cookieName(context.config, SIGN_IN_STATE));
+  const expected = readCookie(request, cookieName(config, SIGN_IN_STATE));
   const session =
     site && expected && expected === url.searchParams.get("state")
-      ? await context.services.sessions.redeem(site.id, url.searchParams.get("code") ?? "")
+      ? yield* (yield* Sessions).redeem(site.id, url.searchParams.get("code") ?? "")
       : null;
   if (!session)
     return page({
@@ -259,26 +263,26 @@ async function finishSignIn(arrival: Arrival): Promise<Response> {
       link: { href: `/_sites/signin?return=${encodeURIComponent(returnTo)}`, label: "Try again" },
     });
   return redirect(origin + returnTo, {
-    "set-cookie": setCookie(context.config, SESSION, session),
+    "set-cookie": setCookie(config, SESSION, session),
   });
-}
+});
 
-async function signOut(arrival: Arrival, token: string | null): Promise<Response> {
-  const { context, request, origin, site } = arrival;
-  requireSameOrigin(request, origin);
-  if (site && token) await context.services.sessions.end(site.id, token);
-  const response = await page({
+const signOut = Effect.fnUntraced(function* (arrival: Arrival, token: string | null) {
+  const { config, request, origin, site } = arrival;
+  yield* Effect.fromResult(requireSameOrigin(request, origin));
+  if (site && token) yield* (yield* Sessions).end(site.id, token);
+  const response = page({
     status: 200,
     title: "Signed out",
     text: "You are signed out of this site.",
     link: { href: "/", label: "Back to the site" },
   });
-  response.headers.set("set-cookie", setCookie(context.config, SESSION, "", 0));
+  response.headers.set("set-cookie", setCookie(config, SESSION, "", 0));
   return response;
-}
+});
 
-async function report(visit: Visit): Promise<Response> {
-  const { context, request, origin, site, user, url } = visit;
+const report = Effect.fnUntraced(function* (visit: Visit) {
+  const { request, origin, site, user, url } = visit;
   const path = returnPath(url.searchParams.get("path"));
   if (request.method === "GET" || request.method === "HEAD")
     return page({
@@ -288,14 +292,15 @@ async function report(visit: Visit): Promise<Response> {
       form: { button: "Send report", textarea: { name: "reason", label: "What is wrong?" } },
     });
   if (request.method !== "POST") return methodNotAllowed("GET", "HEAD", "POST");
-  requireSameOrigin(request, origin);
-  const reason = new URLSearchParams(await request.text()).get("reason")?.trim().slice(0, 500);
-  if (reason && (await mayReport(visit)))
-    await context.services.sites.unchecked.record(
+  yield* Effect.fromResult(requireSameOrigin(request, origin));
+  const form = yield* readBody(() => request.text());
+  const reason = new URLSearchParams(form).get("reason")?.trim().slice(0, 500);
+  if (reason)
+    yield* (yield* Sites).unchecked.report(
       site.id,
       user ?? { kind: "visitor", visitorId: newId("reporter") },
-      "reported",
       { reason, path },
+      yield* addressKey(visit),
     );
   return page({
     status: 200,
@@ -303,4 +308,4 @@ async function report(visit: Visit): Promise<Response> {
     text: "Your report has been sent.",
     link: { href: "/", label: "Back to the site" },
   });
-}
+});

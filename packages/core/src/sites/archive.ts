@@ -6,8 +6,10 @@
  * several times over, first for its paths and then for its contents, with one file held at a time.
  */
 import { type ArchivePlace, archiveLayout, isArchiveJunk, LIMITS } from "@agent-sites/format";
+import { Cause, Effect, Result, Schema, Stream } from "effect";
 import { createTarDecoder, createTarPacker, type TarHeader } from "modern-tar";
-import { SiteError } from "../errors.ts";
+import { isSiteError, refuse, type SiteError } from "../errors.ts";
+import { attempt, certain } from "../library.ts";
 
 /**
  * Stops a decompression bomb. The part over the two limits is room for folders like node_modules,
@@ -23,8 +25,14 @@ const SLICE = 64 * 1024;
 interface Entry<Where> {
   place: Where;
   /** Reads the contents into memory. Only possible before going on to the next entry. */
-  bytes(): Promise<Uint8Array>;
+  bytes: Effect.Effect<Uint8Array, SiteError | Unreadable>;
 }
+
+/** What was sent is no .tar.gz, or half of one. */
+class Unreadable extends Schema.TaggedError<Unreadable, { readonly brand: unique symbol }>()(
+  "Unreadable",
+  { cause: Schema.Unknown },
+) {}
 
 export interface Archive {
   /** Size of each site file by path. */
@@ -32,11 +40,18 @@ export interface Archive {
   /** Number of parts of each collection. Only an export has any. */
   collections: Map<string, number>;
   dataBytes: number;
-  /** Goes through the archive from the start, each time it is called. */
-  entries(): AsyncGenerator<Entry<ArchivePlace>>;
+  /** Goes through the archive from the start, each time it is run. */
+  entries: Stream.Stream<{ place: ArchivePlace; bytes: Effect.Effect<Uint8Array, SiteError> }>;
 }
 
-const limit = (message: string) => new SiteError("limit", message);
+const limit = (message: string) => refuse("limit", message);
+const invalid = (message: string) => refuse("invalid", message);
+
+const reading = <A>(read: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: read,
+    catch: (cause) => (isSiteError(cause) ? cause : new Unreadable({ cause })),
+  });
 
 /** In slices, because a Blob or a Response would copy the whole body. */
 function streamOf(body: Uint8Array): ReadableStream<BufferSource> {
@@ -56,98 +71,125 @@ function atMost(most: number) {
   return new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       bytes += chunk.length;
-      if (bytes > most) throw limit(`The archive unpacks to more than ${most} bytes.`);
-      controller.enqueue(chunk);
+      if (bytes > most) controller.error(limit(`The archive unpacks to more than ${most} bytes.`));
+      else controller.enqueue(chunk);
     },
   });
 }
 
-async function* scan(body: Uint8Array): AsyncGenerator<Entry<TarHeader>> {
-  const entries = streamOf(body)
-    .pipeThrough(new DecompressionStream("gzip"))
-    .pipeThrough(atMost(UNPACKED_BYTES))
-    .pipeThrough(createTarDecoder({ strict: true }))
-    .getReader();
-  try {
-    for (let next = await entries.read(); !next.done; next = await entries.read()) {
-      const { header, body: content } = next.value;
-      let used = false;
-      yield {
-        place: header,
-        bytes() {
-          used = true;
-          return collect(content, header.size);
-        },
-      };
-      // Not cancel(): the decoder reads ahead, and cancelling this body would detach the next one.
-      if (!used) await content.pipeTo(new WritableStream());
-    }
-  } finally {
-    await entries.cancel().catch(() => {}); // For a reader that stopped early.
-  }
-}
+const scan = (body: Uint8Array): Stream.Stream<Entry<TarHeader>, SiteError | Unreadable> =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const reader = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          streamOf(body)
+            .pipeThrough(new DecompressionStream("gzip"))
+            .pipeThrough(atMost(UNPACKED_BYTES))
+            .pipeThrough(createTarDecoder({ strict: true }))
+            .getReader(),
+        ),
+        // For whoever stops early.
+        (entries) => Effect.asVoid(Effect.exit(attempt(() => entries.cancel()))),
+      );
+      /** Gets past the contents of the entry before, which nobody may have read. */
+      let skip = Effect.void as Effect.Effect<void, SiteError | Unreadable>;
+      return Stream.fromEffectRepeat(
+        Effect.gen(function* () {
+          yield* skip;
+          const next = yield* reading(() => reader.read());
+          if (next.done) return yield* Cause.done();
+          const { header, body: content } = next.value;
+          let used = false;
+          // Not cancel(): the decoder reads ahead, and cancelling this body would detach the next one.
+          skip = Effect.suspend(() =>
+            used ? Effect.void : reading(() => content.pipeTo(new WritableStream())),
+          );
+          return {
+            place: header,
+            bytes: Effect.suspend(() => {
+              used = true;
+              return collect(content, header.size);
+            }),
+          };
+        }),
+      );
+    }),
+  );
 
-async function collect(stream: ReadableStream<Uint8Array>, size: number): Promise<Uint8Array> {
+const collect = Effect.fnUntraced(function* (stream: ReadableStream<Uint8Array>, size: number) {
   const bytes = new Uint8Array(size);
   const reader = stream.getReader();
+  const next = reading(() => reader.read());
   let at = 0;
-  for (let next = await reader.read(); !next.done; next = await reader.read()) {
-    bytes.set(next.value, at);
-    at += next.value.length;
+  for (let part = yield* next; !part.done; part = yield* next) {
+    bytes.set(part.value, at);
+    at += part.value.length;
   }
   return bytes;
-}
+});
 
 const isData = (path: string) => /^([^/]+\/)?data\/[^/]+\.jsonl$/.test(path);
 const withoutDot = (name: string) => name.replace(/^(\.\/+)+/, "");
 
-/** Whether an entry could belong to a site. Throws if it has no place in any archive. */
-function keep(path: string, type: TarHeader["type"]): boolean {
-  if (isArchiveJunk(path) || type === "directory") return false;
+/** Whether an entry could belong to a site. Fails if it has no place in any archive. */
+function keep(path: string, type: TarHeader["type"]): Result.Result<boolean, SiteError> {
+  if (isArchiveJunk(path) || type === "directory") return Result.succeed(false);
   if (path.length > PATH_LENGTH)
-    throw new SiteError(
-      "invalid",
-      `The archive has a path of ${path.length} characters; a site's can have ${LIMITS.pathLength}.`,
+    return Result.fail(
+      invalid(
+        `The archive has a path of ${path.length} characters; a site's can have ${LIMITS.pathLength}.`,
+      ),
     );
   if (type !== "file")
-    throw new SiteError(
-      "invalid",
-      `"${path}" is a ${type}. Only plain files are accepted; to follow links, add -h to the tar command.`,
+    return Result.fail(
+      invalid(
+        `"${path}" is a ${type}. Only plain files are accepted; to follow links, add -h to the tar command.`,
+      ),
     );
   if (path.startsWith("/") || path.includes("\\") || path.split("/").includes(".."))
-    throw new SiteError("invalid", `The archive has an unsafe path: "${path}".`);
-  return true;
+    return Result.fail(invalid(`The archive has an unsafe path: "${path}".`));
+  return Result.succeed(true);
 }
 
 /** Sizes by path of everything that is not junk. Later passes only read what this has let through. */
-async function list(body: Uint8Array): Promise<Map<string, number>> {
+const list = Effect.fnUntraced(function* (body: Uint8Array) {
   const sizes = new Map<string, number>();
   const parts = { "site files": 0, "documents in data/": 0, "node_modules or .git": 0 };
-  for await (const { place: header } of scan(body)) {
-    const path = withoutDot(header.name);
-    const kept = keep(path, header.type);
-    if (kept) {
-      // Whatever its folder: only the last size would be checked, but every copy would be stored.
-      if (sizes.has(path))
-        throw new SiteError("invalid", `"${path}" is in the archive twice. Keep one of them.`);
-      if (header.size > LIMITS.fileBytes)
-        throw limit(
-          `"${path}" is ${header.size} bytes; one file in an archive can have at most ${LIMITS.fileBytes}.`,
+  const add = (header: TarHeader): Result.Result<void, SiteError> =>
+    Result.gen(function* () {
+      const path = withoutDot(header.name);
+      const kept = yield* keep(path, header.type);
+      if (kept) {
+        // Whatever its folder: only the last size would be checked, but every copy would be stored.
+        if (sizes.has(path))
+          return yield* Result.fail(
+            invalid(`"${path}" is in the archive twice. Keep one of them.`),
+          );
+        if (header.size > LIMITS.fileBytes)
+          return yield* Result.fail(
+            limit(
+              `"${path}" is ${header.size} bytes; one file in an archive can have at most ${LIMITS.fileBytes}.`,
+            ),
+          );
+        sizes.set(path, header.size);
+      }
+      if (sizes.size > MAX_ENTRIES)
+        return yield* Result.fail(
+          limit(`The archive has too many files; a site can have ${LIMITS.filesPerSite}.`),
         );
-      sizes.set(path, header.size);
-    }
-    if (sizes.size > MAX_ENTRIES)
-      throw limit(`The archive has too many files; a site can have ${LIMITS.filesPerSite}.`);
-    parts[!kept ? "node_modules or .git" : isData(path) ? "documents in data/" : "site files"] +=
-      header.size;
-    const ranked = Object.entries(parts).sort(([, a], [, b]) => b - a);
-    if (ranked.reduce((sum, [, bytes]) => sum + bytes, 0) > UNPACKED_BYTES)
-      throw limit(
-        `The archive unpacks to more than ${UNPACKED_BYTES} bytes, most of it ${ranked[0]?.[0]}. A site can have ${LIMITS.siteBytes} bytes of files, and an import ${LIMITS.importDataBytes} bytes of documents.`,
-      );
-  }
+      parts[!kept ? "node_modules or .git" : isData(path) ? "documents in data/" : "site files"] +=
+        header.size;
+      const ranked = Object.entries(parts).sort(([, a], [, b]) => b - a);
+      if (ranked.reduce((sum, [, bytes]) => sum + bytes, 0) > UNPACKED_BYTES)
+        return yield* Result.fail(
+          limit(
+            `The archive unpacks to more than ${UNPACKED_BYTES} bytes, most of it ${ranked[0]?.[0]}. A site can have ${LIMITS.siteBytes} bytes of files, and an import ${LIMITS.importDataBytes} bytes of documents.`,
+          ),
+        );
+    });
+  yield* Stream.runForEach(scan(body), ({ place }) => Effect.fromResult(add(place)));
   return sizes;
-}
+});
 
 /**
  * Where the gzip data can end. macOS tar pads what it writes to a pipe with zeros, which
@@ -164,41 +206,46 @@ function possibleEnds(body: Uint8Array): number[] {
   );
 }
 
-async function listPadded(padded: Uint8Array) {
+const listPadded = Effect.fnUntraced(function* (padded: Uint8Array) {
   for (const end of possibleEnds(padded)) {
     const body = padded.subarray(0, end);
-    try {
-      return { body, sizes: await list(body) };
-    } catch (error) {
-      if (error instanceof SiteError) throw error;
-    }
+    const sizes = yield* Effect.catchTag(list(body), "Unreadable", () => Effect.succeed(null));
+    if (sizes) return { body, sizes };
   }
-  throw new SiteError(
-    "invalid",
+  return yield* invalid(
     "This is not a complete .tar.gz file. Make one with: tar czf site.tar.gz -C <folder> .",
   );
-}
+});
 
-export async function openArchive(padded: Uint8Array): Promise<Archive> {
+export const openArchive = Effect.fn("Transfer.openArchive")(function* (
+  padded: Uint8Array,
+): Effect.fn.Return<Archive, SiteError> {
   if (padded.length > LIMITS.archiveBytes)
-    throw limit(
+    return yield* limit(
       `The archive is ${padded.length} bytes compressed; at most ${LIMITS.archiveBytes} are allowed.`,
     );
-  const { body, sizes } = await listPadded(padded);
+  const { body, sizes } = yield* listPadded(padded);
   const layout = archiveLayout([...sizes.keys()]);
-  if (!layout.ok) throw new SiteError("invalid", layout.problem);
+  if (!layout.ok) return yield* invalid(layout.problem);
   const { places } = layout;
   const archive: Archive = {
     files: new Map(),
     collections: new Map(),
     dataBytes: 0,
-    async *entries() {
-      for await (const { place: header, bytes } of scan(body)) {
-        const path = withoutDot(header.name);
-        const place = keep(path, header.type) && places.get(path);
-        if (place) yield { place, bytes };
-      }
-    },
+    // It was read to its end once, so by now a failure would be ours.
+    entries: scan(body).pipe(
+      Stream.orDie,
+      Stream.flatMap(({ place: header, bytes }) => {
+        const place = places.get(withoutDot(header.name));
+        const wanted = header.type === "file" && !isArchiveJunk(withoutDot(header.name));
+        return place && wanted
+          ? Stream.succeed({
+              place,
+              bytes: Effect.catchTag(bytes, "Unreadable", ({ cause }) => Effect.die(cause)),
+            })
+          : Stream.empty;
+      }),
+    ),
   };
   for (const [path, size] of sizes) {
     const place = places.get(path);
@@ -208,31 +255,49 @@ export async function openArchive(padded: Uint8Array): Promise<Archive> {
     archive.dataBytes += size;
   }
   return archive;
-}
+});
 
 export interface ArchiveEntry {
   path: string;
   size: number;
-  body: Iterable<Uint8Array> | AsyncIterable<Uint8Array>;
+  body: Stream.Stream<Uint8Array, SiteError>;
 }
 
 /** Takes one entry at a time, so an archive can be far larger than memory. */
-export function writeArchive(
-  entries: AsyncIterable<ArchiveEntry>,
-  modified: Date,
-): ReadableStream<Uint8Array> {
-  const { readable, controller } = createTarPacker();
-  const pack = async () => {
-    for await (const { path, size, body } of entries) {
-      const entry = controller.add({ name: path, size, mtime: modified, type: "file" }).getWriter();
-      for await (const chunk of body) await entry.write(chunk);
-      await entry.close();
-    }
-    controller.finalize();
-  };
-  // By now the response has started: breaking the stream is the only way to report a failure.
-  pack().catch((error) => controller.error(error));
-  return readable.pipeThrough(
-    new CompressionStream("gzip") as ReadableWritablePair<Uint8Array, Uint8Array>,
+export const writeArchive = (entries: Stream.Stream<ArchiveEntry, SiteError>, modified: Date) =>
+  Stream.toReadableStreamEffect(
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const { readable, controller } = createTarPacker();
+        // By now the response has started: breaking the stream is the only way to report a failure.
+        const packing = pack(entries, modified, controller).pipe(
+          Effect.onError((cause) => Effect.sync(() => controller.error(Cause.squash(cause)))),
+        );
+        // Ends with the stream, so whoever stops the download also stops the reading of documents.
+        yield* Effect.forkScoped(packing);
+        return Stream.fromReadableStream({
+          evaluate: () =>
+            readable.pipeThrough(
+              new CompressionStream("gzip") as ReadableWritablePair<Uint8Array, Uint8Array>,
+            ),
+          onError: (cause) => new Unreadable({ cause }),
+        });
+      }),
+    ),
   );
-}
+
+const pack = Effect.fnUntraced(function* (
+  entries: Stream.Stream<ArchiveEntry, SiteError>,
+  modified: Date,
+  controller: ReturnType<typeof createTarPacker>["controller"],
+) {
+  yield* Stream.runForEach(
+    entries,
+    Effect.fnUntraced(function* ({ path, size, body }) {
+      const entry = controller.add({ name: path, size, mtime: modified, type: "file" }).getWriter();
+      yield* Stream.runForEach(body, (chunk) => certain(() => entry.write(chunk)));
+      yield* certain(() => entry.close());
+    }),
+  );
+  controller.finalize();
+});

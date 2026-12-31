@@ -4,30 +4,36 @@
  */
 import type { Principal, Share } from "@agent-access/client";
 import { pretendPeople } from "@agent-access/client/testing";
-import { Manifest } from "@agent-sites/format";
+import { manifestOf } from "../../format/test/support.ts";
 import { attribute } from "../src/actors.ts";
 import {
   type DataContext,
-  type DataService,
   type Document,
   type Role,
   SCOPES,
-  type Services,
   type Site,
-  type SitesService,
-  type SourcesService,
-  type TransferService,
-  type UncheckedSites,
   type Version,
   type Visibility,
   type Write,
 } from "../src/contracts.ts";
-import { limitStrangers } from "../src/data/limits.ts";
-import { SiteError } from "../src/errors.ts";
-import { createApp } from "../src/http/index.ts";
-import type { Context } from "../src/platform.ts";
-import type { Config } from "../src/ports.ts";
-import { createSessions } from "../src/sessions.ts";
+import { sql } from "../src/db/sql.ts";
+import { refuse } from "../src/errors.ts";
+import {
+  all,
+  type Config,
+  type Context,
+  createAccess,
+  createActivity,
+  createApp,
+  createSessions,
+  type DataService,
+  limitStrangers,
+  type Services,
+  type SitesService,
+  type SourcesService,
+  type TransferService,
+  type UncheckedSites,
+} from "./promises.ts";
 import { fake, testConfig, testPorts } from "./support.ts";
 
 export const httpsConfig: Config = {
@@ -56,7 +62,6 @@ export async function testApp(config: Config = httpsConfig) {
   const versions = new Map<string, Version>();
   const contents = new Map<string, Uint8Array>();
   const approved = new Set<string>();
-  const recorded: unknown[][] = [];
   const documents = new Map<string, Document & { authorId: string }>();
   const contexts: DataContext[] = [];
   let revision = 0;
@@ -75,35 +80,36 @@ export async function testApp(config: Config = httpsConfig) {
         version: async (siteId, number) => found(versions.get(`${siteId} ${number}`)),
         readFile: async (_, entry) => found(contents.get(entry.hash)),
         approvedHosts: async () => [...approved],
-        record: async (...entry: unknown[]) => void recorded.push(entry),
+        opening: async (site, draft, user) => access.opening(site, draft, user),
+        isPublic: async (site) => access.isPublic(site),
+        report: async (...said) => createActivity(context).report(...said),
       }),
     }),
     data: fake<DataService>({
       get: async (ctx: DataContext, collection: string, id: string) => {
         const found = documents.get(`${collection}/${id}`);
-        if (!found) throw new SiteError("not_found", "There is no such document.");
+        if (!found) throw refuse("not_found", "There is no such document.");
         return { ...found, mine: found.authorId === actorId(ctx) };
       },
       query: async (ctx: DataContext, collection: string) => {
         contexts.push(ctx);
         if (!ctx.manifest.collections[collection])
-          throw new SiteError("not_found", `There is no collection "${collection}".`);
+          throw refuse("not_found", `There is no collection "${collection}".`);
         const found = [...documents]
           .filter(([key]) => key.startsWith(`${collection}/`))
           .map(([, doc]) => ({ ...doc, mine: doc.authorId === actorId(ctx) }));
         return { documents: found, nextCursor: null, total: found.length };
       },
-      write: async (ctx: DataContext, writes: Write[]) => {
+      write: async (ctx: DataContext, writes: readonly Write[]) => {
         contexts.push(ctx);
         await limitStrangers(ports, ctx, writes.length);
         revision++;
         return writes.map((write) => {
           const key = `${write.collection}/${write.id ?? `d${++made}`}`;
           const before = documents.get(key);
-          if (write.op === "create" && before)
-            throw new SiteError("conflict", "It exists already.");
+          if (write.op === "create" && before) throw refuse("conflict", "It exists already.");
           if ("rev" in write && write.rev && write.rev !== before?.rev)
-            throw new SiteError("conflict", "Someone changed it first.", {
+            throw refuse("conflict", "Someone changed it first.", {
               currentRev: before?.rev,
             });
           if (write.op === "delete") {
@@ -131,10 +137,10 @@ export async function testApp(config: Config = httpsConfig) {
     sources: fake<SourcesService>({}),
     transfer: fake<TransferService>({
       receiveUpload: async (token: string, readBody: () => Promise<Uint8Array>) => {
-        if (token !== "up_1") throw new SiteError("not_found", "This link has expired.");
+        if (token !== "up_1") throw refuse("not_found", "This link has expired.");
         const size = (await readBody()).length;
         const by = { origin: "member", id: "user:ann", label: "Ann" } as const;
-        const manifest = Manifest.parse({ format: 1, name: "Trip" });
+        const manifest = manifestOf({ format: 1, name: "Trip" });
         const files = { "index.html": { hash: "h", size } };
         return { number: 3, message: "", by, createdAt: "", files, manifest };
       },
@@ -148,13 +154,21 @@ export async function testApp(config: Config = httpsConfig) {
   } as Services;
 
   const context: Context = { ports, config, people, services };
+  const access = createAccess(context);
   services.sessions = createSessions(context);
   const app = createApp(context);
   const { protocol } = new URL(config.appOrigin);
 
   return {
-    ...{ config, ports, people, acme, personOf, app, sites, approved, recorded, contexts },
+    ...{ config, ports, people, acme, personOf, app, sites, approved, contexts },
     services: context.services,
+    reported: async () => {
+      const rows = await all<{ detail: string }>(
+        ports.control,
+        sql`SELECT detail FROM activity WHERE action = 'reported' ORDER BY at, id`,
+      );
+      return rows.map(({ detail }) => JSON.parse(detail) as unknown);
+    },
     origin: (host: string) => `${protocol}//${host}.${config.sitesHost}`,
     /** What a console session of theirs looks like to a browser. */
     cookieOf: (name: string) => personOf(name).cookie,
@@ -194,7 +208,7 @@ export async function testApp(config: Config = httpsConfig) {
             createdAt: "",
           },
           files: tree,
-          manifest: Manifest.parse({
+          manifest: manifestOf({
             ...{ format: 1, name: number === 1 ? "live" : "draft", collections: { stops: {} } },
             ...manifest,
           }),

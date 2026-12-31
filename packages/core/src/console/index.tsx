@@ -1,8 +1,10 @@
 /** The web console: every page on the app origin that is not sign-in, MCP or a transfer. */
-import { asUser } from "../actors.ts";
-import { expected, SiteError } from "../errors.ts";
-import { requireSameOrigin } from "../http/respond.ts";
-import type { Context } from "../platform.ts";
+import { Effect } from "effect";
+import { refuse, type SiteError } from "../errors.ts";
+import { readBody, requireSameOrigin } from "../http/respond.ts";
+import { Settings } from "../ports.ts";
+import { now } from "../time.ts";
+import { asUser, People } from "../who.ts";
 import { SHARE_JS } from "./generated/share.ts";
 import { errorPage, type PageUser, SHARE_SCRIPT } from "./layout.tsx";
 import { connectPage } from "./pages/connect.tsx";
@@ -28,8 +30,9 @@ function route(path: string): PageHandler | null {
 }
 
 /** Every form posts to the address of the page it is on, so going back there is always right. */
-export async function handleConsole(context: Context, request: Request): Promise<Response> {
-  const { services, config, people, ports } = context;
+export const handleConsole = Effect.fn("console")(function* (request: Request) {
+  const config = yield* Settings;
+  const people = yield* People;
   const url = new URL(request.url);
   const path = url.pathname;
   const posted = request.method === "POST";
@@ -42,36 +45,29 @@ export async function handleConsole(context: Context, request: Request): Promise
     });
 
   let viewer: PageUser | null = null;
-  try {
-    if (posted) requireSameOrigin(request, config.appOrigin);
-    const identity = await people.who(request);
+  const work = Effect.gen(function* () {
+    if (posted) yield* Effect.fromResult(requireSameOrigin(request, config.appOrigin));
+    const identity = yield* people.who(request);
     // Not sent on to sign in from the start page: right after signing out that would undo it.
-    if (!identity) return path === "/" && !posted ? await doorPage() : people.ask(request);
+    if (!identity) return path === "/" && !posted ? doorPage() : people.ask(request);
     const user = asUser(identity);
     const { name, email } = identity.person;
     viewer = { name, email, isAdmin: identity.organizations.some(({ role }) => role === "admin") };
     const page = route(path);
-    if (!page) throw new SiteError("not_found", "There is no page at this address.");
-    return await page(
-      { services, config, people, now: ports.now(), url, user, viewer },
-      posted ? await readForm(request) : null,
-    );
-  } catch (error) {
-    const known = expected(error);
-    if (!known) throw error;
-    return errorPage(
-      known,
-      viewer,
-      posted ? { href: path, label: "Go back" } : { href: "/", label: "All sites" },
-    );
-  }
-}
+    if (!page) return yield* refuse("not_found", "There is no page at this address.");
+    const visit = { config, people, now: yield* now, url, user, viewer };
+    return yield* page(visit, posted ? yield* readForm(request) : null);
+  });
+  const back = posted ? { href: path, label: "Go back" } : { href: "/", label: "All sites" };
+  return yield* Effect.catch(work, (error: SiteError) =>
+    Effect.sync(() => errorPage(error, viewer, back)),
+  );
+});
 
-async function readForm(request: Request): Promise<FormData> {
-  try {
-    return await request.formData();
-  } catch (error) {
-    if (error instanceof SiteError) throw error;
-    throw new SiteError("invalid", "This form arrived damaged. Go back and send it again.");
-  }
-}
+const readForm = (request: Request) =>
+  readBody(() => request.formData()).pipe(
+    // A body that is too large is no defect, and says so itself.
+    Effect.catchDefect(() =>
+      refuse("invalid", "This form arrived damaged. Go back and send it again."),
+    ),
+  );

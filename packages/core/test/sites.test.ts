@@ -1,10 +1,10 @@
 import { LIMITS } from "@agent-sites/format";
 import { describe, expect, test } from "vitest";
-import { asAgent } from "../src/actors.ts";
 import type { SiteWithRole } from "../src/contracts.ts";
-import { all, sql } from "../src/db/sql.ts";
-import { isPublic } from "../src/sites/access.ts";
+import { sql } from "../src/db/sql.ts";
+import { asAgent } from "../src/who.ts";
 import { actor } from "./crowd.ts";
+import { all, createAccess } from "./promises.ts";
 import { acme, agentOf, ann, bob, eve, gus, manifest, member, setup } from "./sites-support.ts";
 
 const ids = (sites: SiteWithRole[]) => sites.map((site) => site.id);
@@ -46,7 +46,7 @@ describe("who can open a site", () => {
       await expect(sites.get(stranger, site.id)).rejects.toMatchObject({ code: "not_found" });
     expect(await sites.list(gus)).toEqual([]);
     const found = await sites.unchecked.find(site.id);
-    expect(found && (await isPublic(context.people, found))).toBe(true);
+    expect(found && (await createAccess(context).isPublic(found))).toBe(true);
   });
 
   test("a site is public only while its organization allows that", async () => {
@@ -58,7 +58,7 @@ describe("who can open a site", () => {
     await open(id);
     people.setRules(acme, { sharePublicly: false });
     const found = await sites.unchecked.find(id);
-    expect(found && (await isPublic(context.people, found))).toBe(false);
+    expect(found && (await createAccess(context).isPublic(found))).toBe(false);
     expect((await sites.get(ann, id)).visibility).toBe("private");
   });
 

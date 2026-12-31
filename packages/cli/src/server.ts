@@ -1,6 +1,8 @@
 /** One Agent Sites server, through what it offers everyone: MCP tools, transfer links, import. */
+
+import { Effect } from "effect";
 import packageJson from "../package.json" with { type: "json" };
-import { CliError, type FailureCode } from "./errors.ts";
+import { type FailureCode, failed, failure } from "./errors.ts";
 import { parseObject } from "./json.ts";
 
 const PROTOCOL = "2026-07-28";
@@ -44,146 +46,135 @@ interface ToolResult<T> {
   structuredContent: T;
 }
 
-export class Server {
-  readonly origin: string;
-  readonly #key: string;
-  constructor({ origin, key }: { origin: string; key: string }) {
-    this.origin = origin;
-    this.#key = key;
-  }
+export type Server = ReturnType<typeof serverAt>;
 
-  consoleUrl(siteId: string) {
-    return `${this.origin}/sites/${siteId}`;
-  }
+export function serverAt({ origin, key }: { origin: string; key: string }) {
+  const authorization = `Bearer ${key}`;
 
-  /** One stateless MCP request. */
-  async tool<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-    const response = await this.#send(`${this.origin}/mcp`, TOOL_MS, {
-      method: "POST",
-      headers: {
-        ...this.#auth(),
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-        "mcp-protocol-version": PROTOCOL,
-        "mcp-method": "tools/call",
-        "mcp-name": name,
+  const send = Effect.fn("send")(function* (url: string, timeout: number, init: RequestInit) {
+    const to = new URL(url).origin;
+    const response = yield* Effect.tryPromise({
+      try: () => fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(timeout) }),
+      catch: (error) => {
+        const reason =
+          (error as { cause?: { code?: string } }).cause?.code ?? (error as Error).name;
+        return failed(
+          `Could not reach ${to} (${reason}). Check the address and that the server is running.`,
+        );
       },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name,
-          arguments: args,
-          _meta: {
-            "io.modelcontextprotocol/protocolVersion": PROTOCOL,
-            "io.modelcontextprotocol/clientInfo": {
-              name: "agent-sites-cli",
-              version: packageJson.version,
-            },
-            "io.modelcontextprotocol/clientCapabilities": {},
-          },
-        },
-      }),
     });
-    const text = await response.text();
-    const streamed = response.headers.get("content-type")?.startsWith("text/event-stream");
-    // One request has one answer, so a stream holds a single message with data.
-    const message = parseObject(streamed ? (text.match(/^data: ?(\{.*)$/m)?.[1] ?? "") : text) as {
-      result?: ToolResult<T>;
-      error?: { message: string };
-    } | null;
-    if (!message?.result)
-      throw new CliError(
-        "failed",
-        message?.error?.message ??
-          `${this.origin}/mcp answered ${response.status}, but not as an Agent Sites server does.`,
-      );
-    if (message.result.isError) throw toolError(message.result.content[0]?.text ?? "");
-    return message.result.structuredContent;
-  }
-
-  /** The link carries its own permission, so the key stays out of it. */
-  async upload(url: string, archive: Uint8Array): Promise<{ version: number }> {
-    const response = await this.#send(url, TRANSFER_MS, {
-      method: "PUT",
-      headers: { "content-type": "application/gzip" },
-      body: archive as BodyInit,
-    });
-    return (await response.json()) as { version: number };
-  }
-
-  async download(site: string, includeData: boolean): Promise<Uint8Array> {
-    const { url } = await this.tool<{ url: string }>("get_download_link", {
-      site,
-      include_data: includeData,
-    });
-    const response = await this.#send(url, TRANSFER_MS, {});
-    try {
-      return new Uint8Array(await response.arrayBuffer());
-    } catch {
-      throw new CliError("failed", "The download broke off. Try again.");
-    }
-  }
-
-  /** A new site from an archive, data included. */
-  async importArchive(archive: Uint8Array, name?: string): Promise<Imported> {
-    const query = name ? `?name=${encodeURIComponent(name)}` : "";
-    const response = await this.#send(`${this.origin}/transfer/import${query}`, TRANSFER_MS, {
-      method: "POST",
-      headers: { ...this.#auth(), "content-type": "application/gzip" },
-      body: archive as BodyInit,
-    });
-    return (await response.json()) as Imported;
-  }
-
-  #auth() {
-    return { authorization: `Bearer ${this.#key}` };
-  }
-
-  async #send(url: string, timeout: number, init: RequestInit): Promise<Response> {
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        ...init,
-        redirect: "manual",
-        signal: AbortSignal.timeout(timeout),
-      });
-    } catch (error) {
-      const reason = (error as { cause?: { code?: string } }).cause?.code ?? (error as Error).name;
-      throw new CliError(
-        "failed",
-        `Could not reach ${new URL(url).origin} (${reason}). Check the address and that the server is running.`,
-      );
-    }
     if (response.status >= 300 && response.status < 400)
-      throw new CliError(
-        "failed",
-        `${new URL(url).origin} sends visitors on to ${response.headers.get("location")}. Sign in to that address instead.`,
+      return yield* failed(
+        `${to} sends visitors on to ${response.headers.get("location")}. Sign in to that address instead.`,
       );
     if (response.status === 401)
-      throw new CliError(
+      return yield* failure(
         "signed_out",
-        `${this.origin} did not accept the API key. Make a new one at ${this.origin}/connect, then run: agent-sites login ${this.origin}`,
+        `${origin} did not accept the API key. Make a new one at ${origin}/connect, then run: agent-sites login ${origin}`,
       );
     if (response.ok) return response;
-    const body = parseObject(await response.text()) as {
+    const body = parseObject(yield* textOf(response)) as {
       error?: { code?: string; message?: string; currentVersion?: number };
     } | null;
-    throw new CliError(
+    return yield* failure(
       failureCode(body?.error?.code),
-      body?.error?.message ?? `${new URL(url).origin} answered ${response.status}.`,
+      body?.error?.message ?? `${to} answered ${response.status}.`,
       body?.error?.currentVersion ? { currentVersion: body.error.currentVersion } : {},
     );
-  }
+  });
+
+  /** One stateless MCP request. */
+  const tool = <T>(name: string, args: Record<string, unknown> = {}) =>
+    Effect.gen(function* () {
+      const response = yield* send(`${origin}/mcp`, TOOL_MS, {
+        method: "POST",
+        headers: {
+          authorization,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": PROTOCOL,
+          "mcp-method": "tools/call",
+          "mcp-name": name,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args, _meta: ABOUT },
+        }),
+      });
+      const text = yield* textOf(response);
+      const streamed = response.headers.get("content-type")?.startsWith("text/event-stream");
+      // One request has one answer, so a stream holds a single message with data.
+      const message = parseObject(
+        streamed ? (text.match(/^data: ?(\{.*)$/m)?.[1] ?? "") : text,
+      ) as { result?: ToolResult<T>; error?: { message: string } } | null;
+      if (!message?.result)
+        return yield* failed(
+          message?.error?.message ??
+            `${origin}/mcp answered ${response.status}, but not as an Agent Sites server does.`,
+        );
+      if (message.result.isError) return yield* toolError(message.result.content[0]?.text ?? "");
+      return message.result.structuredContent;
+    });
+
+  return {
+    origin,
+    consoleUrl: (siteId: string) => `${origin}/sites/${siteId}`,
+    tool,
+
+    /** The link carries its own permission, so the key stays out of it. */
+    upload: Effect.fn("upload")(function* (url: string, archive: Uint8Array) {
+      const response = yield* send(url, TRANSFER_MS, {
+        method: "PUT",
+        headers: { "content-type": "application/gzip" },
+        body: archive as BodyInit,
+      });
+      return (yield* jsonOf(response)) as { version: number };
+    }),
+
+    download: Effect.fn("download")(function* (site: string, includeData: boolean) {
+      const asked = { site, include_data: includeData };
+      const { url } = yield* tool<{ url: string }>("get_download_link", asked);
+      const response = yield* send(url, TRANSFER_MS, {});
+      const bytes = yield* Effect.tryPromise({
+        try: () => response.arrayBuffer(),
+        catch: () => failed("The download broke off. Try again."),
+      });
+      return new Uint8Array(bytes);
+    }),
+
+    /** A new site from an archive, data included. */
+    importArchive: Effect.fn("importArchive")(function* (archive: Uint8Array, name?: string) {
+      const query = name ? `?name=${encodeURIComponent(name)}` : "";
+      const response = yield* send(`${origin}/transfer/import${query}`, TRANSFER_MS, {
+        method: "POST",
+        headers: { authorization, "content-type": "application/gzip" },
+        body: archive as BodyInit,
+      });
+      return (yield* jsonOf(response)) as Imported;
+    }),
+  };
 }
+
+const ABOUT = {
+  "io.modelcontextprotocol/protocolVersion": PROTOCOL,
+  "io.modelcontextprotocol/clientInfo": { name: "agent-sites-cli", version: packageJson.version },
+  "io.modelcontextprotocol/clientCapabilities": {},
+};
+
+const inItsWords = (error: unknown) => failed((error as Error).message);
+const textOf = (response: Response) =>
+  Effect.tryPromise({ try: () => response.text(), catch: inItsWords });
+const jsonOf = (response: Response) =>
+  Effect.tryPromise({ try: (): Promise<unknown> => response.json(), catch: inItsWords });
 
 const failureCode = (code?: string): FailureCode => (code === "conflict" ? "conflict" : "failed");
 
 /** Tools answer failures as text for a model: "Error (code): message", a next step, details. */
-function toolError(text: string): CliError {
+function toolError(text: string) {
   const [, code, message = text] =
     /^Error \((\w+)\): ([\s\S]*?)(?:\nNext step: |$)/.exec(text) ?? [];
   const details = parseObject(/\nDetails: (\{.*\})$/.exec(text)?.[1] ?? "") ?? {};
-  return new CliError(failureCode(code), message, details);
+  return failure(failureCode(code), message, details);
 }

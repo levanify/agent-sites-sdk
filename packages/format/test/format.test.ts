@@ -1,21 +1,18 @@
+import { Result } from "effect";
 import { expect, test } from "vitest";
 import {
   type DocumentSchema,
   describeAccess,
-  type Manifest,
   parseManifest,
   pathProblem,
   readStoredManifest,
   schemaValidator,
   Work,
 } from "../src/index.ts";
+import { manifestOf } from "./support.ts";
 
 const site = (extra: object) => JSON.stringify({ format: 1, name: "Trip", ...extra });
-const parsed = (extra: object): Manifest => {
-  const result = parseManifest(site(extra));
-  if (!result.ok) throw new Error(result.problems.join("\n"));
-  return result.manifest;
-};
+const parsed = (extra: object) => manifestOf({ format: 1, name: "Trip", ...extra });
 
 test("a collection without rules is open to editors only", () => {
   expect(describeAccess(parsed({ collections: { notes: {} } }))).toEqual([
@@ -61,7 +58,7 @@ const inSchema = (schema: unknown) => {
   return result.ok ? "" : result.problems.join("\n");
 };
 const check = (schema: DocumentSchema, data: unknown) =>
-  schemaValidator(schema)(data, new Work(1_000_000));
+  Result.getOrThrow(schemaValidator(schema)(data, new Work(1_000_000)));
 
 test.each<[string, unknown, string]>([
   ["a reference", { properties: { a: { $ref: "#" } } }, "notes.schema.properties.a: the keyword"],
@@ -122,18 +119,13 @@ test("checking documents is charged for what it costs, and builds no message nob
   for (const schema of schemas)
     expect(
       schemaValidator({ items: { anyOf: [schema, {}] } })(items, new Work(10_000_000)),
-    ).toEqual([]);
+    ).toEqual(Result.succeed([]));
   expect(performance.now() - started).toBeLessThan(10_000);
 
   const steps = (schema: DocumentSchema, data: unknown) => {
-    let spent = 0;
-    const work = Object.assign(new Work(0), {
-      spend(count: number) {
-        spent += count;
-      },
-    });
+    const work = new Work(1e9);
     schemaValidator(schema)(data, work);
-    return spent;
+    return 1e9 - work.left;
   };
   const text = "é".repeat(10_000);
   expect(steps({ enum: ["a"] }, text)).toBeGreaterThan(2_000);
@@ -149,7 +141,7 @@ test("a long list of mistakes is cut short, and so is a site.json that is too la
   const wrong = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`C${i}`, {}]));
   const result = parseManifest(site({ collections: wrong }));
   expect(result.ok ? [] : result.problems).toHaveLength(21);
-  expect(result.ok ? "" : result.problems.at(-1)).toBe("And 480 more problems.");
+  expect(result.ok ? "" : result.problems.at(-1)).toBe("And 481 more problems.");
   expect(parseManifest(site({ $schema: "x".repeat(300_000) }))).toMatchObject({
     problems: ["site.json can have at most 204800 bytes."],
   });
@@ -164,6 +156,16 @@ test("a source sends at most 20 headers", () => {
   };
   expect(withHeaders(20)).toBe("");
   expect(withHeaders(21)).toContain("sources.rate.headers: a source sends at most 20 headers");
+});
+
+test("whoever has no steps left stops, and is not told that the document is fine", () => {
+  const long = { list: Array.from({ length: 1_000 }, () => ({ text: "a".repeat(100) })) };
+  const items = { properties: { text: { pattern: "(a|b)*c", type: "string" as const } } };
+  const work = new Work(5_000);
+  const found = schemaValidator({ properties: { list: { items } } })(long, work);
+  expect(Result.isFailure(found) && found.failure._tag).toBe("TooMuchWork");
+  // It gave up in the text it was reading, and did not start on the others.
+  expect(work.left).toBeGreaterThan(-1_000);
 });
 
 test("each keyword of a schema holds", () => {
@@ -230,8 +232,8 @@ test("patterns mean what they mean in JavaScript", () => {
   texts.push("2027-01-15", "12:30", "12:3", "abcdbcd");
   for (const pattern of patterns) {
     const native = new RegExp(pattern, "u");
-    const matches = schemaValidator({ pattern });
-    expect([pattern, texts.filter((text) => !matches(text, new Work(1e6)).length)]).toEqual([
+    const matches = (text: string) => !check({ pattern }, text).length;
+    expect([pattern, texts.filter(matches)]).toEqual([
       pattern,
       texts.filter((text) => native.test(text)),
     ]);

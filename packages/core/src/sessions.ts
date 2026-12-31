@@ -1,59 +1,68 @@
 /** Codes and sessions that let a person who signed in at the console open one site as themselves. */
-import { asUser } from "./actors.ts";
-import type { SiteSessions } from "./contracts.ts";
-import { first, sql } from "./db/sql.ts";
+import { Effect, Layer } from "effect";
+import { Sessions } from "./contracts.ts";
+import { first, run, sql } from "./db/sql.ts";
 import { hashToken, newToken } from "./ids.ts";
-import type { Context } from "./platform.ts";
+import { Control } from "./ports.ts";
 import { keep, recall } from "./standing.ts";
+import { later, now, nowText } from "./time.ts";
+import { asUser, People } from "./who.ts";
 
 const SECOND = 1000;
 const LASTS = { code: 60 * SECOND, session: 7 * 24 * 60 * 60 * SECOND } as const;
 type Kind = keyof typeof LASTS;
 
-export function createSessions({ ports, people }: Context): SiteSessions {
-  const { control } = ports;
-  const now = () => ports.now().toISOString();
+const make = Effect.gen(function* () {
+  const control = yield* Control;
+  const people = yield* People;
 
-  async function make(kind: Kind, siteId: string, person: string): Promise<string> {
+  const issue = Effect.fnUntraced(function* (kind: Kind, siteId: string, person: string) {
     const token = newToken(kind);
-    const expiresAt = new Date(ports.now().getTime() + LASTS[kind]).toISOString();
-    await control.batch([
-      sql`DELETE FROM site_sessions WHERE expires_at <= ${now()}`,
+    const at = yield* now;
+    const expiresAt = later(at, LASTS[kind]).toISOString();
+    yield* run(control, [
+      sql`DELETE FROM site_sessions WHERE expires_at <= ${at.toISOString()}`,
       sql`INSERT INTO site_sessions (token_hash, kind, site_id, person, expires_at)
-        VALUES (${await hashToken(token)}, ${kind}, ${siteId}, ${person}, ${expiresAt})`,
+        VALUES (${yield* hashToken(token)}, ${kind}, ${siteId}, ${person}, ${expiresAt})`,
     ]);
     return token;
-  }
+  });
 
-  const find = async (kind: Kind, siteId: string, token: string) =>
-    sql`SELECT person FROM site_sessions WHERE token_hash = ${await hashToken(token)}
-      AND kind = ${kind} AND site_id = ${siteId} AND expires_at > ${now()}`;
+  const find = Effect.fnUntraced(function* (kind: Kind, siteId: string, token: string) {
+    return sql`SELECT person FROM site_sessions WHERE token_hash = ${yield* hashToken(token)}
+      AND kind = ${kind} AND site_id = ${siteId} AND expires_at > ${yield* nowText}`;
+  });
 
-  const drop = async (kind: Kind, siteId: string, token: string) =>
-    sql`DELETE FROM site_sessions WHERE token_hash = ${await hashToken(token)}
+  const drop = Effect.fnUntraced(function* (kind: Kind, siteId: string, token: string) {
+    return sql`DELETE FROM site_sessions WHERE token_hash = ${yield* hashToken(token)}
       AND kind = ${kind} AND site_id = ${siteId}`;
+  });
 
-  return {
-    createCode: (user, siteId) => make("code", siteId, keep(people, user.identity, ports.now())),
+  return Sessions.of({
+    createCode: Effect.fn("Sessions.createCode")(function* (user, siteId) {
+      return yield* issue("code", siteId, keep(people, user.identity, yield* now));
+    }),
 
-    async redeem(siteId, code) {
+    redeem: Effect.fn("Sessions.redeem")(function* (siteId, code) {
       // One batch, so of two that arrive together only one finds it.
-      const [found] = await control.batch([
-        await find("code", siteId, code),
-        await drop("code", siteId, code),
+      const [found] = yield* run(control, [
+        yield* find("code", siteId, code),
+        yield* drop("code", siteId, code),
       ]);
       const person = found?.rows[0]?.person;
-      return typeof person === "string" ? make("session", siteId, person) : null;
-    },
+      return typeof person === "string" ? yield* issue("session", siteId, person) : null;
+    }),
 
-    async user(siteId, token) {
-      const row = await first<{ person: string }>(control, await find("session", siteId, token));
-      const identity = row && (await recall(people, row.person, ports.now()));
+    user: Effect.fn("Sessions.user")(function* (siteId, token) {
+      const row = yield* first<{ person: string }>(control, yield* find("session", siteId, token));
+      const identity = row && (yield* recall(people, row.person, yield* now));
       return identity && asUser(identity);
-    },
+    }),
 
-    async end(siteId, token) {
-      await control.batch([await drop("session", siteId, token)]);
-    },
-  };
-}
+    end: Effect.fn("Sessions.end")(function* (siteId, token) {
+      yield* run(control, [yield* drop("session", siteId, token)]);
+    }),
+  });
+});
+
+export const sessionsLayer = Layer.effect(Sessions, make);

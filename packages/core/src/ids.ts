@@ -1,5 +1,9 @@
+import { Effect } from "effect";
+import { certain } from "./library.ts";
+
 const ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
 
+/** From `crypto` and not from Effect's `Random`, which others could predict. */
 function random(length: number): string {
   let out = "";
   while (out.length < length)
@@ -14,16 +18,14 @@ export const newId = (prefix: string) => `${prefix}_${random(20)}`;
 /** For links, codes and keys. About 206 bits. */
 export const newToken = (prefix: string) => `${prefix}_${random(40)}`;
 
-/** Tokens are stored only as this. */
-export async function hashToken(token: string): Promise<string> {
-  return hex(
-    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))),
+export const hashBytes = (bytes: Uint8Array): Effect.Effect<string> =>
+  Effect.map(
+    certain(() => crypto.subtle.digest("SHA-256", bytes as BufferSource)),
+    (digest) => hex(new Uint8Array(digest)),
   );
-}
 
-export async function hashBytes(bytes: Uint8Array): Promise<string> {
-  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource)));
-}
+/** Tokens are stored only as this. */
+export const hashToken = (token: string) => hashBytes(new TextEncoder().encode(token));
 
 const hex = (bytes: Uint8Array) =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");

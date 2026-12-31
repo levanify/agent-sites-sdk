@@ -13,7 +13,7 @@ const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const MAY_IMPORT: Record<string, string[]> = {
   "packages/format": [],
   "packages/client": [],
-  "packages/core": ["@agent-sites/format", "@agent-sites/client"],
+  "packages/core": ["@agent-sites/format", "@agent-sites/format/paths", "@agent-sites/client"],
   "packages/cli": ["@agent-sites/format", "@agent-sites/core/guide"],
   "targets/node": ["@agent-sites/core"],
   "targets/cloudflare": ["@agent-sites/core"],
@@ -32,7 +32,7 @@ const WRITTEN_IN: Record<string, string[]> = {
   publish_reviews: ["sites/versions.ts"],
   approved_hosts: ["sites/shares.ts", PURGE],
   secrets: ["sources/secrets.ts", PURGE],
-  sources: ["sources/index.ts", "sources/schedule.ts", "sources/secrets.ts", PURGE],
+  sources: ["sources/index.ts", "sources/store.ts", "sources/secrets.ts", PURGE],
   transfers: ["sites/transfer.ts", PURGE],
   activity: ["sites/activity.ts", PURGE],
   documents: ["data/index.ts", "data/documents.ts", "data/write.ts", "data/import.ts"],
@@ -46,7 +46,7 @@ const WRITTEN_IN: Record<string, string[]> = {
 /** What only one file may do, so that nobody goes around its checks. */
 const ONLY_IN: [what: RegExp, where: string[], why: string][] = [
   [/\broleFrom\(/, [`${SRC}actors.ts`], "Ask roleIn or sites.get for a role."],
-  [/\bregisterTool\(/, [`${SRC}mcp/tool.ts`], "Make tools with tool(), which checks the scope."],
+  [/\baction\(\{/, [`${SRC}mcp/tool.ts`], "Make tools with tool(), which checks the scope."],
   [
     /\bpeople\.record\(/,
     [`${SRC}mcp/index.ts`, `${SRC}http/index.ts`],
@@ -107,7 +107,7 @@ test.each([
   ["packages/core/src/sites/x.ts", "sql`DELETE FROM documents`"],
   ["packages/core/src/sites/x.ts", "sql`INSERT INTO new_table VALUES (1)`"],
   ["packages/core/src/http/x.ts", "roleFrom(site.shares, identity)"],
-  ["packages/core/src/mcp/tools/x.ts", 'server.registerTool("x", {}, run)'],
+  ["packages/core/src/mcp/tools/x.ts", 'action({ name: "x" })'],
   ["packages/core/src/mcp/tools/x.ts", "context.people.record(agent, done)"],
 ])("%s with %s is a problem", (path, text) => {
   expect(problemsOf(new Map([[path, text]]))).toHaveLength(1);

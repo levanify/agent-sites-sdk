@@ -10,7 +10,7 @@ export type Condition =
       gte?: Scalar | undefined;
       lt?: Scalar | undefined;
       lte?: Scalar | undefined;
-      in?: Scalar[] | undefined;
+      in?: readonly Scalar[] | undefined;
     };
 
 /** Fields are top-level fields of `data`, or `createdAt` / `updatedAt`. Conditions are ANDed. */

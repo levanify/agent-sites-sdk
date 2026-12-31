@@ -1,13 +1,12 @@
 /** The real services with people who are made up, reached through the official MCP client. */
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { Actor, Scope, UserActor } from "../src/contracts.ts";
-import { handleMcp } from "../src/mcp/index.ts";
-import { type Context, createPlatform } from "../src/platform.ts";
-import type { Config } from "../src/ports.ts";
 import { ann, crowd } from "./crowd.ts";
 import { testConfig, testPorts } from "./support.ts";
 
 export { acme, ann, bob, member } from "./crowd.ts";
+
+import { type Config, type Context, createPlatform, handleMcp } from "./promises.ts";
 
 export type Era = "legacy" | "modern";
 

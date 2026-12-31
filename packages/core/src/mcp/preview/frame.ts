@@ -2,7 +2,7 @@
  * Runs first in the frame that holds the page. The frame has no address and no network, so what a
  * page asks its own site for is answered from the files, or by the view around the frame.
  */
-import { findPath } from "../../http/paths.ts";
+import { findPath } from "@agent-sites/format/paths";
 import {
   dataUrl,
   type FrameStart,

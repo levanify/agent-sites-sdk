@@ -6,10 +6,7 @@
 import { LIMITS, type Manifest, parseManifest } from "@agent-sites/format";
 import { expect } from "vitest";
 import type { Condition, DataContext, Document, Query, Scalar, Write } from "../src/contracts.ts";
-import { createData } from "../src/data/index.ts";
-import { migrate } from "../src/db/schema.ts";
-import type { Context } from "../src/platform.ts";
-import type { Sql } from "../src/ports.ts";
+import { type Context, createData, migrate, type Sql } from "./promises.ts";
 
 const START = Date.parse("2027-01-15T08:00:00.000Z");
 const COLLECTION = "things";

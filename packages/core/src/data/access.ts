@@ -1,7 +1,8 @@
 import type { Access, AccessLevel } from "@agent-sites/format";
-import { atLeast, attribute } from "../actors.ts";
+import { attribute } from "../actors.ts";
 import type { CanAccess, DataContext } from "../contracts.ts";
-import { SiteError } from "../errors.ts";
+import { refuse } from "../errors.ts";
+import { atLeast } from "../who.ts";
 
 type Who = Pick<DataContext, "actor" | "membership">;
 
@@ -42,7 +43,7 @@ export const rulesOf = (ctx: DataContext, collection: string): Access =>
   (isDeclared(ctx, collection) && ctx.manifest.collections[collection]?.access) || EDITORS_ONLY;
 
 export const undeclared = (collection: string) =>
-  new SiteError(
+  refuse(
     "not_found",
     `site.json does not declare a collection "${collection}". Add it under "collections", with "access" rules for who may use it, and commit; a published page sees it after publishing.`,
     { collection },
@@ -57,7 +58,7 @@ const NEEDS: Record<AccessLevel, string> = {
 };
 
 export const denied = (rule: keyof Access, collection: string, level: AccessLevel) =>
-  new SiteError(
+  refuse(
     "forbidden",
     `The "${rule}" rule of collection "${collection}" is "${level}": ${NEEDS[level]}. An editor can change the rule in site.json.`,
     { collection, rule, level },

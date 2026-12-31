@@ -1,10 +1,13 @@
+import { Effect } from "effect";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Document, Site } from "../src/contracts.ts";
 import { Browser, type TestApp, testApp } from "./http-support.ts";
 import { jsonOf } from "./support.ts";
 
-vi.mock("../src/mcp/index.ts", () => ({ handleMcp: async () => new Response("mcp") }));
-vi.mock("../src/console/index.tsx", () => ({ handleConsole: async () => new Response("console") }));
+vi.mock("../src/mcp/index.ts", () => ({ handleMcp: () => Effect.sync(() => new Response("mcp")) }));
+vi.mock("../src/console/index.tsx", () => ({
+  handleConsole: () => Effect.sync(() => new Response("console")),
+}));
 
 let test: TestApp;
 let site: Site;

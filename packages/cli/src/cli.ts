@@ -1,9 +1,12 @@
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
+import { text } from "node:stream/consumers";
 import { parseArgs } from "node:util";
+import { Cause, Effect, Result } from "effect";
 import packageJson from "../package.json" with { type: "json" };
 import * as commands from "./commands.ts";
-import { CliError, EXIT, UsageError } from "./errors.ts";
+import { CliError, EXIT, failed, usage } from "./errors.ts";
+import { noColour } from "./settings.ts";
 
 const HELP = `agent-sites ${packageJson.version}: move sites between folders and any Agent Sites server
 
@@ -45,14 +48,14 @@ const OPTIONS = {
   version: { type: "boolean", short: "v" },
 } as const;
 
-type Values = ReturnType<typeof parse>["values"];
+type Values = Result.Result.Success<ReturnType<typeof parse>>["values"];
 
 interface Command {
   /** Names of the arguments that must be there, then how many more may be. */
   needs: string[];
   optional?: number;
   options: (keyof Values)[];
-  run(args: string[], values: Values): Promise<commands.Output>;
+  run(args: string[], values: Values): Effect.Effect<commands.Output, CliError>;
 }
 
 const COMMANDS: Record<string, Command> = {
@@ -101,10 +104,10 @@ const COMMANDS: Record<string, Command> = {
   move: {
     needs: ["site"],
     options: ["server", "to", "name"],
-    run: ([site = ""], { to, ...values }) => {
-      if (!to) throw new UsageError("Say where to: agent-sites move <site> --to <server>");
-      return commands.move(site, { ...values, to });
-    },
+    run: ([site = ""], { to, ...values }) =>
+      to
+        ? commands.move(site, { ...values, to })
+        : Effect.fail(usage("Say where to: agent-sites move <site> --to <server>")),
   },
   plugin: {
     needs: ["server", "folder"],
@@ -116,75 +119,79 @@ const COMMANDS: Record<string, Command> = {
 function parse(args: string[], command: string | undefined) {
   // `pull --data` is a switch; `import --data <file>` takes a file.
   const data = { type: command === "import" ? "string" : "boolean" } as const;
-  try {
-    return parseArgs({ args, allowPositionals: true, options: { ...OPTIONS, data } });
-  } catch (error) {
-    throw new UsageError((error as Error).message);
-  }
+  return Result.try({
+    try: () => parseArgs({ args, allowPositionals: true, options: { ...OPTIONS, data } }),
+    catch: (error) => usage((error as Error).message),
+  });
 }
 
-async function main(argv: string[]): Promise<{ output: commands.Output; json: boolean }> {
+const main = Effect.fn("main")(function* (argv: string[]) {
   const name = argv.find((arg) => !arg.startsWith("-"));
-  const { values, positionals } = parse(argv, name);
+  const { values, positionals } = yield* Effect.fromResult(parse(argv, name));
   const json = values.json === true;
   if (values.version)
     return { json, output: { text: packageJson.version, json: packageJson.version } };
   if (values.help || !name) return { json: false, output: { text: HELP, json: null } };
 
   const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
-  if (!command) throw new UsageError(`There is no command "${name}". See: agent-sites --help`);
+  if (!command) return yield* usage(`There is no command "${name}". See: agent-sites --help`);
   // An option before the command would be read as part of it, so take the command out by name.
   const args = positionals.filter((_, index) => index !== positionals.indexOf(name));
   const { needs, optional = 0, options } = command;
   if (args.length < needs.length)
-    throw new UsageError(`Missing <${needs[args.length]}>. See: agent-sites --help`);
+    return yield* usage(`Missing <${needs[args.length]}>. See: agent-sites --help`);
   if (args.length > needs.length + optional)
-    throw new UsageError(`Unexpected "${args[needs.length + optional]}". See: agent-sites --help`);
+    return yield* usage(`Unexpected "${args[needs.length + optional]}". See: agent-sites --help`);
   const extra = (Object.keys(values) as (keyof Values)[]).find(
     (option) => option !== "json" && !options.includes(option),
   );
-  if (extra) throw new UsageError(`"${name}" has no option --${extra}. See: agent-sites --help`);
-  return { json, output: await command.run(args, values) };
-}
+  if (extra) return yield* usage(`"${name}" has no option --${extra}. See: agent-sites --help`);
+  return { json, output: yield* command.run(args, values) };
+});
 
 /** Typed keys are not shown. A pipe works too: agent-sites login <server> < key.txt */
-async function askKey(origin: string): Promise<string> {
+const askKey = (origin: string) => {
   const { stdin, stderr } = process;
-  if (!stdin.isTTY) {
-    let text = "";
-    for await (const chunk of stdin) text += chunk;
-    return text;
-  }
-  stderr.write(`Make a key at ${origin}/connect and paste it here (it will not show): `);
-  const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
-  const prompt = createInterface({ input: stdin, output: silent, terminal: true });
-  return new Promise((resolve) => {
-    // Ctrl-C and Ctrl-D end it without an answer.
+  if (!stdin.isTTY)
+    return Effect.tryPromise({
+      try: () => text(stdin),
+      catch: (error) => failed((error as Error).message),
+    });
+  return Effect.callback<string>((resume) => {
+    stderr.write(`Make a key at ${origin}/connect and paste it here (it will not show): `);
+    const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
+    const prompt = createInterface({ input: stdin, output: silent, terminal: true });
+    // Ctrl-C and Ctrl-D end it without an answer. Only the first answer counts.
     prompt.on("close", () => {
       stderr.write("\n");
-      resolve("");
+      resume(Effect.succeed(""));
     });
     prompt.question("", (answer) => {
-      resolve(answer);
+      resume(Effect.succeed(answer));
       prompt.close();
     });
   });
-}
-
-const colour = process.stderr.isTTY && !process.env.NO_COLOR;
-const red = (text: string) => (colour ? `\u001b[31m${text}\u001b[39m` : text);
+};
 
 const args = process.argv.slice(2);
-try {
-  const { output, json } = await main(args);
-  console.log(json ? JSON.stringify(output.json, null, 2) : output.text);
-} catch (error) {
-  const known = error instanceof CliError;
-  const { code, message, details } = known
-    ? error
-    : { code: "failed" as const, message: (error as Error).message, details: {} };
-  if (args.includes("--json"))
-    console.log(JSON.stringify({ error: { code, message, ...details } }, null, 2));
-  else console.error(`${red("Error:")} ${message}`);
+
+const showFailure = Effect.fn("showFailure")(function* (cause: Cause.Cause<CliError>) {
+  const error = Cause.squash(cause);
+  const { code, message, details } = error instanceof CliError ? error : failed(String(error));
+  const plain = !process.stderr.isTTY || (yield* Effect.orDie(noColour));
   process.exitCode = EXIT[code];
-}
+  if (args.includes("--json"))
+    process.stdout.write(`${JSON.stringify({ error: { code, message, ...details } }, null, 2)}\n`);
+  else process.stderr.write(`${plain ? "Error:" : "\u001b[31mError:\u001b[39m"} ${message}\n`);
+});
+
+await Effect.runPromise(
+  main(args).pipe(
+    Effect.flatMap(({ output, json }) =>
+      Effect.sync(() => {
+        process.stdout.write(`${json ? JSON.stringify(output.json, null, 2) : output.text}\n`);
+      }),
+    ),
+    Effect.catchCause(showFailure),
+  ),
+);

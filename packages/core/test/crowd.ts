@@ -1,9 +1,9 @@
 /** The same few people in every test. Each call makes them anew, with the same ids. */
 import type { Principal } from "@agent-access/client";
 import { type Pretend, pretendPeople } from "@agent-access/client/testing";
-import { asUser } from "../src/actors.ts";
 import { type AgentActor, SCOPES, type UserActor } from "../src/contracts.ts";
-import type { Config } from "../src/ports.ts";
+import { asUser } from "../src/who.ts";
+import type { Config } from "./promises.ts";
 import { testConfig } from "./support.ts";
 
 /** Ann, Bob and Eve are colleagues at Acme, whose admin is Ann. Gus is in no organization. */

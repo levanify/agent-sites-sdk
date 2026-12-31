@@ -5,7 +5,9 @@ import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { open } from "@agent-sites/core/testing";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Effect } from "effect";
 import { expect, onTestFinished, test } from "vitest";
 import { startServer } from "../src/server.ts";
 import { readSettings } from "../src/settings.ts";
@@ -49,7 +51,7 @@ test("agents learn where to sign in, and a server that stops first tells Agent A
     await rm(DATA_DIR, { recursive: true });
   });
 
-  const settings = readSettings({
+  const reading = readSettings({
     ...{
       DATA_DIR,
       PORT: String(port),
@@ -58,7 +60,8 @@ test("agents learn where to sign in, and a server that stops first tells Agent A
     },
     AGENT_ACCESS_URL: `http://127.0.0.1:${(access.address() as AddressInfo).port}`,
   });
-  const server = await startServer(settings);
+  const settings = await Effect.runPromise(reading);
+  const server = await open(startServer(settings));
   const app = `http://localhost:${port}`;
   // agents learn where to sign in from here.
   const { headers } = await fetch(`${app}/mcp`, { method: "POST" });

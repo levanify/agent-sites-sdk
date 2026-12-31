@@ -5,9 +5,11 @@
  * host must provide: collections of JSON documents, who may touch them, and data the host fetches
  * on a schedule. Nothing here names a cloud or an agent. That is what makes a site portable.
  */
-import { z } from "zod";
-import { type DocumentSchema, schemaProblems } from "./schema.ts";
-import { TooMuchWork, Work } from "./work.ts";
+import { explain, reading, record, urlOf, withDefault } from "@agent-kit/product/effect/schema";
+import { Result, Schema } from "effect";
+import { knownJson, parseJson } from "./json.ts";
+import { type DocumentSchema, isObject, schemaProblems } from "./schema.ts";
+import { Work } from "./work.ts";
 
 export {
   ARCHIVE,
@@ -18,7 +20,10 @@ export {
   isArchiveJunk,
   MANIFEST_PATH,
 } from "./archive.ts";
+export { knownJson, parseJson } from "./json.ts";
+export { type FoundPath, findFile, findPath } from "./paths.ts";
 export { type DocumentSchema, schemaValidator } from "./schema.ts";
+export { typeOf } from "./types.ts";
 export { TooMuchWork, Work } from "./work.ts";
 
 export const FORMAT_VERSION = 1;
@@ -65,133 +70,138 @@ export const LIMITS = {
  * - `author`: the person who created that document (for `create`, same as `anyone`)
  * - `editor`: editors and owners
  */
-export const AccessLevel = z.enum(["anyone", "signed-in", "viewer", "author", "editor"]);
-export type AccessLevel = z.infer<typeof AccessLevel>;
+const LEVELS = ["anyone", "signed-in", "viewer", "author", "editor"] as const;
+export const AccessLevel = Schema.Literals(LEVELS);
+export type AccessLevel = typeof AccessLevel.Type;
 
-const name = z
-  .string()
-  .regex(
-    /^[a-z][a-z0-9_-]{0,62}$/,
-    "use lowercase letters, digits, - and _, starting with a letter",
-  );
+const max = (length: number) => Schema.String.check(Schema.isMaxLength(length));
+const matching = (pattern: RegExp, message?: string) =>
+  Schema.String.check(Schema.isPattern(pattern, message ? { message } : {}));
+
+const name = matching(
+  /^[a-z][a-z0-9_-]{0,62}$/,
+  "use lowercase letters, digits, - and _, starting with a letter",
+);
 
 /** `localhost`, IP addresses and ports are refused here; the fetcher checks again at run time. */
-const host = z
-  .string()
-  .regex(
-    /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/,
-    'use a bare public host name such as "tile.openstreetmap.org"',
-  );
+const host = matching(
+  /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/,
+  'use a bare public host name such as "tile.openstreetmap.org"',
+);
 
-export const Access = z
-  .strictObject({
-    read: AccessLevel.default("editor"),
-    create: AccessLevel.default("editor"),
-    update: AccessLevel.default("editor"),
-    delete: AccessLevel.default("editor"),
-  })
-  .describe("Anything left out is open to editors only.");
-export type Access = z.infer<typeof Access>;
+const level = AccessLevel.pipe(withDefault("editor"));
+/** Anything left out is open to editors only. */
+export const Access = Schema.Struct({ read: level, create: level, update: level, delete: level });
+export type Access = typeof Access.Type;
+const EDITORS: Access = { read: "editor", create: "editor", update: "editor", delete: "editor" };
 
-const Collection = z.strictObject({
-  description: z.string().max(500).optional(),
-  /** What every document must look like, in the part of JSON Schema that `schema.ts` lists. */
-  schema: z.custom<DocumentSchema>().optional(),
-  access: Access.default({ read: "editor", create: "editor", update: "editor", delete: "editor" }),
+const Collection = Schema.Struct({
+  description: Schema.optional(max(500)),
+  /** What every document must look like. `schemaProblems` says whether it can be used. */
+  schema: Schema.optional(
+    Schema.declare((given: unknown): given is DocumentSchema => given !== undefined),
+  ),
+  access: Access.pipe(withDefault(EDITORS)),
 });
-export type Collection = z.infer<typeof Collection>;
-
-/** Steps of checking all schemas of one site.json, about 0.2 s. A write has more, see core. */
-const SCHEMA_WORK = 20_000_000;
-
-const Collections = z.record(name, Collection).superRefine((collections, ctx) => {
-  const report = (message: string, ...path: (string | number)[]) =>
-    ctx.addIssue({ code: "custom", path, message });
-  const all = Object.entries(collections);
-  if (all.length > LIMITS.collections) return report(`at most ${LIMITS.collections}`);
-  const work = new Work(SCHEMA_WORK);
-  for (const [key, { schema }] of all) {
-    if (schema === undefined) continue;
-    try {
-      for (const { path, message } of schemaProblems(schema, work))
-        report(message, key, "schema", ...path);
-    } catch (error) {
-      if (!(error instanceof TooMuchWork)) throw error;
-      return report(
-        "the schemas up to here are too much together. Use fewer or shorter patterns",
-        key,
-        "schema",
-      );
-    }
-  }
-});
+export type Collection = typeof Collection.Type;
 
 /** `{{secret:NAME}}` in a header value is filled in by the host and never reaches the site. */
 export const SECRET_REFERENCE = /\{\{secret:([A-Z][A-Z0-9_]{0,62})\}\}/g;
 
-export const Source = z
-  .strictObject({
-    description: z.string().max(500).optional(),
-    url: z.url({ protocol: /^https$/, error: "use an https:// URL" }).max(2_000),
-    headers: z
-      .record(z.string().regex(/^[A-Za-z0-9-]+$/), z.string().max(2_000))
-      .refine((headers) => Object.keys(headers).length <= LIMITS.headersPerSource, {
-        error: `a source sends at most ${LIMITS.headersPerSource} headers. Remove some`,
-      })
-      .default({}),
-    /** Five-field cron. Leave out to refresh only on request. */
-    schedule: z.string().max(100).optional(),
-    timezone: z.string().max(64).default("UTC"),
-    /** Collection that receives the result. Must be declared in `collections`. */
-    into: name,
-    /**
-     * `snapshot` stores the whole JSON response as one document with id `latest`.
-     * `rows` stores each element of the array at `items` as its own document.
-     */
-    mode: z.enum(["snapshot", "rows"]).default("snapshot"),
-    /** Dot path to the array, for example `data.results`. Empty means the response is the array. */
-    items: z.string().max(200).default(""),
-    /** Dot path inside one element that gives the document id. Required for `rows`. */
-    key: z.string().max(200).optional(),
-    /** New field name -> dot path inside one element. Left out, the element is stored as it is. */
-    fields: z
-      .record(name.or(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,62}$/)), z.string().max(200))
-      .optional(),
-    /** With `rows`: delete documents that this refresh did not return. */
-    prune: z.boolean().default(true),
-  })
-  .refine((s) => s.mode !== "rows" || s.key, {
-    path: ["key"],
-    message: 'mode "rows" needs "key", the path of the value that identifies each row',
-  });
-export type Source = z.infer<typeof Source>;
+const isShort = Schema.isMaxLength(2_000);
+export const Source = Schema.Struct({
+  description: Schema.optional(max(500)),
+  url: urlOf(/^https$/, "use an https:// URL").check(isShort),
+  headers: record(matching(/^[A-Za-z0-9-]+$/), max(2_000))
+    .check(
+      Schema.makeFilter(
+        (headers) =>
+          Object.keys(headers).length <= LIMITS.headersPerSource ||
+          `a source sends at most ${LIMITS.headersPerSource} headers. Remove some`,
+      ),
+    )
+    .pipe(withDefault({})),
+  /** Five-field cron. Leave out to refresh only on request. */
+  schedule: Schema.optional(max(100)),
+  timezone: max(64).pipe(withDefault("UTC")),
+  /** Collection that receives the result. Must be declared in `collections`. */
+  into: name,
+  /**
+   * `snapshot` stores the whole JSON response as one document with id `latest`.
+   * `rows` stores each element of the array at `items` as its own document.
+   */
+  mode: Schema.Literals(["snapshot", "rows"]).pipe(withDefault("snapshot")),
+  /** Dot path to the array, for example `data.results`. Empty means the response is the array. */
+  items: max(200).pipe(withDefault("")),
+  /** Dot path inside one element that gives the document id. Required for `rows`. */
+  key: Schema.optional(max(200)),
+  /** New field name -> dot path inside one element. Left out, the element is stored as it is. */
+  fields: Schema.optional(
+    record(matching(/^([a-z][a-z0-9_-]{0,62}|[A-Za-z][A-Za-z0-9_]{0,62})$/), max(200)),
+  ),
+  /** With `rows`: delete documents that this refresh did not return. */
+  prune: Schema.Boolean.pipe(withDefault(true)),
+}).check(
+  Schema.makeFilter(
+    ({ mode, key }) =>
+      mode !== "rows" ||
+      !!key || {
+        path: ["key"],
+        issue: 'mode "rows" needs "key", the path of the value that identifies each row',
+      },
+  ),
+);
+export type Source = typeof Source.Type;
 
-export const Manifest = z
-  .strictObject({
-    $schema: z.string().optional(),
-    format: z.literal(FORMAT_VERSION),
-    name: z.string().min(1).max(100),
-    description: z.string().max(1_000).default(""),
-    /** Served for paths that match no file. Use "index.html" for a single-page app. */
-    fallback: z.string().optional(),
-    collections: Collections.default({}),
-    sources: z.record(name, Source).default({}),
-    /** Other hosts the page may load scripts, styles, images, fonts or data from. Each one needs
-     * the owner's approval in the console before browsers are told to allow it. */
-    hosts: z.array(host).max(20).default([]),
-  })
-  .superRefine((m, ctx) => {
-    if (Object.keys(m.sources).length > LIMITS.sources)
-      ctx.addIssue({ code: "custom", path: ["sources"], message: `at most ${LIMITS.sources}` });
-    for (const [key, source] of Object.entries(m.sources))
-      if (!Object.hasOwn(m.collections, source.into))
-        ctx.addIssue({
-          code: "custom",
-          path: ["sources", key, "into"],
-          message: `collection "${source.into}" is not declared in "collections"`,
-        });
-  });
-export type Manifest = z.infer<typeof Manifest>;
+/** Steps of checking all schemas of one site.json, about 0.2 s. A write has more, see core. */
+const SCHEMA_WORK = 20_000_000;
+
+function schemasIn(collections: Readonly<Record<string, Collection>>): Schema.FilterOutput {
+  const all = Object.entries(collections);
+  if (all.length > LIMITS.collections) return `at most ${LIMITS.collections}`;
+  const problems: Schema.FilterIssue[] = [];
+  const work = new Work(SCHEMA_WORK);
+  for (const [key, { schema }] of all) {
+    if (schema === undefined) continue;
+    const found = schemaProblems(schema, work);
+    if (Result.isFailure(found)) {
+      const issue = "the schemas up to here are too much together. Use fewer or shorter patterns";
+      problems.push({ path: [key, "schema"], issue });
+      break;
+    }
+    for (const { path, message } of found.success)
+      problems.push({ path: [key, "schema", ...path], issue: message });
+  }
+  return problems;
+}
+
+function sourcesOf({ sources, collections }: Pick<Manifest, "sources" | "collections">) {
+  const problems: Schema.FilterIssue[] = Object.entries(sources)
+    .filter(([, { into }]) => !Object.hasOwn(collections, into))
+    .map(([key, { into }]) => ({
+      path: ["sources", key, "into"],
+      issue: `collection "${into}" is not declared in "collections"`,
+    }));
+  if (Object.keys(sources).length > LIMITS.sources)
+    problems.unshift({ path: ["sources"], issue: `at most ${LIMITS.sources}` });
+  return problems;
+}
+
+export const Manifest = Schema.Struct({
+  $schema: Schema.optional(Schema.String),
+  format: Schema.Literal(FORMAT_VERSION),
+  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+  description: max(1_000).pipe(withDefault("")),
+  /** Served for paths that match no file. Use "index.html" for a single-page app. */
+  fallback: Schema.optional(Schema.String),
+  /** `parseManifest` fills it in: a default here would check all the schemas three times. */
+  collections: record(name, Collection).check(Schema.makeFilter(schemasIn)),
+  sources: record(name, Source).pipe(withDefault({})),
+  /** Other hosts the page may load scripts, styles, images, fonts or data from. Each one needs
+   * the owner's approval in the console before browsers are told to allow it. */
+  hosts: Schema.Array(host).check(Schema.isMaxLength(20)).pipe(withDefault([])),
+}).check(Schema.makeFilter(sourcesOf));
+export type Manifest = typeof Manifest.Type;
 
 export type ManifestResult = { ok: true; manifest: Manifest } | { ok: false; problems: string[] };
 
@@ -199,28 +209,29 @@ export type ManifestResult = { ok: true; manifest: Manifest } | { ok: false; pro
 export function parseManifest(text: string): ManifestResult {
   if (text.length > LIMITS.manifestBytes)
     return { ok: false, problems: [`site.json can have at most ${LIMITS.manifestBytes} bytes.`] };
-  let json: unknown;
-  try {
-    json = JSON.parse(text);
-  } catch (error) {
-    return { ok: false, problems: [`site.json is not valid JSON: ${(error as Error).message}`] };
-  }
-  const result = Manifest.safeParse(json);
-  if (result.success) return { ok: true, manifest: result.data };
-  const { issues } = result.error;
+  const json = parseJson(text);
+  if (Result.isFailure(json))
+    return { ok: false, problems: [`site.json is not valid JSON: ${json.failure}`] };
+  const site = isObject(json.success) ? { collections: {}, ...json.success } : json.success;
+  const read = Schema.decodeUnknownResult(Manifest, reading)(site);
+  if (Result.isSuccess(read)) return { ok: true, manifest: read.success };
+  const issues = explain(read.failure);
   const problems = issues
     .slice(0, MAX_PROBLEMS)
     .map(
       ({ path, message }) =>
-        `site.json ${path.length ? `at ${path.join(".").slice(0, 500)}` : ""}: ${message.slice(0, 1_000)}`,
+        `site.json ${path.length ? `at ${path.map(String).join(".").slice(0, 500)}` : ""}: ${message.slice(0, 1_000)}`,
     );
-  const more = issues.length - problems.length;
+  // The last one can stand for all that nobody would read anyway.
+  const found = issues.reduce((sum, { more = 1 }) => sum + more, 0);
+  const more = found - problems.length;
   return { ok: false, problems: more ? [...problems, `And ${more} more problems.`] : problems };
 }
 
-const EMPTY = Manifest.parse({ format: FORMAT_VERSION, name: "x" });
-const EMPTY_COLLECTION = Collection.parse({});
-const EMPTY_SOURCE = Source.parse({ url: "https://example.com", into: "x" });
+const EMPTY = { description: "", hosts: [] };
+const EMPTY_SOURCE = Result.getOrThrow(
+  Schema.decodeUnknownResult(Source)({ url: "https://example.com", into: "x" }),
+);
 
 const mapValues = <T, U>(values: Record<string, T>, change: (value: T) => U): Record<string, U> =>
   Object.fromEntries(Object.entries(values).map(([key, value]) => [key, change(value)]));
@@ -231,13 +242,13 @@ const mapValues = <T, U>(values: Record<string, T>, change: (value: T) => U): Re
  * every request, and a rule that became stricter must not take down a site that is live.
  */
 export function readStoredManifest(text: string): Manifest {
-  const stored = JSON.parse(text) as Manifest;
+  const stored = knownJson(text) as Manifest;
   return {
     ...EMPTY,
     ...stored,
     collections: mapValues(stored.collections ?? {}, (collection) => ({
       ...collection,
-      access: { ...EMPTY_COLLECTION.access, ...collection.access },
+      access: { ...EDITORS, ...collection.access },
     })),
     sources: mapValues(stored.sources ?? {}, (source) => ({ ...EMPTY_SOURCE, ...source })),
   };
@@ -265,7 +276,7 @@ export function describeAccess(manifest: Manifest): string[] {
       const level = verb === "create" && access.create === "author" ? "anyone" : access[verb];
       allowed.set(level, [...(allowed.get(level) ?? []), verbs[verb]]);
     }
-    const parts = AccessLevel.options.flatMap((level) => {
+    const parts = LEVELS.flatMap((level) => {
       const list = allowed.get(level);
       if (!list) return [];
       const last = list.pop() as string;

@@ -6,9 +6,11 @@
   "private": true,
   "license": "Apache-2.0",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./paths": "./src/paths.ts"
   },
   "dependencies": {
-    "zod": "4.6.7"
+    "@agent-kit/product": "file:../../vendor/agent-kit-product-0.2.0.tgz",
+    "effect": "4.2.3"
   }
 }

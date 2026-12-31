@@ -1,10 +1,11 @@
 /** The real services, with people who are made up. */
 import type { UserActor } from "../src/contracts.ts";
-import { type Context, createPlatform } from "../src/platform.ts";
 import { ann, crowd, member } from "./crowd.ts";
 import { type TestPorts, testConfig, testPorts } from "./support.ts";
 
 export { acme, agentOf, ann, bob, eve, gus, member } from "./crowd.ts";
+
+import { type Context, createPlatform } from "./promises.ts";
 
 export const manifest = (extra: object = {}) =>
   JSON.stringify({ format: 1, name: "Trip", ...extra });

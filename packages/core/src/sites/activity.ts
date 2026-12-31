@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { attribute, requireScope, roleIn } from "../actors.ts";
 import type {
   ActivityAction,
@@ -8,16 +9,20 @@ import type {
   SitesService,
   UncheckedSites,
 } from "../contracts.ts";
-import { all, chunks, sql } from "../db/sql.ts";
-import { SiteError } from "../errors.ts";
+import { withinLimits } from "../data/limits.ts";
+import { all, chunks, run, sql } from "../db/sql.ts";
+import { refuse } from "../errors.ts";
 import { newId } from "../ids.ts";
-import type { Context } from "../platform.ts";
-import type { Statement } from "../ports.ts";
-import { findSite, open } from "./access.ts";
+import { Control, SiteData, type Statement } from "../ports.ts";
+import { isRecord, stored, storedBy } from "../stored.ts";
+import { nowText } from "../time.ts";
+import { SiteAccess } from "./access.ts";
 
 /** Whoever floods the reports of one site must not push the others off the admins' list. */
 const REPORTS_PER_SITE = 5;
 const REPORTS = 200;
+/** They have their own counts, so a flood of page writes cannot silence them. */
+const REPORTS_A_MINUTE = { address: 5, site: 20 };
 
 /** As a statement, so an action and its log entry commit together. */
 export function logged<Action extends ActivityAction>(
@@ -46,33 +51,46 @@ interface ReportRow extends ActivityRow {
 
 const fromRow = (row: ActivityRow) => ({
   at: row.at,
-  by: JSON.parse(row.attribution) as Attribution,
+  by: storedBy(row.attribution),
   action: row.action,
-  detail: JSON.parse(row.detail) as unknown,
+  detail: stored(row.detail, isRecord),
 });
 
-export function createActivity(
-  context: Context,
-): Pick<SitesService, "activity" | "reports"> & Pick<UncheckedSites, "record"> {
-  const { control } = context.ports;
-  return {
-    async activity(actor, siteId) {
-      requireScope(actor, "read");
-      const site = await open(context, actor, siteId, "editor");
-      const rows = await all<ActivityRow>(
+type Activity = Pick<SitesService, "activity" | "reports"> &
+  Pick<UncheckedSites, "record" | "report">;
+
+export const makeActivity = Effect.gen(function* () {
+  const control = yield* Control;
+  const access = yield* SiteAccess;
+  const data = yield* SiteData;
+
+  const record: UncheckedSites["record"] = Effect.fn("Sites.record")(
+    function* (siteId, actor, action, detail) {
+      const site = yield* access.find(siteId);
+      const role = site && roleIn(site, actor);
+      yield* run(control, [logged(siteId, yield* nowText, attribute(actor, role), action, detail)]);
+    },
+  );
+
+  const activity: Activity = {
+    activity: Effect.fn("Sites.activity")(function* (actor, siteId) {
+      yield* Effect.fromResult(requireScope(actor, "read"));
+      const site = yield* access.open(actor, siteId, "editor");
+      const rows = yield* all<ActivityRow>(
         control,
         sql`SELECT at, attribution, action, detail FROM activity
           WHERE site_id = ${site.id} AND action <> 'reported'
           ORDER BY at DESC, id DESC LIMIT 200`,
       );
       return rows.map((row) => fromRow(row) as ActivityEntry);
-    },
+    }),
 
-    async reports(actor) {
+    reports: Effect.fn("Sites.reports")(function* (actor) {
       const mine = actor.identity.organizations.filter(({ role }) => role === "admin");
       if (!mine.length)
-        throw new SiteError("forbidden", "Only an admin of an organization can read its reports.");
-      const found = await control.batch(
+        return yield* refuse("forbidden", "Only an admin of an organization can read its reports.");
+      const found = yield* run(
+        control,
         chunks(mine, 90).map((some) => ({
           sql: `SELECT recent.*, sites.name, sites.slug
             FROM (SELECT activity.*,
@@ -91,13 +109,20 @@ export function createActivity(
         ...(fromRow(row) as Omit<Report, "site">),
         site: { id: row.site_id, name: row.name, slug: row.slug },
       }));
-    },
+    }),
 
-    async record(siteId, actor, action, detail) {
-      const site = await findSite(control, siteId);
-      const role = site && roleIn(site, actor);
-      const at = context.ports.now().toISOString();
-      await control.batch([logged(siteId, at, attribute(actor, role), action, detail)]);
-    },
+    report: Effect.fn("Sites.report")(function* (siteId, actor, said, address) {
+      const db = data.of(siteId);
+      const once = (bucket: string, max: number) =>
+        withinLimits(db, siteId, [{ bucket, max, add: 1 }]);
+      const allowed =
+        (yield* once(`report-address:${address}`, REPORTS_A_MINUTE.address)) &&
+        (yield* once("report-site", REPORTS_A_MINUTE.site));
+      if (!allowed) return;
+      yield* record(siteId, actor, "reported", said);
+    }),
+
+    record,
   };
-}
+  return activity;
+});

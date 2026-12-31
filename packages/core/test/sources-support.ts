@@ -1,27 +1,24 @@
 /** Sites with sources, where outside services answer what a test says. */
-import { Manifest } from "@agent-sites/format";
+import type { Manifest } from "@agent-sites/format";
 import { afterEach, beforeEach, vi } from "vitest";
-import { atLeast } from "../src/actors.ts";
-import type {
-  Actor,
-  DocumentData,
-  Role,
-  Services,
-  SitesService,
-  SiteWithRole,
-  UncheckedSites,
-  Version,
-  Write,
-} from "../src/contracts.ts";
-import { createData } from "../src/data/index.ts";
-import { all, sql } from "../src/db/sql.ts";
-import { SiteError } from "../src/errors.ts";
-import type { Context } from "../src/platform.ts";
-import type { Outbound } from "../src/ports.ts";
-import { createActivity } from "../src/sites/activity.ts";
-import { createSources } from "../src/sources/index.ts";
-import { publishSources } from "../src/sources/schedule.ts";
+import { manifestOf } from "../../format/test/support.ts";
+import type { Actor, DocumentData, Role, SiteWithRole, Version, Write } from "../src/contracts.ts";
+import { sql } from "../src/db/sql.ts";
+import { refuse } from "../src/errors.ts";
+import { publishSources } from "../src/sources/store.ts";
+import { atLeast } from "../src/who.ts";
 import { ann, crowd } from "./crowd.ts";
+import {
+  all,
+  type Context,
+  createActivity,
+  createData,
+  createSources,
+  type Outbound,
+  type Services,
+  type SitesService,
+  type UncheckedSites,
+} from "./promises.ts";
 import { fake, type TestPorts, testConfig, testPorts } from "./support.ts";
 
 export const owner = { ...ann, userId: "u1", name: "Long" };
@@ -41,7 +38,7 @@ export const URL_A = "https://api.example.com/data";
 export let ports: TestPorts;
 export let context: Context;
 export let manifests: Record<string, Manifest>;
-export let writes: Write[][];
+export let writes: (readonly Write[])[];
 export let requests: Request[];
 /** What outside services answer. */
 export const network: { respond: Outbound } = { respond: async () => json({ ok: true }) };
@@ -53,7 +50,7 @@ export const later = (ms: number) => {
 export const MINUTE = 60_000;
 
 export function manifest(sources: Record<string, object>): Manifest {
-  return Manifest.parse({ format: 1, name: "Trip", collections: { items: {} }, sources });
+  return manifestOf({ format: 1, name: "Trip", collections: { items: {} }, sources });
 }
 
 export const publish = (siteId: string, published: Manifest) =>
@@ -113,7 +110,7 @@ beforeEach(async () => {
     async get(actor, siteId, minimum = "viewer") {
       const role = actor.kind === "system" ? "owner" : "userId" in actor && ROLES[actor.userId];
       if (!manifests[siteId] || !role || !atLeast(role, minimum))
-        throw new SiteError("not_found", "no such site");
+        throw refuse("not_found", "no such site");
       return { id: siteId, role, liveVersion: 1, draftVersion: 1 } as SiteWithRole;
     },
     unchecked: fake<UncheckedSites>({

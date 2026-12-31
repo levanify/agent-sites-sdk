@@ -1,7 +1,7 @@
 /** What the console shows to whom, on the real services. `console.test.ts` uses made-up ones. */
 import { expect, test } from "vitest";
-import { handleConsole } from "../src/console/index.tsx";
 import type { UserActor } from "../src/contracts.ts";
+import { handleConsole } from "./promises.ts";
 import { ann, bob, eve, manifest, setup as sites, start } from "./sites-support.ts";
 import { testConfig } from "./support.ts";
 

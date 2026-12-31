@@ -1,15 +1,15 @@
-import type { People } from "@agent-access/client";
-import type { Child } from "hono/jsx";
+import type { Child } from "@agent-kit/product/html/jsx-runtime";
+import { type Effect, Result } from "effect";
 import type { Attribution, Services, SiteWithRole, UserActor } from "../../contracts.ts";
-import { SiteError } from "../../errors.ts";
-import type { Config } from "../../ports.ts";
+import { refuse, type SiteError } from "../../errors.ts";
+import type { Origins } from "../../http/respond.ts";
+import type { People, PeopleService } from "../../who.ts";
 import type { PageUser } from "../layout.tsx";
 
 /** What every page is given. The person is known to be signed in. */
 export interface Visit {
-  services: Services;
-  config: Config;
-  people: People;
+  config: Origins;
+  people: Pick<PeopleService, "kind">;
   now: Date;
   url: URL;
   user: UserActor;
@@ -18,7 +18,10 @@ export interface Visit {
 }
 
 /** `form` is null for GET. A successful POST answers with `done`. */
-export type PageHandler = (visit: Visit, form: FormData | null) => Promise<Response>;
+export type PageHandler = (
+  visit: Visit,
+  form: FormData | null,
+) => Effect.Effect<Response, SiteError, Services | People>;
 
 /** Messages after a redirect. The address carries only the key, so nobody can put words here. */
 const DONE = {
@@ -171,21 +174,19 @@ export const capital = (words: string) => words.charAt(0).toUpperCase() + words.
 
 // Reading a form. Anything the page itself would not send is refused.
 
-export function text(form: FormData, name: string, label: string): string {
+export function text(
+  form: FormData,
+  name: string,
+  label: string,
+): Result.Result<string, SiteError> {
   const value = form.get(name);
-  if (typeof value !== "string" || !value.trim())
-    throw new SiteError("invalid", `Fill in ${label}, then send the form again.`);
-  return value.trim();
-}
-
-export function oneOf<T extends string>(form: FormData, name: string, allowed: readonly T[]): T {
-  const value = form.get(name);
-  if (!allowed.includes(value as T)) throw unknownForm();
-  return value as T;
+  return typeof value === "string" && value.trim()
+    ? Result.succeed(value.trim())
+    : Result.fail(refuse("invalid", `Fill in ${label}, then send the form again.`));
 }
 
 export const unknownForm = () =>
-  new SiteError("invalid", "This page did not understand that form. Go back and try again.");
+  refuse("invalid", "This page did not understand that form. Go back and try again.");
 
 export const count = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString("en")} ${n === 1 ? one : many}`;

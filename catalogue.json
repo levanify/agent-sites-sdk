@@ -252,6 +252,18 @@
     "/access/*": ["packages/core/test/journey.ts: the owner key signs in, a wrong one does not"]
   },
   "functions": {
+    "@agent-sites/format Access": [
+      "packages/format/test/format.test.ts: access is described per kind of person, most open first"
+    ],
+    "@agent-sites/format AccessLevel": [
+      "packages/format/test/format.test.ts: access is described per kind of person, most open first"
+    ],
+    "@agent-sites/format Manifest": [
+      "packages/format/test/problems.test.ts: every field says what is wrong with it"
+    ],
+    "@agent-sites/format Source": [
+      "packages/format/test/format.test.ts: a source must write to a declared collection, and rows need a key"
+    ],
     "@agent-sites/format TooMuchWork": [
       "packages/format/test/format.test.ts: reading a site.json ends soon, whatever its schemas ask for"
     ],
@@ -268,8 +280,20 @@
     "@agent-sites/format describeAccess": [
       "packages/format/test/format.test.ts: access is described per kind of person, most open first"
     ],
+    "@agent-sites/format findFile": [
+      "packages/core/test/http-files.test.ts: finds a, a.html, a/index.html, then the fallback, and never site.json"
+    ],
+    "@agent-sites/format findPath": [
+      "packages/format/test/properties.test.ts: a path that is accepted stays inside the site"
+    ],
     "@agent-sites/format isArchiveJunk": [
       "packages/core/test/transfer-archives.test.ts: a real tar of a folder, with a top folder, ./ or neither, minus the junk"
+    ],
+    "@agent-sites/format knownJson": [
+      "packages/format/test/format.test.ts: a version stored by an earlier release reads as if today's fields had been left out"
+    ],
+    "@agent-sites/format parseJson": [
+      "packages/format/test/format.test.ts: mistakes are reported with their place in the file"
     ],
     "@agent-sites/format parseManifest": [
       "packages/format/test/format.test.ts: mistakes are reported with their place in the file",
@@ -289,23 +313,44 @@
     "@agent-sites/format secretsUsed": [
       "packages/core/test/sources-secrets.test.ts: a source waits for its secret, then runs on the next tick once it is entered"
     ],
+    "@agent-sites/format typeOf": [
+      "packages/core/test/http-files.test.ts: names content types with a charset and makes unknown ones download"
+    ],
+    "@agent-sites/core Blobs": [
+      "packages/core/test/conformance.ts: bytes come back as they were, and the last write wins"
+    ],
     "@agent-sites/core ConfigError": [
       "targets/node/test/settings.test.ts: production refuses %s and says what to set"
+    ],
+    "@agent-sites/core Control": [
+      "packages/core/test/conformance.ts: of several commits to one version, one wins and the others learn the current version"
     ],
     "@agent-sites/core GuardFailed": [
       "packages/core/test/conformance.ts: a failed guard undoes the whole batch and is reported as GuardFailed"
     ],
-    "@agent-sites/core SiteError": [
-      "packages/core/test/endpoints.test.ts: answers everybody as their role says, and who is refused changes nothing"
+    "@agent-sites/core LibraryFailed": [
+      "packages/core/test/library.test.ts: what a library says no to is an error to deal with, or a fault with its first cause"
     ],
-    "@agent-sites/core connectPeople": [
-      "targets/node/test/settings.test.ts: with Agent Access set, this machine needs no owner key and makes none"
+    "@agent-sites/core Outbound": [
+      "targets/node/test/outbound.test.ts: redirects are returned, not followed"
     ],
-    "@agent-sites/core createPlatform": [
+    "@agent-sites/core Settings": [
       "packages/core/test/journey.ts: an agent with a key builds and publishes a site"
     ],
-    "@agent-sites/core expected": [
-      "packages/core/test/errors.test.ts: a refusal by Agent Access is one of ours, and a bug is not"
+    "@agent-sites/core SiteData": [
+      "packages/core/test/conformance.ts: of several updates to one revision of a document, one wins"
+    ],
+    "@agent-sites/core attempt": [
+      "packages/core/test/library.test.ts: what a library says no to is an error to deal with, or a fault with its first cause"
+    ],
+    "@agent-sites/core certain": [
+      "packages/core/test/library.test.ts: what a library says no to is an error to deal with, or a fault with its first cause"
+    ],
+    "@agent-sites/core discard": [
+      "packages/core/test/library.test.ts: an answer that nobody reads is let go, also one without a body"
+    ],
+    "@agent-sites/core handle": [
+      "packages/core/test/journey.ts: an agent with a key builds and publishes a site"
     ],
     "@agent-sites/core isLocalHost": [
       "targets/node/test/settings.test.ts: a public address is held to production rules even without NODE_ENV"
@@ -317,8 +362,30 @@
     "@agent-sites/core need": [
       "targets/node/test/settings.test.ts: production refuses %s and says what to set"
     ],
+    "@agent-sites/core noAnswer": [
+      "packages/core/test/sources.test.ts: a response that is too big or too slow is cut off"
+    ],
+    "@agent-sites/core peopleLayer": [
+      "targets/node/test/settings.test.ts: with Agent Access set, this machine needs no owner key and makes none"
+    ],
+    "@agent-sites/core providerOf": [
+      "targets/node/test/settings.test.ts: production refuses %s and says what to set"
+    ],
     "@agent-sites/core readConfig": [
       "targets/node/test/settings.test.ts: production accepts a complete configuration and never prints an owner key"
+    ],
+    "@agent-sites/core refuse": [
+      "packages/core/test/errors.test.ts: a refusal by Agent Access is one of ours, and a bug is not"
+    ],
+    "@agent-sites/core secret": [
+      "targets/node/test/settings.test.ts: production accepts a complete configuration and never prints an owner key"
+    ],
+    "@agent-sites/core setting": [
+      "targets/node/test/settings.test.ts: production refuses %s and says what to set"
+    ],
+    "@agent-sites/core sqliteFailure": [
+      "packages/core/test/conformance.ts: a failed guard undoes the whole batch and is reported as GuardFailed",
+      "packages/core/test/conformance.ts: any other error undoes the batch and is not a GuardFailed"
     ],
     "/_sites/client.js SiteDataError": [
       "packages/client/test/client.test.ts: throws SiteDataError with the server's code and message"

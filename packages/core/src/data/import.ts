@@ -1,10 +1,13 @@
 import { type ArchivedDocument, LIMITS } from "@agent-sites/format";
+import { Effect, Result, Stream } from "effect";
 import { attribute, requireScope } from "../actors.ts";
 import type { DataContext } from "../contracts.ts";
-import { first, guard, guarded, sql } from "../db/sql.ts";
-import { SiteError } from "../errors.ts";
+import { first, guard, guarded, run, sql } from "../db/sql.ts";
+import { refuse, type SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
+import { contained } from "../log.ts";
 import type { Sql, Statement } from "../ports.ts";
+import { dateOf } from "../time.ts";
 import { bumpRevision, type DocumentRow, insertDocuments } from "./documents.ts";
 import { ID, toJson } from "./fields.ts";
 import { checkId, isWithinLimit, siteFull } from "./write.ts";
@@ -20,31 +23,32 @@ export const STAGING = "~";
  * So that a move loses nothing, documents are not checked against the schema, which may be younger
  * than they are, and the collection need not be declared.
  */
-export async function importDocuments(
+export const importDocuments = Effect.fnUntraced(function* (
   db: Sql,
   ctx: DataContext,
   collection: string,
-  documents: Iterable<ArchivedDocument> | AsyncIterable<ArchivedDocument>,
-): Promise<void> {
-  requireScope(ctx.actor, "write");
+  documents: Stream.Stream<ArchivedDocument, SiteError>,
+) {
+  yield* Effect.fromResult(requireScope(ctx.actor, "write"));
   if (ctx.membership !== "owner" && ctx.actor.kind !== "system")
-    throw new SiteError("forbidden", "Only the site's owner can import data. Ask them to do it.");
+    return yield* refuse("forbidden", "Only the site's owner can import data. Ask them to do it.");
   if (!ID.test(collection))
-    throw new SiteError("invalid", `"${collection}" cannot be the name of a collection.`);
+    return yield* refuse("invalid", `"${collection}" cannot be the name of a collection.`);
 
   const { siteId } = ctx;
   const stagingPrefix = `${collection}${STAGING}`;
   const staging = newId(stagingPrefix);
-  await db.batch(
+  yield* run(
+    db,
     removeWhere({
       // The length is written out: as a parameter it is a bigint, which Postgres' substr refuses.
       sql: `site_id = ? AND substr(collection, 1, ${stagingPrefix.length}) = ?`,
       params: [siteId, stagingPrefix],
     }),
   );
-  try {
-    const count = await stage(db, siteId, collection, staging, documents);
-    await guarded(
+  const importing = Effect.gen(function* () {
+    const count = yield* stage(db, siteId, collection, staging, documents);
+    yield* guarded(
       db,
       [
         guard(
@@ -60,20 +64,24 @@ export async function importDocuments(
         guard(isWithinLimit(siteId)),
       ],
       () =>
-        new SiteError(
-          "conflict",
-          `Another import of "${collection}", or many new documents, got in the way. The collection is as it was. Import again.`,
-          { collection },
+        Effect.fail(
+          refuse(
+            "conflict",
+            `Another import of "${collection}", or many new documents, got in the way. The collection is as it was. Import again.`,
+            { collection },
+          ),
         ),
     );
-  } catch (error) {
+  });
+  yield* Effect.onError(importing, () =>
     // Only tidying: if this fails too, the next import does it.
-    await db
-      .batch(removeWhere(sql`site_id = ${siteId} AND collection = ${staging}`))
-      .catch(() => {});
-    throw error;
-  }
-}
+    contained(
+      `The rows of an unfinished import into ${siteId} were not removed`,
+      run(db, removeWhere(sql`site_id = ${siteId} AND collection = ${staging}`)),
+      undefined,
+    ),
+  );
+});
 
 const TABLES = ["document_fields", "documents"];
 
@@ -81,64 +89,72 @@ const removeWhere = (condition: Statement): Statement[] =>
   TABLES.map((table) => ({ ...condition, sql: `DELETE FROM ${table} WHERE ${condition.sql}` }));
 
 /** Stores the documents a batch at a time, never holding more than one. Returns how many. */
-async function stage(
+const stage = Effect.fnUntraced(function* (
   db: Sql,
   siteId: string,
   collection: string,
   staging: string,
-  documents: Iterable<ArchivedDocument> | AsyncIterable<ArchivedDocument>,
-): Promise<number> {
-  const others = await first<{ n: number }>(
+  documents: Stream.Stream<ArchivedDocument, SiteError>,
+) {
+  const others = yield* first<{ n: number }>(
     db,
     sql`SELECT COUNT(*) AS n FROM documents WHERE site_id = ${siteId} AND collection <> ${collection}`,
   );
   const room = LIMITS.documentsPerSite - (others?.n ?? 0);
   const seen = new Set<string>();
-  let rows: DocumentRow[] = [];
-  for await (const document of documents) {
+  const readNext = (document: ArchivedDocument): Result.Result<DocumentRow, SiteError> => {
     const where = `document ${seen.size + 1}`;
     const row = readArchived(document, where);
-    if (seen.has(row.id))
-      throw new SiteError("invalid", `${where}: the id "${row.id}" occurs twice.`);
-    seen.add(row.id);
-    if (seen.size > room) throw siteFull();
-    rows.push(row);
-    if (rows.length === BATCH) {
-      await db.batch(await insertDocuments(siteId, staging, rows));
-      rows = [];
-    }
-  }
-  if (rows.length) await db.batch(await insertDocuments(siteId, staging, rows));
+    if (Result.isFailure(row)) return row;
+    const { id } = row.success;
+    if (seen.has(id))
+      return Result.fail(refuse("invalid", `${where}: the id "${id}" occurs twice.`));
+    seen.add(id);
+    return seen.size > room ? Result.fail(siteFull()) : row;
+  };
+  yield* documents.pipe(
+    Stream.mapEffect((document) => Effect.fromResult(readNext(document))),
+    Stream.grouped(BATCH),
+    Stream.runForEach((rows) =>
+      Effect.flatMap(insertDocuments(siteId, staging, [...rows]), (statements) =>
+        run(db, statements),
+      ),
+    ),
+  );
   return seen.size;
-}
+});
 
 const BATCH = 50;
 
-function readArchived(document: ArchivedDocument, where: string): DocumentRow {
-  const { source } = document;
-  const by = attribute(
-    { kind: "system", ...(source ? { reason: "source", source } : { reason: "import" }) },
-    null,
-  );
-  checkId(document.id, where);
-  return {
-    id: document.id,
-    rev: 1,
-    data: toJson(document.data, where),
-    value: document.data,
-    author_id: by.id,
-    attribution: JSON.stringify(by),
-    outside: document.outside === false ? 0 : 1,
-    created_at: readTime(document.createdAt, `${where}: "createdAt"`),
-    updated_at: readTime(document.updatedAt, `${where}: "updatedAt"`),
-  };
-}
+const readArchived = (
+  document: ArchivedDocument,
+  where: string,
+): Result.Result<DocumentRow, SiteError> =>
+  Result.gen(function* () {
+    const { source } = document;
+    const by = attribute(
+      { kind: "system", ...(source ? { reason: "source", source } : { reason: "import" }) },
+      null,
+    );
+    yield* checkId(document.id, where);
+    return {
+      id: document.id,
+      rev: 1,
+      data: yield* toJson(document.data, where),
+      value: document.data,
+      author_id: by.id,
+      attribution: JSON.stringify(by),
+      outside: document.outside === false ? 0 : 1,
+      created_at: yield* readTime(document.createdAt, `${where}: "createdAt"`),
+      updated_at: yield* readTime(document.updatedAt, `${where}: "updatedAt"`),
+    };
+  });
 
 /** Always the same 24 characters, because times are compared as text. */
-function readTime(text: string, where: string): string {
-  const time = new Date(text);
+function readTime(text: string, where: string): Result.Result<string, SiteError> {
+  const time = dateOf(text);
   const year = time.getUTCFullYear();
-  if (!(year >= 0 && year <= 9999))
-    throw new SiteError("invalid", `${where} must be a time such as "2027-01-15T08:00:00.000Z".`);
-  return time.toISOString();
+  return year >= 0 && year <= 9999
+    ? Result.succeed(time.toISOString())
+    : Result.fail(refuse("invalid", `${where} must be a time such as "2027-01-15T08:00:00.000Z".`));
 }

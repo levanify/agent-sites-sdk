@@ -1,7 +1,9 @@
 /** Reading and writing the tables. No permissions here. */
-import type { Attribution, Document, DocumentData } from "../contracts.ts";
+import { Effect } from "effect";
+import type { Document, DocumentData } from "../contracts.ts";
 import { chunks, sql } from "../db/sql.ts";
 import type { SqlValue, Statement } from "../ports.ts";
+import { storedBy, storedData } from "../stored.ts";
 import { indexedFields } from "./fields.ts";
 
 export interface DocumentRow {
@@ -18,8 +20,7 @@ export interface DocumentRow {
   updated_at: string;
 }
 
-export const parsedData = (row: DocumentRow): DocumentData =>
-  row.value ?? (JSON.parse(row.data) as DocumentData);
+export const parsedData = (row: DocumentRow): DocumentData => row.value ?? storedData(row.data);
 
 /** `reader` is the attribution id of whoever is asking. */
 export const toDocument = (row: DocumentRow, reader: string): Document => ({
@@ -28,7 +29,7 @@ export const toDocument = (row: DocumentRow, reader: string): Document => ({
   data: parsedData(row),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
-  by: JSON.parse(row.attribution) as Attribution,
+  by: storedBy(row.attribution),
   outside: row.outside === 1,
   mine: row.author_id === reader,
 });
@@ -61,21 +62,18 @@ export const removeDocuments = (siteId: string, collection: string, ids: string[
   );
 
 /** The ids must be free: remove what they held first, in the same batch. */
-export async function insertDocuments(
+export const insertDocuments = Effect.fnUntraced(function* (
   siteId: string,
   collection: string,
   rows: DocumentRow[],
-): Promise<Statement[]> {
-  const fields = await Promise.all(
-    rows.map(async (row) =>
-      (await indexedFields(parsedData(row))).map(({ field, key }) => [
-        siteId,
-        collection,
-        field,
-        key,
-        row.id,
-      ]),
-    ),
+) {
+  const fields = yield* Effect.forEach(
+    rows,
+    (row) =>
+      Effect.map(indexedFields(parsedData(row)), (found) =>
+        found.map(({ field, key }) => [siteId, collection, field, key, row.id]),
+      ),
+    { concurrency: 1 },
   );
   const documents = rows.map((row) => [
     siteId,
@@ -103,7 +101,7 @@ export async function insertDocuments(
       ),
     ),
   ];
-}
+});
 
 /**
  * Raises the collection's revision by the number of writes. It is never below any rev ever given to

@@ -1,4 +1,6 @@
-import type { SiteWithRole } from "../../contracts.ts";
+import { Effect } from "effect";
+import { Sites, type SiteWithRole } from "../../contracts.ts";
+import { People } from "../../who.ts";
 import { Copy, htmlPage } from "../layout.tsx";
 import { AgentInstructions } from "./agents.tsx";
 import { Flash, openTo, type PageHandler, Plate, type Visit, When, who } from "./shared.tsx";
@@ -6,11 +8,11 @@ import { Flash, openTo, type PageHandler, Plate, type Visit, When, who } from ".
 const FIRST_REQUEST =
   "Use Agent Sites to make a one-page packing list for our trip that my family can tick off on their phones. Send me the link to the draft.";
 
-export const sitesPage: PageHandler = async (visit) => {
-  const { services, people, user, viewer, url, config } = visit;
-  const sites = await services.sites.list(user);
+export const sitesPage: PageHandler = Effect.fn("console.sites")(function* (visit) {
+  const { user, viewer, url, config } = visit;
+  const sites = yield* (yield* Sites).list(user);
   if (!sites.length) {
-    const connecting = await people.connecting(user.identity);
+    const connecting = yield* (yield* People).connecting(user.identity);
     return htmlPage({
       title: "Connect your first agent",
       user: viewer,
@@ -78,7 +80,7 @@ export const sitesPage: PageHandler = async (visit) => {
       </>
     ),
   });
-};
+});
 
 function SiteList({ title, sites, visit }: { title: string; sites: SiteWithRole[]; visit: Visit }) {
   return (

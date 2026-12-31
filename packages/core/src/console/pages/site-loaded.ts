@@ -1,14 +1,18 @@
 /** What the page of one site shows, and what is still missing there. */
 import { type Manifest, secretsUsed } from "@agent-sites/format";
-import { atLeast } from "../../actors.ts";
-import type {
-  ActivityEntry,
-  CollectionStats,
-  SecretSummary,
-  SiteWithRole,
-  SourceStatus,
-  VersionSummary,
+import { Effect } from "effect";
+import {
+  type ActivityEntry,
+  type CollectionStats,
+  Data,
+  type SecretSummary,
+  Sites,
+  type SiteWithRole,
+  type SourceStatus,
+  Sources,
+  type VersionSummary,
 } from "../../contracts.ts";
+import { atLeast } from "../../who.ts";
 import type { Visit } from "./shared.tsx";
 
 /** Everything the page shows, loaded for this person's role. Empty where the role may not look. */
@@ -27,16 +31,20 @@ export interface Loaded {
   activity: ActivityEntry[];
 }
 
-export async function load({ services, user }: Visit, id: string): Promise<Loaded> {
-  const { sites, data, sources } = services;
-  const site = await sites.get(user, id);
+export const load = Effect.fnUntraced(function* ({ user }: Pick<Visit, "user">, id: string) {
+  const sites = yield* Sites;
+  const data = yield* Data;
+  const sources = yield* Sources;
+  const site = yield* sites.get(user, id);
   const editor = atLeast(site.role, "editor");
-  const manifest = async (number: number | null) =>
-    number ? (await sites.readVersion(site, number)).manifest : null;
-  const [live, draft] = await Promise.all([
-    manifest(site.liveVersion),
-    editor ? manifest(site.draftVersion) : null,
-  ]);
+  const manifest = (number: number | null) =>
+    number
+      ? Effect.map(sites.readVersion(site, number), (version) => version.manifest)
+      : Effect.succeed(null);
+  const [live, draft] = yield* Effect.all(
+    [manifest(site.liveVersion), manifest(editor ? site.draftVersion : null)],
+    { concurrency: "unbounded" },
+  );
   const base = { site, live, draft };
   if (!editor)
     return {
@@ -47,24 +55,30 @@ export async function load({ services, user }: Visit, id: string): Promise<Loade
       sources: [],
       secrets: null,
       activity: [],
-    };
-  const [history, approved, stats, status, secrets, activity] = await Promise.all([
-    sites.history(user, site.id),
-    sites.unchecked.approvedHosts(site.id),
-    draft
-      ? data.stats({
-          siteId: site.id,
-          manifest: draft,
-          actor: user,
-          membership: site.role,
-        })
-      : Promise.resolve([]),
-    sources.status(user, site.id),
-    site.role === "owner" ? sources.listSecrets(user, site.id) : null,
-    sites.activity(user, site.id),
-  ]);
-  return { ...base, history, approved, stats, sources: status, secrets, activity };
-}
+    } satisfies Loaded;
+  const [history, approved, stats, status, secrets, activity] = yield* Effect.all(
+    [
+      sites.history(user, site.id),
+      sites.unchecked.approvedHosts(site.id),
+      draft
+        ? data.stats({
+            siteId: site.id,
+            manifest: draft,
+            actor: user,
+            membership: site.role,
+          })
+        : Effect.succeed([]),
+      sources.status(user, site.id),
+      site.role === "owner" ? sources.listSecrets(user, site.id) : Effect.succeed(null),
+      sites.activity(user, site.id),
+    ],
+    { concurrency: "unbounded" },
+  );
+  return {
+    ...base,
+    ...{ history, approved, stats, sources: status, secrets, activity },
+  } satisfies Loaded as Loaded;
+});
 
 export interface Props {
   page: Loaded;

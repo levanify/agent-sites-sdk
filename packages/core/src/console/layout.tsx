@@ -1,5 +1,4 @@
-import { raw } from "hono/html";
-import type { Child } from "hono/jsx";
+import { type Child, raw } from "@agent-kit/product/html/jsx-runtime";
 import type { SiteError } from "../errors.ts";
 import { STYLES } from "./styles.ts";
 
@@ -187,12 +186,12 @@ export function pageHeaders(): { nonce: string; headers: Record<string, string> 
 }
 
 /** Render a page to a response. Takes everything `Page` does except the nonce. */
-export async function htmlPage(
+export function htmlPage(
   props: Omit<PageProps, "nonce">,
   init: { status?: number; headers?: Record<string, string> } = {},
-): Promise<Response> {
+): Response {
   const { nonce, headers } = pageHeaders();
-  const body = await (<Page {...props} nonce={nonce} />).toString();
+  const body = String(<Page {...props} nonce={nonce} />);
   return new Response(body, {
     status: init.status ?? 200,
     headers: { ...headers, ...init.headers },
@@ -204,17 +203,18 @@ export function errorPage(
   error: Pick<SiteError, "status" | "message">,
   user: PageUser | null,
   back: { href: string; label: string },
-): Promise<Response> {
-  const title = {
-    400: "That did not work",
-    401: "Sign in first",
-    403: "You cannot do that",
-    404: "Not found",
-    409: "Something changed in the meantime",
-    413: "That is too big",
-    429: "Too soon",
-    502: "Another server did not answer",
-  }[error.status];
+): Response {
+  const title =
+    {
+      400: "That did not work",
+      401: "Sign in first",
+      403: "You cannot do that",
+      404: "Not found",
+      409: "Something changed in the meantime",
+      413: "That is too big",
+      429: "Too soon",
+      502: "Another server did not answer",
+    }[error.status] ?? "That did not work";
   return htmlPage(
     {
       title,

@@ -1,5 +1,5 @@
 /** What to say when a colleague was first. */
-import { CliError } from "./errors.ts";
+import { type CliError, failure } from "./errors.ts";
 
 /** Which version of a site a folder has. */
 interface Taken {
@@ -15,7 +15,7 @@ export function explainConflict(
 ) {
   const other = `${folder.replace(/\/+$/, "")}-latest`;
   const now = details.currentVersion ? `version ${details.currentVersion}` : "a newer version";
-  return new CliError(
+  return failure(
     "conflict",
     `Someone saved ${now} of ${link.slug} after you took version ${link.version}. Nothing was sent and nothing is lost.
 To put your work on top of theirs:
@@ -28,7 +28,7 @@ To put your work on top of theirs:
 
 /** For a folder that has nothing of its own to lose. */
 export const explainOlder = (folder: string, { slug, version }: Taken, newest: number) =>
-  new CliError(
+  failure(
     "conflict",
     `Someone saved version ${newest} of ${slug} after you took version ${version}. Nothing was published.
 To publish the newest version:

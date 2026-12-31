@@ -4,8 +4,8 @@ import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { createTarPacker, packTar } from "modern-tar";
 import { beforeEach, describe, expect, test } from "vitest";
-import type { Archive } from "../src/archive.ts";
 import { compare } from "../src/compare.ts";
+import type { Archive } from "../src/contents.ts";
 import { at, cli, json, newServer, put, read, server, signIn, stub, TRIP } from "./cli-support.ts";
 
 describe("signing in", () => {
@@ -414,14 +414,6 @@ test("validate reports by file and line and needs no server", async () => {
   expect((await cli(["validate", TRIP])).out).toBe("No problems found.\n");
 });
 
-async function* withoutFirst<Item>(items: AsyncIterable<Item> | Iterable<Item>) {
-  let first = true;
-  for await (const item of items) {
-    if (!first) yield item;
-    first = false;
-  }
-}
-
 describe("moving", () => {
   test("a site goes to another server with its data, and the copy is compared", async () => {
     const other = await newServer();
@@ -445,11 +437,7 @@ describe("moving", () => {
     await signIn(other);
     await signIn();
     const { id } = await json(["import", TRIP]);
-    // The other server loses a document on the way.
-    const { data } = other.platform.services;
-    const importAll = data.importAll.bind(data);
-    data.importAll = (context, collection, documents) =>
-      importAll(context, collection, collection === "stops" ? withoutFirst(documents) : documents);
+    await other.loseDocument("stop-01-1");
     const { code, error } = await json(["move", id, "--to", other.origin]);
     expect(code).toBe(1);
     expect(error.compared.filter((row: { same: boolean }) => !row.same)).toMatchObject([

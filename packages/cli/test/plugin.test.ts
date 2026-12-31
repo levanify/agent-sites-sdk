@@ -2,11 +2,14 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Effect } from "effect";
 import { expect, test } from "vitest";
 import packageJson from "../package.json" with { type: "json" };
-import { plugin } from "../src/commands.ts";
+import * as commands from "../src/commands.ts";
 import { pluginFiles } from "../src/plugin.ts";
 
+const plugin = (address: string, folder: string) =>
+  Effect.runPromise(commands.plugin(address, folder));
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const parse = async (folder: string, path: string) =>
   JSON.parse(await readFile(join(folder, path), "utf8")) as Record<string, unknown>;
@@ -40,7 +43,7 @@ async function expectOnePlugin(folder: string, url: string, marketplace: string)
 }
 
 test("the checked-in plugin is what the script writes", async () => {
-  const files = await pluginFiles("http://localhost:8787");
+  const files = await Effect.runPromise(pluginFiles("http://localhost:8787"));
   for (const [path, content] of files)
     expect(await readFile(join(ROOT, path), "utf8"), `${path}: run scripts/build-plugin.ts`).toBe(
       typeof content === "string" ? content : new TextDecoder().decode(content),

@@ -5,8 +5,9 @@
  * Migrations are append-only: never edit a step that has shipped, add the next. Servers that are
  * running have applied the step as it was, and would never see the change. A test holds their hashes.
  */
+import { Effect, Exit } from "effect";
 import type { Sql, Statement } from "../ports.ts";
-import { first } from "./sql.ts";
+import { first, run } from "./sql.ts";
 
 const CONTROL: string[][] = [
   [
@@ -95,39 +96,36 @@ export type Schema = keyof typeof MIGRATIONS;
  * migration and its version row commit together, and the loser of a race sees the row and moves on.
  * Where both schemas share one database, `guards` is created only once.
  */
-export async function migrate(
+export const migrate = Effect.fn("migrate")(function* (
   db: Sql,
   schema: Schema,
   /** Only tests give fewer, to have a database as an older server left it. */
   migrations: string[][] = MIGRATIONS[schema],
-): Promise<void> {
-  await db.batch([
+) {
+  yield* run(db, [
     {
       sql: `CREATE TABLE IF NOT EXISTS migrations (name TEXT NOT NULL, step INTEGER NOT NULL, PRIMARY KEY (name, step))`,
     },
   ]);
-  const applied = async () =>
-    Number(
-      (
-        await first<{ n: number }>(db, {
-          sql: `SELECT COUNT(*) AS n FROM migrations WHERE name = ?`,
-          params: [schema],
-        })
-      )?.n ?? 0,
-    );
-  for (let step = await applied(); step < migrations.length; step++) {
+  const applied = Effect.map(
+    first<{ n: number }>(db, {
+      sql: `SELECT COUNT(*) AS n FROM migrations WHERE name = ?`,
+      params: [schema],
+    }),
+    (row) => Number(row?.n ?? 0),
+  );
+  for (let step = yield* applied; step < migrations.length; step++) {
     const statements: Statement[] = (migrations[step] as string[]).map((text) => ({
       sql: text
         .replaceAll("{bytes}", db.dialect === "postgres" ? `COLLATE "C"` : "")
         .replace(/^CREATE TABLE guards/, "CREATE TABLE IF NOT EXISTS guards"),
     }));
-    try {
-      await db.batch([
-        { sql: `INSERT INTO migrations (name, step) VALUES (?, ?)`, params: [schema, step] },
-        ...statements,
-      ]);
-    } catch (error) {
-      if ((await applied()) <= step) throw error;
-    }
+    const applying = run(db, [
+      { sql: `INSERT INTO migrations (name, step) VALUES (?, ?)`, params: [schema, step] },
+      ...statements,
+    ]);
+    const done = yield* Effect.exit(applying);
+    // Another server may have been faster. Then its row is there.
+    if (Exit.isFailure(done) && (yield* applied) <= step) yield* done;
   }
-}
+});

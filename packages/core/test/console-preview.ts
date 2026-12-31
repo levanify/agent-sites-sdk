@@ -10,8 +10,8 @@ import { mkdir } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { chromium } from "playwright";
-import { handleConsole } from "../src/console/index.tsx";
 import { fixture, type Scenario } from "./console-fixture.ts";
+import { handleConsole } from "./promises.ts";
 
 const server = createServer(async (incoming, outgoing) => {
   const chunks: Uint8Array[] = [];

@@ -1,8 +1,15 @@
 /** In-memory ports for tests. The real drivers live in targets/. */
 import { DatabaseSync } from "node:sqlite";
-import { migrate } from "../src/db/schema.ts";
-import { GuardFailed } from "../src/db/sql.ts";
-import type { Blobs, Config, Outbound, Ports, Sql, SqlResult } from "../src/ports.ts";
+import type { SqlResult } from "../src/ports.ts";
+import { GuardFailed } from "../src/ports.ts";
+import {
+  type Blobs,
+  type Config,
+  migrate,
+  type Outbound,
+  type Ports,
+  type Sql,
+} from "./promises.ts";
 
 /** Part of a service, checked against the real type, that says so when a test needs another part. */
 export const fake = <T extends object>(parts: Partial<T>): T =>

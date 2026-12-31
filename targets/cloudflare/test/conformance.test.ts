@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
-import { type Blobs, GuardFailed, migrate, type Sql } from "@agent-sites/core";
-import { conformance } from "@agent-sites/core/testing";
+import { GuardFailed } from "@agent-sites/core";
+import { conformance, migrate, type Ports, type Sql } from "@agent-sites/core/testing";
 import { createTestHarness, unstable_readConfig } from "wrangler";
 
 conformance("Cloudflare: D1, Durable Objects and R2 in workerd", async () => {
@@ -37,7 +37,7 @@ conformance("Cloudflare: D1, Durable Objects and R2 in workerd", async () => {
       throw response.status === 409 ? new GuardFailed() : new Error(await response.text());
     },
   });
-  const blobs: Blobs = {
+  const blobs: Ports["blobs"] = {
     async put(key, bytes) {
       await server.fetch(url("blob", key), { method: "PUT", body: bytes });
     },

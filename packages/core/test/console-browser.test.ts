@@ -4,9 +4,9 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Browser } from "playwright";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vitest";
-import { createPlatform } from "../src/platform.ts";
 import { openBrowser } from "./browser.ts";
 import { actor, crowd } from "./crowd.ts";
+import { createPlatform } from "./promises.ts";
 import { agentOf, start } from "./sites-support.ts";
 import { testConfig, testPorts } from "./support.ts";
 

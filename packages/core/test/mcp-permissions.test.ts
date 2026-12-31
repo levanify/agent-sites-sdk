@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, test, vi } from "vitest";
+import { refuse } from "../src/errors.ts";
 import { acme, ann, bob, member, setup } from "./mcp-support.ts";
 import { testConfig } from "./support.ts";
 
@@ -195,6 +196,19 @@ describe("permissions", () => {
     expect(isError).toBe(true);
     expect(text).toContain("failed unexpectedly");
     expect(text).not.toContain("hunter2");
+  });
+
+  test("a refusal because another server is gone leaves nothing to look up", async () => {
+    const { connect, context, people } = await setup();
+    const { call } = await connect(ann);
+    context.services.sites.create = async () => {
+      throw refuse("upstream", "The other server did not answer.");
+    };
+    const { isError, text, meta } = await call("create_site", { name: "Trip" });
+    expect(isError).toBe(true);
+    expect(text).toContain("Error (upstream): The other server did not answer.");
+    expect(meta?.kit?.unconfirmed).toBeUndefined();
+    expect(people.actions.at(-1)).toMatchObject({ action: "create_site", outcome: "failed" });
   });
 });
 

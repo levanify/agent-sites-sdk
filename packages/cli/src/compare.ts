@@ -1,6 +1,6 @@
-import type { ArchivedDocument } from "@agent-sites/format";
-import { type Archive, jsonLines } from "./archive.ts";
-import { sha256 } from "./folder.ts";
+import { type ArchivedDocument, knownJson } from "@agent-sites/format";
+import { type Archive, jsonLines } from "./contents.ts";
+import { sha256 } from "./names.ts";
 
 interface Digest {
   count: number;
@@ -24,7 +24,7 @@ export function compare(source: Archive, copy: Archive) {
           createdAt,
           updatedAt,
           outside = true,
-        } = JSON.parse(line) as ArchivedDocument;
+        } = knownJson(line) as ArchivedDocument;
         return canonical({ id, data, createdAt, updatedAt, outside });
       }),
     );

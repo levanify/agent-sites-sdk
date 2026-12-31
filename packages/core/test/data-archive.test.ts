@@ -1,10 +1,9 @@
 import type { ArchivedDocument } from "@agent-sites/format";
 import { expect, test } from "vitest";
 import type { DataContext, Write } from "../src/contracts.ts";
-import { purgeSiteData } from "../src/data/index.ts";
-import { all } from "../src/db/sql.ts";
 import type { Statement } from "../src/ports.ts";
 import { agent, dataFixture, user, visitor } from "./data-fixture.ts";
+import { all, purgeSiteData } from "./promises.ts";
 
 const create = (collection: string, id: string, data = {}): Write => ({
   op: "create",

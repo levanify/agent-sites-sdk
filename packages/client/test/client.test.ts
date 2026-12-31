@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { Effect } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as contracts from "../../core/src/contracts.ts";
 import { Browser, type TestApp, testApp } from "../../core/test/http-support.ts";
@@ -6,9 +7,11 @@ import { GENERATED, generate } from "../build.ts";
 import type * as Client from "../src/client.ts";
 import { CLIENT_JS } from "../src/index.ts";
 
-vi.mock("../../core/src/mcp/index.ts", () => ({ handleMcp: async () => new Response("mcp") }));
+vi.mock("../../core/src/mcp/index.ts", () => ({
+  handleMcp: () => Effect.sync(() => new Response("mcp")),
+}));
 vi.mock("../../core/src/console/index.tsx", () => ({
-  handleConsole: async () => new Response("console"),
+  handleConsole: () => Effect.sync(() => new Response("console")),
 }));
 
 // The library repeats these types because pages have no packages. They must stay the same.

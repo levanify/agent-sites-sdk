@@ -1,50 +1,28 @@
 /** What each command does. They return what to show; cli.ts does the showing. */
-import { readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { MANIFEST_PATH } from "@agent-sites/format";
-import {
-  type Archive,
-  asExport,
-  checkSlug,
-  countContents,
-  countDocuments,
-  exportOf,
-  type Files,
-  pack,
-  plain,
-  readInfo,
-  sum,
-  unpack,
-} from "./archive.ts";
+import { DateTime, Effect } from "effect";
+import { asExport, checkSlug, countContents, exportOf, pack, readInfo, unpack } from "./archive.ts";
 import { linkFindings, readBundle, readText } from "./bundle.ts";
 import { describeFinding, type Finding, findProblems } from "./checks.ts";
 import { compare } from "./compare.ts";
 import { findServer, saveKey, serverOrigin } from "./config.ts";
 import { explainConflict, explainOlder } from "./conflicts.ts";
+import { type Archive, countDocuments, type Files, plain, sum } from "./contents.ts";
 import { toDocuments, withCollection, withManifest } from "./convert.ts";
-import { CliError, UsageError } from "./errors.ts";
-import {
-  changedSince,
-  checkName,
-  checkRoom,
-  isHidden,
-  kindOf,
-  linkFile,
-  needLink,
-  readFolder,
-  readLink,
-  replaceFiles,
-  sameFiles,
-} from "./folder.ts";
+import { textIfThere, writeNew } from "./disk.ts";
+import { type CliError, failure, usage } from "./errors.ts";
+import { checkRoom, kindOf, needLink, readFolder, readLink, replaceFiles } from "./folder.ts";
+import { changedSince, checkName, isHidden, linkFile, sameFiles } from "./names.ts";
 import { pluginFiles, writePlugin } from "./plugin.ts";
-import { type Imported, type Published, Server, type SiteInfo } from "./server.ts";
+import { type Published, type Server, type SiteInfo, serverAt } from "./server.ts";
 
 export interface Output {
   text: string;
   json: unknown;
 }
 
-const connect = async (wanted?: string) => new Server(await findServer(wanted));
+const connect = (wanted?: string) => Effect.map(findServer(wanted), serverAt);
 
 const lines = (...parts: (string | false | undefined | string[])[]) =>
   parts
@@ -54,24 +32,24 @@ const lines = (...parts: (string | false | undefined | string[])[]) =>
 
 const count = (number: number, one: string) => `${number} ${one}${number === 1 ? "" : "s"}`;
 
-export async function login(
+export const login = Effect.fn("login")(function* (
   address: string,
-  askKey: (origin: string) => Promise<string>,
-): Promise<Output> {
-  const origin = serverOrigin(address);
-  const key = (await askKey(origin)).trim();
-  if (!key) throw new UsageError("No key was given.");
-  const { sites } = await new Server({ origin, key }).tool<{ sites: SiteInfo[] }>("list_sites");
-  const path = await saveKey(origin, key);
+  askKey: (origin: string) => Effect.Effect<string, CliError>,
+) {
+  const origin = yield* Effect.fromResult(serverOrigin(address));
+  const key = (yield* askKey(origin)).trim();
+  if (!key) return yield* usage("No key was given.");
+  const { sites } = yield* serverAt({ origin, key }).tool<{ sites: SiteInfo[] }>("list_sites");
+  const path = yield* saveKey(origin, key);
   return {
     text: `Signed in to ${origin}. It can open ${count(sites.length, "site")}. The key is in ${path}, which only you can read.`,
     json: { server: origin, sites: sites.length },
   };
-}
+});
 
-export async function list(options: { server?: string | undefined }): Promise<Output> {
-  const server = await connect(options.server);
-  const { sites } = await server.tool<{ sites: SiteInfo[] }>("list_sites");
+export const list = Effect.fn("list")(function* (options: { server?: string | undefined }) {
+  const server = yield* connect(options.server);
+  const { sites } = yield* server.tool<{ sites: SiteInfo[] }>("list_sites");
   const width = Math.max(0, ...sites.map((site) => site.slug.length));
   const status = (site: SiteInfo) => {
     if (!site.live_version) return "draft only";
@@ -88,36 +66,42 @@ export async function list(options: { server?: string | undefined }): Promise<Ou
       : `No sites on ${server.origin} yet. Make one with: agent-sites create <folder>`,
     json: { server: server.origin, sites },
   };
-}
+});
 
-export async function pull(
+export const pull = Effect.fn("pull")(function* (
   site: string,
   folder: string | undefined,
   options: { server?: string | undefined; data?: boolean | undefined },
-): Promise<Output> {
-  const known = folder ? await readLinkIfAny(folder) : null;
-  const server = await connect(options.server ?? known?.server);
-  return pullInto(server, await server.tool<SiteInfo>("get_site", { site }), folder, options.data);
-}
+) {
+  const known = folder ? yield* readLinkIfAny(folder) : null;
+  const server = yield* connect(options.server ?? known?.server);
+  return yield* pullInto(
+    server,
+    yield* server.tool<SiteInfo>("get_site", { site }),
+    folder,
+    options.data,
+  );
+});
 
-const readLinkIfAny = async (folder: string) =>
-  (await kindOf(folder)) === "folder" ? readLink(folder) : null;
+const readLinkIfAny = Effect.fnUntraced(function* (folder: string) {
+  return (yield* kindOf(folder)) === "folder" ? yield* readLink(folder) : null;
+});
 
-async function pullInto(
+const pullInto = Effect.fn("pullInto")(function* (
   server: Server,
   info: SiteInfo,
   where: string | undefined,
   includeData = false,
-): Promise<Output> {
-  const folder = where ?? checkSlug(info.slug);
-  const kind = await kindOf(folder);
-  if (kind === "file") throw new UsageError(`${folder} is a file. Name a folder.`);
+) {
+  const folder = where ?? (yield* Effect.fromResult(checkSlug(info.slug)));
+  const kind = yield* kindOf(folder);
+  if (kind === "file") return yield* usage(`${folder} is a file. Name a folder.`);
 
-  const archive = await unpack(await server.download(info.id, includeData));
-  for (const path of archive.files.keys()) checkName(path);
+  const archive = yield* unpack(yield* server.download(info.id, includeData));
+  for (const path of archive.files.keys()) yield* Effect.fromResult(checkName(path));
   const files: Files = new Map([...archive.files].filter(([path]) => !isHidden(path)));
   const hidden = [...archive.files.keys()].filter(isHidden);
-  const { version } = exportOf(archive.info);
+  const { version } = yield* Effect.fromResult(exportOf(archive.info));
   const data = new Map(
     [...archive.data].map(([collection, bytes]) => [`${DATA}/${collection}.jsonl`, bytes]),
   );
@@ -126,15 +110,15 @@ async function pullInto(
   let gone: string[] = [];
 
   if (kind === "folder") {
-    const link = await readLink(folder);
+    const link = yield* readLink(folder);
     if (link?.server !== server.origin || link.site !== info.id)
-      throw new UsageError(
+      return yield* usage(
         `${folder} already has other files in it. Pull into a new or empty folder.`,
       );
-    const mine = await readFolder(folder);
+    const mine = yield* readFolder(folder);
     const edited = changedSince(link, mine.files).filter((path) => link.files.has(path));
     if (edited.length)
-      throw new CliError(
+      return yield* failure(
         "conflict",
         `You changed these files in ${folder} since version ${link.version}, and pulling would lose that:\n${edited.map((path) => `  ${path}`).join("\n")}\nNothing was written. Push them first, or pull into another folder.`,
         { changed: edited },
@@ -142,7 +126,7 @@ async function pullInto(
     gone = [...link.files.keys()].filter((path) => !files.has(path));
     ours = [...link.files.keys(), ...data.keys(), note[0]];
   }
-  await replaceFiles(folder, new Map<string, Uint8Array | string>([...files, ...data, note]), {
+  yield* replaceFiles(folder, new Map<string, Uint8Array | string>([...files, ...data, note]), {
     ours,
     gone,
   });
@@ -164,49 +148,54 @@ async function pullInto(
       hidden,
     },
   };
-}
+});
 
 /** Hidden, so it is never mistaken for part of the site. */
 const DATA = ".agent-sites/data";
 
-export async function push(
+export const push = Effect.fn("push")(function* (
   folder: string,
   options: { message?: string | undefined; publish?: boolean | undefined },
-): Promise<Output> {
-  const link = await needLink(folder);
-  const server = await connect(link.server);
-  const { files, links } = await readFolder(folder);
+) {
+  const link = yield* needLink(folder);
+  const server = yield* connect(link.server);
+  const { files, links } = yield* readFolder(folder);
   const findings = check(files, links);
-  stopOnErrors(findings);
+  yield* stopOnErrors(findings);
 
   const changed = changedSince(link, files);
   let { version } = link;
   if (changed.length) {
-    try {
-      const { url } = await server.tool<{ url: string }>("get_upload_link", {
-        site: link.site,
-        base_version: link.version,
-        mode: "replace",
-        message:
-          options.message ??
-          `Changed ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ` and ${changed.length - 3} more` : ""}`,
-      });
-      ({ version } = await server.upload(url, await pack(plain(files))));
-    } catch (error) {
-      if (!(error instanceof CliError && error.code === "conflict")) throw error;
-      // An earlier push may have arrived although its reply did not: then this is already saved.
-      const newest = await unpack(await server.download(link.site, false));
-      if (!sameFiles(newest.files, files)) throw explainConflict(folder, link, changed, error);
-      ({ version } = exportOf(newest.info));
-    }
+    const message =
+      options.message ??
+      `Changed ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ` and ${changed.length - 3} more` : ""}`;
+    ({ version } = yield* server
+      .tool<{ url: string }>("get_upload_link", {
+        ...{ site: link.site, base_version: link.version, mode: "replace", message },
+      })
+      .pipe(
+        Effect.flatMap(({ url }) =>
+          Effect.flatMap(pack(plain(files)), (archive) => server.upload(url, archive)),
+        ),
+        Effect.catchIf(
+          ({ code }) => code === "conflict",
+          Effect.fnUntraced(function* (error) {
+            // An earlier push may have arrived although its reply did not: then this is already saved.
+            const newest = yield* unpack(yield* server.download(link.site, false));
+            if (!sameFiles(newest.files, files))
+              return yield* explainConflict(folder, link, changed, error);
+            return yield* Effect.fromResult(exportOf(newest.info));
+          }),
+        ),
+      ));
     const note = linkFile({ ...link, version }, files);
-    await replaceFiles(folder, new Map([note]), { ours: [note[0]] });
+    yield* replaceFiles(folder, new Map([note]), { ours: [note[0]] });
   }
-  const info = await server.tool<SiteInfo>("get_site", { site: link.site });
+  const info = yield* server.tool<SiteInfo>("get_site", { site: link.site });
   if (options.publish && info.draft_version !== version)
-    throw explainOlder(folder, { ...link, version }, info.draft_version);
+    return yield* explainOlder(folder, { ...link, version }, info.draft_version);
   const published = options.publish
-    ? await server.tool<Published>("publish_site", {
+    ? yield* server.tool<Published>("publish_site", {
         site: link.site,
         version,
         // The server refuses if somebody saves or publishes from here on.
@@ -226,7 +215,7 @@ export async function push(
     ),
     json: { site: link.site, slug: link.slug, version, changed, published, findings },
   };
-}
+});
 
 const describePublished = (published: Published) =>
   lines(
@@ -238,78 +227,72 @@ const describePublished = (published: Published) =>
       `Enter these secrets there before the sources can run: ${published.secrets_missing.join(", ")}`,
   );
 
-export async function create(
+export const create = Effect.fn("create")(function* (
   folder: string,
   options: { server?: string | undefined; name?: string | undefined; starter?: string | undefined },
-): Promise<Output> {
-  const kind = await kindOf(folder);
+) {
+  const kind = yield* kindOf(folder);
   if (kind === "file")
-    throw new UsageError(`${folder} is a file. To bring in one page: agent-sites import ${folder}`);
-  if (kind === "folder" && (await readLink(folder)))
-    throw new UsageError(
+    return yield* usage(`${folder} is a file. To bring in one page: agent-sites import ${folder}`);
+  if (kind === "folder" && (yield* readLink(folder)))
+    return yield* usage(
       `${folder} already belongs to a site. Save it with: agent-sites push ${folder}`,
     );
-  const server = await connect(options.server);
+  const server = yield* connect(options.server);
   const name = options.name ?? basename(resolve(folder));
   if (kind !== "folder") {
-    const info = await server.tool<SiteInfo>("create_site", {
+    const info = yield* server.tool<SiteInfo>("create_site", {
       name,
       starter: options.starter ?? "blank",
     });
-    const pulled = await pullInto(server, info, folder);
+    const pulled = yield* pullInto(server, info, folder);
     return {
       text: `Made "${info.name}", private for now: ${info.draft_url}\n${pulled.text}`,
       json: { ...info, folder: resolve(folder) },
     };
   }
-  if (options.starter) throw new UsageError("--starter is for a new or empty folder.");
-  const { bundle, findings, title } = await readBundle(folder);
+  if (options.starter) return yield* usage("--starter is for a new or empty folder.");
+  const { bundle, findings, title } = yield* readBundle(folder);
   if (bundle.info)
-    throw new UsageError(`${folder} holds an export. Use: agent-sites import ${folder}`);
+    return yield* usage(`${folder} holds an export. Use: agent-sites import ${folder}`);
   const files = withManifest(bundle.files, options.name ?? title ?? name);
   const owned = { ours: [...bundle.files.keys()] };
-  await checkRoom(folder, [MANIFEST_PATH], owned);
-  const { site, text, json } = await sendNew(server, plain(files), findings, options.name);
+  yield* checkRoom(folder, [MANIFEST_PATH], owned);
+  const { site, text, json } = yield* sendNew(server, plain(files), findings, options.name);
   // The manifest may be new; the folder and the site must start out the same.
   const manifest = files.get(MANIFEST_PATH) as Uint8Array;
   const note = linkFile(
     { server: server.origin, site: site.id, slug: site.slug, version: site.draftVersion },
     files,
   );
-  await replaceFiles(
+  yield* replaceFiles(
     folder,
     new Map<string, Uint8Array | string>([[MANIFEST_PATH, manifest], note]),
     owned,
   );
   return { text: `${text}\nEdit the files, then: agent-sites push ${folder}`, json };
-}
+});
 
-export async function exportSite(
+export const exportSite = Effect.fn("exportSite")(function* (
   site: string,
   file: string | undefined,
   options: { server?: string | undefined },
-): Promise<Output> {
-  const server = await connect(options.server);
-  const bytes = await server.download(site, true);
-  const { slug, version } = exportOf(await readInfo(bytes));
+) {
+  const server = yield* connect(options.server);
+  const bytes = yield* server.download(site, true);
+  const { slug, version } = yield* Effect.fromResult(exportOf(yield* readInfo(bytes)));
   const target = file ?? `${slug}-v${version}.tar.gz`;
-  try {
-    await writeFile(target, bytes, { flag: "wx" });
-  } catch (error) {
-    throw (error as NodeJS.ErrnoException).code === "EEXIST"
-      ? new UsageError(`${target} exists already. Name another file.`)
-      : error;
-  }
+  yield* writeNew(target, bytes);
   // Saved first: whatever is wrong with the file, this may be the only copy someone gets.
-  const { files, collections } = await countContents(bytes).catch((error) => {
-    throw error instanceof CliError
-      ? new CliError(
-          "failed",
-          `${target} was saved, but cannot be used: ${error.message} Delete it and try again.`,
-          { file: resolve(target) },
-        )
-      : error;
-  });
+  const { files, collections } = yield* countContents(bytes).pipe(
+    Effect.mapError(({ message }) =>
+      failure(
+        "failed",
+        `${target} was saved, but cannot be used: ${message} Delete it and try again.`,
+        { file: resolve(target) },
+      ),
+    ),
+  );
   return {
     text: lines(
       `Version ${version} of ${slug} is in ${target}: ${count(files, "file")}, ${count(sum(collections), "document")}.`,
@@ -317,9 +300,9 @@ export async function exportSite(
     ),
     json: { file: resolve(target), slug, version, files, collections },
   };
-}
+});
 
-export async function importSite(
+export const importSite = Effect.fn("importSite")(function* (
   path: string,
   options: {
     server?: string | undefined;
@@ -327,12 +310,10 @@ export async function importSite(
     data?: string | undefined;
     collection?: string | undefined;
   },
-): Promise<Output> {
+) {
   if (Boolean(options.data) !== Boolean(options.collection))
-    throw new UsageError(
-      "--data and --collection go together: --data tasks.csv --collection tasks",
-    );
-  const { bundle, findings, title } = await readBundle(path);
+    return yield* usage("--data and --collection go together: --data tasks.csv --collection tasks");
+  const { bundle, findings, title } = yield* readBundle(path);
   const plainName = basename(resolve(path)).replace(/\.(tar\.gz|tgz|html?)$/i, "");
   // An export without one is what a viewer downloads. A new one would hide that it is not whole.
   let files = bundle.info
@@ -342,15 +323,17 @@ export async function importSite(
   let added = false;
   if (options.data && options.collection) {
     if (data.get(options.collection)?.length)
-      throw new UsageError(
+      return yield* usage(
         `${path} already has documents in "${options.collection}", and this would replace them. Give another name with --collection, or import without --data.`,
       );
-    const text = await readText(options.data);
-    data.set(options.collection, toDocuments(basename(options.data), text));
+    const text = yield* readText(options.data);
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const documents = toDocuments(basename(options.data), text, now);
+    data.set(options.collection, yield* Effect.fromResult(documents));
     ({ files, added } = withCollection(files, options.collection));
   }
-  const server = await connect(options.server);
-  const { text, json } = await sendNew(server, { ...bundle, files, data }, findings, options.name);
+  const server = yield* connect(options.server);
+  const { text, json } = yield* sendNew(server, { ...bundle, files, data }, findings, options.name);
   return {
     text: lines(
       text,
@@ -361,18 +344,18 @@ export async function importSite(
     ),
     json,
   };
-}
+});
 
 /** Shared by `create` from a folder and `import`. */
-async function sendNew(
+const sendNew = Effect.fn("sendNew")(function* (
   server: Server,
   bundle: Archive,
   found: Finding[],
   name: string | undefined,
-): Promise<Output & { site: Imported }> {
+) {
   const findings = [...found, ...findProblems(bundle.files)];
-  stopOnErrors(findings);
-  const site = await server.importArchive(await pack(bundle), name);
+  yield* stopOnErrors(findings);
+  const site = yield* server.importArchive(yield* pack(bundle), name);
   const collections = countDocuments(bundle.data);
   return {
     site,
@@ -384,29 +367,31 @@ async function sendNew(
     ),
     json: { ...site, files: bundle.files.size, collections, findings },
   };
-}
+});
 
 const check = (files: Files, links: string[]) => [...linkFindings(links), ...findProblems(files)];
 
-function stopOnErrors(findings: Finding[]) {
+const stopOnErrors = Effect.fnUntraced(function* (findings: Finding[]) {
   const errors = findings.filter((finding) => finding.level === "error");
   if (errors.length)
-    throw new CliError(
+    return yield* failure(
       "invalid",
       `Nothing was sent. Fix this first:\n${errors.map(describeFinding).join("\n")}`,
       { findings },
     );
-}
+});
 const showFindings = (findings: Finding[]) =>
   findings.length > 0 && findings.map(describeFinding).join("\n");
 
-export async function validate(folder: string): Promise<Output> {
-  const kind = await kindOf(folder);
-  if (kind !== "folder") throw new UsageError(`${folder} is not a folder with files in it.`);
-  const { files, links } = await readFolder(folder);
-  const findings = check(asExport(files)?.files ?? files, links);
+export const validate = Effect.fn("validate")(function* (folder: string) {
+  const kind = yield* kindOf(folder);
+  if (kind !== "folder") return yield* usage(`${folder} is not a folder with files in it.`);
+  const { files, links } = yield* readFolder(folder);
+  const exported = yield* Effect.fromResult(asExport(files));
+  const findings = check(exported?.files ?? files, links);
   const errors = findings.filter((finding) => finding.level === "error").length;
-  if (errors) throw new CliError("invalid", findings.map(describeFinding).join("\n"), { findings });
+  if (errors)
+    return yield* failure("invalid", findings.map(describeFinding).join("\n"), { findings });
   return {
     text: lines(
       showFindings(findings),
@@ -416,18 +401,18 @@ export async function validate(folder: string): Promise<Output> {
     ),
     json: { findings },
   };
-}
+});
 
-export async function move(
+export const move = Effect.fn("move")(function* (
   site: string,
   options: { server?: string | undefined; to: string; name?: string | undefined },
-): Promise<Output> {
-  const from = await connect(options.server);
-  const to = await connect(options.to);
-  const before = await from.download(site, true);
-  const source = await unpack(before);
-  const made = await to.importArchive(before, options.name);
-  const copy = await unpack(await to.download(made.id, true));
+) {
+  const from = yield* connect(options.server);
+  const to = yield* connect(options.to);
+  const before = yield* from.download(site, true);
+  const source = yield* unpack(before);
+  const made = yield* to.importArchive(before, options.name);
+  const copy = yield* unpack(yield* to.download(made.id, true));
 
   const rows = compare(source, copy);
   const same = rows.every((row) => row.same);
@@ -445,7 +430,7 @@ export async function move(
     compared: rows,
   };
   if (!same)
-    throw new CliError(
+    return yield* failure(
       "mismatch",
       `The copy at ${to.consoleUrl(made.id)} is not the same as the original:\n${report}\nThe original is untouched. Trash the copy and try again.`,
       json,
@@ -461,19 +446,19 @@ export async function move(
     ),
     json,
   };
-}
+});
 
-export async function plugin(address: string, folder: string): Promise<Output> {
-  const origin = serverOrigin(address);
+export const plugin = Effect.fn("plugin")(function* (address: string, folder: string) {
+  const origin = yield* Effect.fromResult(serverOrigin(address));
   // Named after the server, so that plugins for two servers can be installed side by side.
   const marketplace = `agent-sites-${new URL(origin).host.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "")}`;
-  const kind = await kindOf(folder);
-  if (kind === "file") throw new UsageError(`${folder} is a file. Name a folder.`);
-  const about = await readFile(join(folder, "plugin", "plugin.json"), "utf8").catch(() => "");
-  if (kind === "folder" && !about.includes('"name": "agent-sites"'))
-    throw new UsageError(`${folder} already has other files in it. Name a new or empty folder.`);
-  const files = await pluginFiles(origin, marketplace);
-  await writePlugin(folder, files);
+  const kind = yield* kindOf(folder);
+  if (kind === "file") return yield* usage(`${folder} is a file. Name a folder.`);
+  const about = yield* textIfThere(join(folder, "plugin", "plugin.json"));
+  if (kind === "folder" && !about?.includes('"name": "agent-sites"'))
+    return yield* usage(`${folder} already has other files in it. Name a new or empty folder.`);
+  const files = yield* pluginFiles(origin, marketplace);
+  yield* writePlugin(folder, files);
   const path = resolve(folder);
   return {
     text: `The plugin for ${origin} is in ${path}. Put that folder in a git repository to share it, or install it from here:
@@ -484,4 +469,4 @@ export async function plugin(address: string, folder: string): Promise<Output> {
   Antigravity   agy plugin install ${join(path, "plugin")}`,
     json: { folder: path, marketplace, url: `${origin}/mcp`, files: [...files.keys()] },
   };
-}
+});

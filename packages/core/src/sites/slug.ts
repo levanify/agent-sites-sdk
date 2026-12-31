@@ -1,4 +1,5 @@
-import { SiteError } from "../errors.ts";
+import { Result } from "effect";
+import { refuse, type SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
 
 const MAX = 40;
@@ -21,15 +22,19 @@ const LETTERS: Record<string, string> = {
   œ: "oe",
 };
 
-export function checkSlug(slug: string): string {
+export function checkSlug(slug: string): Result.Result<string, SiteError> {
   if (!/^[a-z0-9](-?[a-z0-9])*$/.test(slug) || slug.length < 3 || slug.length > MAX)
-    throw new SiteError(
-      "invalid",
-      `"${slug}" cannot be a site address. Use 3 to ${MAX} lowercase letters, digits and single hyphens, starting and ending with a letter or digit.`,
+    return Result.fail(
+      refuse(
+        "invalid",
+        `"${slug}" cannot be a site address. Use 3 to ${MAX} lowercase letters, digits and single hyphens, starting and ending with a letter or digit.`,
+      ),
     );
   if (RESERVED.has(slug))
-    throw new SiteError("invalid", `"${slug}" is reserved by this server. Choose another address.`);
-  return slug;
+    return Result.fail(
+      refuse("invalid", `"${slug}" is reserved by this server. Choose another address.`),
+    );
+  return Result.succeed(slug);
 }
 
 /** Addresses to try in turn for a name: the plain one if it is allowed, then ones with a suffix. */

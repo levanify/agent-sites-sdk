@@ -3,17 +3,26 @@
  * this passes on it.
  */
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import type { DataContext, Services, UserActor } from "../src/contracts.ts";
-import { migrate } from "../src/db/schema.ts";
-import { all, first, GuardFailed, guard, sql } from "../src/db/sql.ts";
+import type { DataContext, UserActor } from "../src/contracts.ts";
+import { guard, sql } from "../src/db/sql.ts";
 import { newId } from "../src/ids.ts";
-import { createPlatform } from "../src/platform.ts";
-import type { Ports, Sql } from "../src/ports.ts";
+import { GuardFailed } from "../src/ports.ts";
 import { actor as actorOf, crowd } from "./crowd.ts";
 import { compareWithReference } from "./data-reference.ts";
 import { testConfig } from "./support.ts";
 
 export { journey } from "./journey.ts";
+export { blobsOf, migrate, open, type Ports, type Sql, sqlOf } from "./promises.ts";
+
+import {
+  all,
+  createPlatform,
+  first,
+  migrate,
+  type Ports,
+  type Services,
+  type Sql,
+} from "./promises.ts";
 
 export interface Harness {
   /** As the server builds them, migrations done. */

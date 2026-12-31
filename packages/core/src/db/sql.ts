@@ -1,19 +1,22 @@
+import { Effect } from "effect";
 import type { SiteError } from "../errors.ts";
-import type { Sql, SqlResult, SqlValue, Statement } from "../ports.ts";
+import type { LibraryFailed } from "../library.ts";
+import { GuardFailed, type Sql, type SqlResult, type SqlValue, type Statement } from "../ports.ts";
 
 /** Tagged template for a Statement: sql`SELECT * FROM sites WHERE id = ${id}` */
 export function sql(strings: TemplateStringsArray, ...params: SqlValue[]): Statement {
   return { sql: strings.join("?"), params };
 }
 
-export async function all<Row>(db: Sql, statement: Statement): Promise<Row[]> {
-  const [result] = (await db.batch([statement])) as SqlResult<Row>[];
-  return (result as SqlResult<Row>).rows;
-}
+/** For a batch without a guard, where a failed one is a bug. */
+export const run = (db: Sql, statements: Statement[]): Effect.Effect<SqlResult[]> =>
+  Effect.catchTag(db.batch(statements), "GuardFailed", (failed) => Effect.die(failed));
 
-export async function first<Row>(db: Sql, statement: Statement): Promise<Row | null> {
-  return (await all<Row>(db, statement))[0] ?? null;
-}
+export const all = <Row>(db: Sql, statement: Statement): Effect.Effect<Row[]> =>
+  Effect.map(run(db, [statement]), ([result]) => (result as SqlResult<Row>).rows);
+
+export const first = <Row>(db: Sql, statement: Statement): Effect.Effect<Row | null> =>
+  Effect.map(all<Row>(db, statement), ([row]) => row ?? null);
 
 /**
  * Fails the whole batch unless `condition` (a SQL boolean expression) holds. The `guards` table has
@@ -26,24 +29,13 @@ export function guard(condition: Statement): Statement {
   };
 }
 
-/** Drivers throw this when the CHECK on `guards` fails, whatever their database calls that error. */
-export class GuardFailed extends Error {
-  override name = "GuardFailed";
-}
-
-/** Run a guarded batch; a failed guard becomes the error returned by `onFail`. */
-export async function guarded(
+/** Runs a guarded batch. When a guard fails, `onFail` says what the caller hears. */
+export const guarded = (
   db: Sql,
   statements: Statement[],
-  onFail: () => SiteError | Promise<SiteError>,
-): Promise<SqlResult[]> {
-  try {
-    return await db.batch(statements);
-  } catch (error) {
-    if (error instanceof GuardFailed) throw await onFail();
-    throw error;
-  }
-}
+  onFail: () => Effect.Effect<never, SiteError>,
+): Effect.Effect<SqlResult[], SiteError> =>
+  Effect.catchTag(db.batch(statements), "GuardFailed", onFail);
 
 /** For lists too long for the parameters of one statement, or for one batch. */
 export function chunks<T>(items: T[], size: number): T[][] {
@@ -51,3 +43,9 @@ export function chunks<T>(items: T[], size: number): T[][] {
   for (let at = 0; at < items.length; at += size) out.push(items.slice(at, at + size));
   return out;
 }
+
+/** What a driver of SQLite said about a batch. `ok = 1` is the CHECK on `guards`, and only there. */
+export const sqliteFailure = ({ cause }: LibraryFailed) =>
+  cause instanceof Error && /CHECK constraint failed: ok = 1/.test(cause.message)
+    ? Effect.fail(new GuardFailed())
+    : Effect.die(cause);

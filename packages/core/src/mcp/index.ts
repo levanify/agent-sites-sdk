@@ -1,30 +1,45 @@
 /** The MCP endpoint: `{app}/mcp`. Stateless, one URL for clients of every protocol revision. */
-import { type AgentIdentity, traceOf } from "@agent-access/client";
-import {
-  createMcpHandler,
-  isLegacyRequest,
-  McpServer,
-  WebStandardStreamableHTTPServerTransport,
-} from "@modelcontextprotocol/server";
+import { traceOf } from "@agent-access/client/effect";
+import { answerMcp, type Entered, product } from "@agent-kit/product/effect";
+import { Context, Effect } from "effect";
 import packageJson from "../../package.json" with { type: "json" };
-import { asAgent } from "../actors.ts";
-import type { Context } from "../platform.ts";
+import { attempt } from "../library.ts";
+import { type Config, Settings } from "../ports.ts";
+import { asAgent, People } from "../who.ts";
 import { INSTRUCTIONS } from "./guide.ts";
-import type { Call } from "./tool.ts";
+import { Agent, dress, outcomeOf, refusals } from "./tool.ts";
 import { dataTools } from "./tools/data.ts";
 import { fileTools } from "./tools/files.ts";
-import { previewTools, registerPreview } from "./tools/preview.ts";
+import { linkTools } from "./tools/links.ts";
+import { earlierPreviews, panel, previewTools } from "./tools/preview.ts";
 import { siteTools } from "./tools/sites.ts";
 
-export const tools = { ...siteTools, ...fileTools, ...dataTools, ...previewTools };
+export { outcomeOf } from "./tool.ts";
+
+export const tools = { ...siteTools, ...linkTools, ...fileTools, ...dataTools, ...previewTools };
 export type ToolName = keyof typeof tools;
 
-/** The HTTP layer stops larger bodies first; without this the SDK would stop at 4 MB. */
-const maxRequestBodySize = 32 * 1024 * 1024;
+export const sites = product({
+  name: "agent-sites",
+  title: "Agent Sites",
+  version: packageJson.version,
+  instructions: INSTRUCTIONS,
+  // Nothing here ever changes the tool list.
+  capabilities: { tools: { listChanged: false }, resources: { listChanged: true } },
+  actions: Object.values(tools),
+  panel,
+  resources: earlierPreviews,
+  tool: dress,
+  // Everybody sees every tool, and one that lacks a permission says which.
+  offers: () => true,
+  allows: () => true,
+  refusals,
+  outcomeOf,
+});
 
-export async function handleMcp(context: Context, request: Request): Promise<Response> {
+export const handleMcp = Effect.fn("mcp")(function* (request: Request) {
   const origin = request.headers.get("origin");
-  if (origin !== null && !originAllowed(context, origin))
+  if (origin !== null && !originAllowed(yield* Settings, origin))
     return Response.json(
       { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Origin not allowed" } },
       { status: 403 },
@@ -42,10 +57,34 @@ export async function handleMcp(context: Context, request: Request): Promise<Res
       }),
       origin,
     );
-  const agent = await context.people.agent(request);
-  const refused = agent instanceof Response;
-  return withCors(refused ? agent : await serve(context, agent, request), origin);
-}
+  // Agent Access has an answer of its own for whoever may not come in.
+  const answer = yield* Effect.catchIf(
+    serve(request),
+    (error) => "response" in error,
+    ({ response }) => Effect.succeed(response),
+  );
+  return withCors(answer, origin);
+});
+
+/** Half a message, from a client that left or that sends too much, is answered as no message at all. */
+const messageOf = (request: Request) =>
+  Effect.catchTag(
+    attempt(() => request.text()),
+    "LibraryFailed",
+    () => Effect.succeed(""),
+  );
+
+const serve = Effect.fnUntraced(function* (request: Request) {
+  const people = yield* People;
+  const by = yield* people.agent(request);
+  const entered: Entered<Agent> = {
+    scopes: by.scopes,
+    services: Context.make(Agent, asAgent(by)),
+    record: (done) => people.record(by, done),
+  };
+  const asked = { product: sites, entered, trace: traceOf(request) };
+  return yield* answerMcp(asked, request, messageOf(request));
+});
 
 /**
  * The MCP spec wants `Origin` checked against DNS rebinding: a page on a name that has been pointed
@@ -53,15 +92,13 @@ export async function handleMcp(context: Context, request: Request): Promise<Res
  * safe, and tokens are never sent by the browser on its own. Sites hosted here are refused, because
  * agents and strangers write them.
  */
-function originAllowed({ config }: Context, origin: string): boolean {
-  if (origin === config.appOrigin) return true;
-  let url: URL;
-  try {
-    url = new URL(origin);
-  } catch {
-    return false;
-  }
-  if (url.host.endsWith(`.${config.sitesHost}`)) return false;
+function originAllowed(
+  { appOrigin, sitesHost }: Pick<Config, "appOrigin" | "sitesHost">,
+  origin: string,
+): boolean {
+  if (origin === appOrigin) return true;
+  const url = URL.parse(origin);
+  if (!url || url.host.endsWith(`.${sitesHost}`)) return false;
   return url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 }
 
@@ -73,47 +110,4 @@ function withCors(response: Response, origin: string | null): Response {
   result.headers.set("Access-Control-Expose-Headers", "WWW-Authenticate");
   result.headers.append("Vary", "Origin");
   return result;
-}
-
-async function serve(context: Context, by: AgentIdentity, request: Request): Promise<Response> {
-  const trace = traceOf(request);
-  const session: Call = {
-    ...{ context, agent: asAgent(by) },
-    record: (done) => context.people.record(by, { ...done, trace }),
-  };
-  if (!(await isLegacyRequest(request, undefined, { maxRequestBodySize })))
-    return createMcpHandler(() => createServer(session), {
-      legacy: "reject",
-      // Nothing here ever changes the tool list, so there is nothing to subscribe to.
-      maxSubscriptions: 0,
-      maxRequestBodySize,
-    }).fetch(request);
-
-  // The SDK's own fallback for 2025 clients always streams. This is the same with plain JSON.
-  if (request.method !== "POST")
-    return Response.json(
-      { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Method not allowed." } },
-      { status: 405, headers: { Allow: "POST" } },
-    );
-  const server = createServer(session);
-  const transport = new WebStandardStreamableHTTPServerTransport({
-    enableJsonResponse: true,
-    maxRequestBodySize,
-  });
-  await server.connect(transport);
-  try {
-    return await transport.handleRequest(request);
-  } finally {
-    await server.close();
-  }
-}
-
-function createServer(session: Call): McpServer {
-  const server = new McpServer(
-    { name: "agent-sites", title: "Agent Sites", version: packageJson.version },
-    { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } },
-  );
-  for (const [name, register] of Object.entries(tools)) register(name, server, session);
-  registerPreview(server);
-  return server;
 }

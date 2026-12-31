@@ -1,9 +1,10 @@
 /** Turning what people have (a page, a CSV) into what a site is made of. */
 
 import type { ArchivedDocument } from "@agent-sites/format";
-import { FORMAT_VERSION, LIMITS, MANIFEST_PATH } from "@agent-sites/format";
-import type { Files } from "./archive.ts";
-import { UsageError } from "./errors.ts";
+import { FORMAT_VERSION, LIMITS, MANIFEST_PATH, parseJson } from "@agent-sites/format";
+import { Result } from "effect";
+import type { Files } from "./contents.ts";
+import { type CliError, usage } from "./errors.ts";
 import { isObject, parseObject } from "./json.ts";
 
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -57,21 +58,27 @@ export function withCollection(files: Files, collection: string): { files: Files
   return { files: new Map(files).set(MANIFEST_PATH, encode(text)), added: true };
 }
 
+type Rows = Record<string, unknown>[];
 const VALID_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 
 /** JSON: an array of objects, or an object of id -> object. CSV: a header row, then rows. */
-export function toDocuments(fileName: string, text: string): Uint8Array {
+export function toDocuments(
+  fileName: string,
+  text: string,
+  now: string,
+): Result.Result<Uint8Array, CliError> {
   const csv = /\.(csv|tsv)$/i.test(fileName);
-  const rows = csv
+  const read = csv
     ? fromCsv(text, /\.tsv$/i.test(fileName) ? "\t" : ",")
     : fromJson(fileName, text);
+  if (Result.isFailure(read)) return Result.fail(read.failure);
+  const rows = read.success;
   if (rows.length > LIMITS.documentsPerSite)
-    throw new UsageError(
-      `${fileName} has ${rows.length} rows; a site can hold ${LIMITS.documentsPerSite}.`,
+    return Result.fail(
+      usage(`${fileName} has ${rows.length} rows; a site can hold ${LIMITS.documentsPerSite}.`),
     );
   const ids = rows.map((row) => String(row.id ?? ""));
   const keepIds = ids.every((id) => VALID_ID.test(id)) && new Set(ids).size === ids.length;
-  const now = new Date().toISOString();
   const lines = rows.map((data, index) => {
     // Padded, so documents made in the same instant keep the order of the file.
     const numbered = `row-${String(index + 1).padStart(6, "0")}`;
@@ -85,39 +92,41 @@ export function toDocuments(fileName: string, text: string): Uint8Array {
     };
     return JSON.stringify(document);
   });
-  return encode(lines.map((line) => `${line}\n`).join(""));
+  return Result.succeed(encode(lines.map((line) => `${line}\n`).join("")));
 }
 
-function fromJson(fileName: string, text: string): Record<string, unknown>[] {
-  let json: unknown;
-  try {
-    json = JSON.parse(text);
-  } catch (error) {
-    throw new UsageError(`${fileName} is not valid JSON: ${(error as Error).message}`);
-  }
-  if (Array.isArray(json) && json.every(isObject)) return json;
+function fromJson(fileName: string, text: string): Result.Result<Rows, CliError> {
+  const read = Result.mapError(parseJson(text), (said) =>
+    usage(`${fileName} is not valid JSON: ${said}`),
+  );
+  if (Result.isFailure(read)) return Result.fail(read.failure);
+  const json = read.success;
+  if (Array.isArray(json) && json.every(isObject)) return Result.succeed(json);
   if (isObject(json) && Object.keys(json).length && Object.values(json).every(isObject))
-    return Object.entries(json).map(([id, data]) => ({ id, ...(data as object) }));
-  throw new UsageError(
-    `${fileName} must hold an array of objects, like [{"title": "…"}], or an object of objects.`,
+    return Result.succeed(Object.entries(json).map(([id, data]) => ({ id, ...(data as object) })));
+  return Result.fail(
+    usage(
+      `${fileName} must hold an array of objects, like [{"title": "…"}], or an object of objects.`,
+    ),
   );
 }
 
-function fromCsv(text: string, separator: string): Record<string, unknown>[] {
+function fromCsv(text: string, separator: string): Result.Result<Rows, CliError> {
   const [header, ...rows] = parseCsv(text.replace(/^\uFEFF/, ""), separator);
   if (!header?.some(Boolean))
-    throw new UsageError("The first line of a CSV must name the columns.");
+    return Result.fail(usage("The first line of a CSV must name the columns."));
   const names = header.map((name, index) => name.trim() || `column${index + 1}`);
-  return rows
-    .filter((row) => row.some((value) => value !== ""))
-    .map((row) =>
+  const filled = rows.filter((row) => row.some((value) => value !== ""));
+  return Result.succeed(
+    filled.map((row) =>
       Object.fromEntries(
         names.flatMap((name, index) => {
           const value = row[index] ?? "";
           return value === "" ? [] : [[name, typed(value)]];
         }),
       ),
-    );
+    ),
+  );
 }
 
 /** Numbers and booleans, but not codes such as "007" or a card number too long to be exact. */

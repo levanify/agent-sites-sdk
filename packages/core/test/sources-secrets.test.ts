@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Actor } from "../src/contracts.ts";
-import { all, sql } from "../src/db/sql.ts";
-import { createSources } from "../src/sources/index.ts";
+import { sql } from "../src/db/sql.ts";
+import { all, createSources } from "./promises.ts";
 import {
   activity,
   agent,

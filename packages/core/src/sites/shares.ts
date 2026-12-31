@@ -1,41 +1,38 @@
 /** Who may open and change a site, and which outside hosts it may reach. People only. */
 import type { Principal } from "@agent-access/client";
-import { attribute, requirePerson } from "../actors.ts";
-import type { Actor, Role, SitesService, UncheckedSites } from "../contracts.ts";
-import { all, guard, guarded, sql } from "../db/sql.ts";
-import { SiteError } from "../errors.ts";
-import type { Context } from "../platform.ts";
-import type { Statement } from "../ports.ts";
-import { consoleUrl, open } from "./access.ts";
+import { Effect } from "effect";
+import { attribute, requirePerson, requireScope } from "../actors.ts";
+import type { Actor, Role, SitesService } from "../contracts.ts";
+import { guard, guarded, run, sql } from "../db/sql.ts";
+import { refuse } from "../errors.ts";
+import { Control, consoleUrl, Settings, type Statement } from "../ports.ts";
+import { nowText } from "../time.ts";
+import { People } from "../who.ts";
+import { SiteAccess } from "./access.ts";
 import { logged } from "./activity.ts";
+import { Versions } from "./versions.ts";
 
-export function createShares(
-  context: Context,
-): Pick<SitesService, "share" | "unshare" | "setHostApproval"> &
-  Pick<UncheckedSites, "approvedHosts"> {
-  const { ports, config, people, services } = context;
-  const { control } = ports;
+export const makeShares = Effect.gen(function* () {
+  const control = yield* Control;
+  const people = yield* People;
+  const config = yield* Settings;
+  const access = yield* SiteAccess;
+  const versions = yield* Versions;
 
-  async function approvedHosts(siteId: string): Promise<string[]> {
-    const rows = await all<{ host: string }>(
-      control,
-      sql`SELECT host FROM approved_hosts WHERE site_id = ${siteId} ORDER BY host`,
-    );
-    return rows.map((row) => row.host);
-  }
-
-  async function change(
+  const change = Effect.fnUntraced(function* (
     actor: Actor,
     siteId: string,
     principal: Principal,
     role: Role | null,
     statement: (siteId: string, at: string) => Statement,
-  ): Promise<void> {
-    requirePerson(actor, "change who a site is shared with", consoleUrl(config, siteId));
-    const site = await open(context, actor, siteId, "owner");
-    const [listed] = await people.call("describe", { principals: [principal] });
-    const at = ports.now().toISOString();
-    await guarded(
+  ) {
+    yield* Effect.fromResult(
+      requirePerson(actor, "change who a site is shared with", consoleUrl(config, siteId)),
+    );
+    const site = yield* access.open(actor, siteId, "owner");
+    const name = yield* people.nameOf(principal);
+    const at = yield* nowText;
+    yield* guarded(
       control,
       [
         statement(site.id, at),
@@ -43,32 +40,31 @@ export function createShares(
         guard(sql`EXISTS (SELECT 1 FROM shares WHERE site_id = ${site.id} AND role = 'owner')`),
         logged(site.id, at, attribute(actor, site.role), "sharing.changed", {
           principal,
-          name: listed?.name ?? "somebody",
+          name: name ?? "somebody",
           role,
         }),
       ],
-      () => new SiteError("conflict", "Somebody has to own it. Make another person owner first."),
+      () =>
+        Effect.fail(refuse("conflict", "Somebody has to own it. Make another person owner first.")),
     );
-  }
+  });
 
-  return {
-    approvedHosts,
-
-    async share(actor, siteId, share) {
-      const { principal, role } = share;
+  const shares: Pick<SitesService, "share" | "unshare" | "setHostApproval"> = {
+    share: Effect.fn("Sites.share")(function* (actor, siteId, { principal, role }) {
       if (role === "commenter")
-        throw new SiteError("invalid", "Choose one of: viewer, editor, owner.");
+        return yield* refuse("invalid", "Choose one of: viewer, editor, owner.");
       if (principal === "everyone") {
         if (role !== "viewer")
-          throw new SiteError("invalid", "Everyone on the internet can only be viewer.");
-        const { organization } = await services.sites.get(actor, siteId);
-        if (!organization || !(await people.rules(organization)).sharePublicly)
-          throw new SiteError(
+          return yield* refuse("invalid", "Everyone on the internet can only be viewer.");
+        yield* Effect.fromResult(requireScope(actor, "read"));
+        const { organization } = yield* access.open(actor, siteId);
+        if (!organization || !(yield* people.rules(organization)).sharePublicly)
+          return yield* refuse(
             "forbidden",
             "Your organization does not allow opening things to the internet. Ask an admin.",
           );
       }
-      await change(
+      yield* change(
         actor,
         siteId,
         principal,
@@ -77,43 +73,49 @@ export function createShares(
           VALUES (${id}, ${principal}, ${role}, ${at})
           ON CONFLICT (site_id, principal) DO UPDATE SET role = excluded.role`,
       );
-    },
+    }),
 
-    unshare: (actor, siteId, principal) =>
-      change(
+    unshare: Effect.fn("Sites.unshare")(function* (actor, siteId, principal) {
+      yield* change(
         actor,
         siteId,
         principal,
         null,
         (id) => sql`DELETE FROM shares WHERE site_id = ${id} AND principal = ${principal}`,
-      ),
+      );
+    }),
 
-    async setHostApproval(actor, siteId, host, approved) {
-      requirePerson(actor, "approve an outside host", consoleUrl(config, siteId));
-      const site = await open(context, actor, siteId, "owner");
+    setHostApproval: Effect.fn("Sites.setHostApproval")(function* (actor, siteId, host, approved) {
+      const what = "approve an outside host";
+      const person = yield* Effect.fromResult(
+        requirePerson(actor, what, consoleUrl(config, siteId)),
+      );
+      const site = yield* access.open(person, siteId, "owner");
       if (approved) {
-        const numbers = [site.draftVersion, site.liveVersion].filter((number) => number);
-        const versions = await Promise.all(
-          numbers.map((number) => services.sites.unchecked.version(site.id, number as number)),
+        const found = yield* Effect.forEach(
+          [site.draftVersion, site.liveVersion].flatMap((number) => number || []),
+          (number) => versions.version(site.id, number),
+          { concurrency: "unbounded" },
         );
         // Approved hosts end up in a response header, so only names the format accepted get in.
-        if (!versions.some(({ manifest }) => manifest.hosts.includes(host)))
-          throw new SiteError("invalid", `"${host}" is not in the "hosts" list of site.json.`);
+        if (!found.some(({ manifest }) => manifest.hosts.includes(host)))
+          return yield* refuse("invalid", `"${host}" is not in the "hosts" list of site.json.`);
       }
-      const at = ports.now().toISOString();
-      await control.batch([
+      const at = yield* nowText;
+      yield* run(control, [
         approved
           ? sql`INSERT INTO approved_hosts (site_id, host, approved_by, approved_at)
-              VALUES (${site.id}, ${host}, ${actor.userId}, ${at}) ON CONFLICT (site_id, host) DO NOTHING`
+              VALUES (${site.id}, ${host}, ${person.userId}, ${at}) ON CONFLICT (site_id, host) DO NOTHING`
           : sql`DELETE FROM approved_hosts WHERE site_id = ${site.id} AND host = ${host}`,
         logged(
           site.id,
           at,
-          attribute(actor, site.role),
+          attribute(person, site.role),
           approved ? "host.approved" : "host.withdrawn",
           { host },
         ),
       ]);
-    },
+    }),
   };
-}
+  return shares;
+});

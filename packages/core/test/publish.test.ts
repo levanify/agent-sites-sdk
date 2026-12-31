@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
-import type { AgentActor, SitesService, UserActor } from "../src/contracts.ts";
+import type { AgentActor, UserActor } from "../src/contracts.ts";
 import { sql } from "../src/db/sql.ts";
-import { SiteError } from "../src/errors.ts";
+import { isSiteError } from "../src/errors.ts";
+import type { SitesService } from "./promises.ts";
 import { agentOf, ann, bob, eve, gus, setup } from "./sites-support.ts";
 
 test("delegated publication is tied to a person, destination, draft and live version", async () => {
@@ -126,7 +127,7 @@ test("publishing needs the role, the scope, and what was reviewed: every combina
     const answer = await sites.publish(actor, id, version, expected).then(
       () => true,
       (error: unknown) => {
-        if (!(error instanceof SiteError)) throw error;
+        if (!isSiteError(error)) throw error;
         return false;
       },
     );
@@ -220,7 +221,7 @@ test.each(Object.entries(meanwhile))(
         };
         const answer = await sites.publish(actor, id, 2, { draft: 2, live: null }).then(
           () => "published",
-          (error: unknown) => (error instanceof SiteError ? error.code : String(error)),
+          (error: unknown) => (isSiteError(error) ? error.code : String(error)),
         );
         ports.control.batch = batch;
         if (!before) break;
