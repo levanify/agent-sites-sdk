@@ -1,4 +1,5 @@
 {
+  "extends": "./effect.json",
   "compilerOptions": {
     "target": "ES2024",
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
@@ -21,7 +22,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
-    "jsxImportSource": "hono/jsx",
+    "jsxImportSource": "@agent-kit/product/html",
     "types": ["node"]
   },
   "include": [

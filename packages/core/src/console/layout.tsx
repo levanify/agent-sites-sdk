@@ -1,5 +1,4 @@
-import { raw } from "hono/html";
-import type { Child } from "hono/jsx";
+import { type Child, raw } from "@agent-kit/product/html/jsx-runtime";
 import type { SiteError } from "../errors.ts";
 import { STYLES } from "./styles.ts";
 

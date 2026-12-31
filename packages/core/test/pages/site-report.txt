@@ -23,7 +23,7 @@ button { min-height: 2.75rem; padding: 0 1.25rem; border: 0; border-radius: .5re
 <h1>Report this page</h1>
 <p>Tell the admins of the organization behind it what is wrong with fair.example-sites.com/&quot;&gt;&lt;script&gt;alert(&#39;1&#39;)&lt;/script&gt;&amp;amp; é 🙂</p>
 
-<form method="post"><label for="text">What is wrong?</label><textarea id="text" name="reason" maxlength="500" required></textarea><button>Send report</button></form>
+<form method="post"><label for="text">What is wrong?</label><textarea id="text" name="reason" maxlength="500" required=""></textarea><button type="submit">Send report</button></form>
 </main>
 </body>
 </html>

@@ -16,15 +16,14 @@ import { Settings } from "../ports.ts";
 import { isPublic } from "../sites/access.ts";
 import { fileResponse, findFile } from "./files.ts";
 import { canOpen, nameOf } from "./open.ts";
+import { notFoundPage, page } from "./page.tsx";
 import {
   answered,
   cookieName,
   json,
   limitBody,
   methodNotAllowed,
-  notFoundPage,
   type Origins,
-  page,
   readBody,
   readCookie,
   redirect,

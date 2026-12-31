@@ -1,5 +1,5 @@
+import type { Child } from "@agent-kit/product/html/jsx-runtime";
 import { type Effect, Result } from "effect";
-import type { Child } from "hono/jsx";
 import type { Attribution, Services, SiteWithRole, UserActor } from "../../contracts.ts";
 import { refuse, type SiteError } from "../../errors.ts";
 import type { Origins } from "../../http/respond.ts";

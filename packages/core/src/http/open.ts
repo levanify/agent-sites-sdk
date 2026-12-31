@@ -6,7 +6,8 @@ import { Sessions, type Site, Sites, type UserActor } from "../contracts.ts";
 import { People } from "../people.ts";
 import { Settings } from "../ports.ts";
 import { isPublic } from "../sites/access.ts";
-import { page, redirect, requireSameOrigin, returnPath, siteOrigin } from "./respond.ts";
+import { page } from "./page.tsx";
+import { redirect, requireSameOrigin, returnPath, siteOrigin } from "./respond.ts";
 
 /** Who may open the pages of a site. The draft is for those who make it. */
 export const canOpen = Effect.fnUntraced(function* (

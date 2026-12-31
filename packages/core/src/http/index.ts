@@ -11,7 +11,8 @@ import { People } from "../people.ts";
 import { Settings } from "../ports.ts";
 import { consoleUrl } from "../sites/access.ts";
 import { handleOpen } from "./open.ts";
-import { answered, bytesOf, json, limitBody, methodNotAllowed, notFoundPage } from "./respond.ts";
+import { notFoundPage } from "./page.tsx";
+import { answered, bytesOf, json, limitBody, methodNotAllowed } from "./respond.ts";
 import { handleSite } from "./site.ts";
 
 const MB = 1024 * 1024;

@@ -23,7 +23,7 @@ button { min-height: 2.75rem; padding: 0 1.25rem; border: 0; border-radius: .5re
 <h1>Continue to &quot;&gt;&lt;script&gt;alert(&#39;1&#39;)&lt;/script&gt;&amp;amp; é 🙂?</h1>
 <p>This signs you in at fair.example-sites.com. The site will be able to see your name, Stranger.</p>
 
-<form method="post"><button>Continue</button></form>
+<form method="post"><button type="submit">Continue</button></form>
 </main>
 </body>
 </html>
