@@ -16,9 +16,7 @@ export function stored<A>(text: string, holds: (value: unknown) => value is A): 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const isAttribution = (value: unknown): value is Attribution =>
-  isRecord(value) &&
-  [value.origin, value.id, value.label].every((part) => typeof part === "string");
+const isAttribution = (value: unknown): value is Attribution => isRecord(value);
 const isTree = (value: unknown): value is FileTree => isRecord(value);
 
 export const storedBy = (text: string): Attribution => stored(text, isAttribution);

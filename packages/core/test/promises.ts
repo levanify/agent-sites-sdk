@@ -41,6 +41,7 @@ import { sessionsLayer } from "../src/sessions.ts";
 import { SiteAccess } from "../src/sites/access.ts";
 import { makeActivity } from "../src/sites/activity.ts";
 import { openArchive as openTar } from "../src/sites/archive.ts";
+import { transferLayer } from "../src/sites/transfer.ts";
 import { Trash } from "../src/sites/trash.ts";
 import { Versions } from "../src/sites/versions.ts";
 import { sourcesLayer } from "../src/sources/index.ts";
@@ -309,6 +310,16 @@ export const handleConsole = (context: Context, request: Request) =>
 export const createSources = (context: Context) =>
   one(contracts.Sources, sourcesLayer as never, context);
 export const createData = (context: Context) => one(contracts.Data, dataLayer as never, context);
+export const createTransfer = (context: Context) =>
+  one(
+    contracts.Transfer,
+    transferLayer.pipe(
+      Layer.provide(Trash.layer),
+      Layer.provide(Versions.layer),
+      Layer.provide(SiteAccess.layer),
+    ) as never,
+    context,
+  );
 export const createSessions = (context: Context) =>
   one(contracts.Sessions, sessionsLayer as never, context);
 

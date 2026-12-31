@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import type { AgentActor, UserActor } from "../src/contracts.ts";
 import { sql } from "../src/db/sql.ts";
-import { all, type TransferService } from "./promises.ts";
+import { all, createTransfer, type TransferService } from "./promises.ts";
 import { acme, agentOf, ann, bob, eve, manifest, member, setup, start } from "./sites-support.ts";
 import { document, entry, tgz, tokenOf, unpack, withUpload } from "./transfer-support.ts";
 
@@ -294,7 +294,8 @@ describe("export and import", () => {
   });
 
   test("an export is never refused for its size; importing it says which part is too large", async () => {
-    const { context, sites, transfer } = await setup();
+    const { context, sites } = await setup();
+    const transfer = createTransfer(context);
     const site = await sites.create(ann, { name: "Trip" });
     await sites.commit(ann, site.id, {
       baseVersion: 0,
@@ -315,7 +316,8 @@ describe("export and import", () => {
   }, 60_000);
 
   test("a failed data import leaves the site in the trash and says so", async () => {
-    const { context, sites, transfer } = await setup();
+    const { context, sites } = await setup();
+    const transfer = createTransfer(context);
     context.services.data.importAll = async () => {
       throw new Error("disk full at row {private text}");
     };
