@@ -48,11 +48,18 @@ jobs:
       # Starts its own Postgres, S3 server and Azurite, the same way as on a laptop.
       - run: pnpm --filter @agent-sites/node test:containers
       - run: docker build --tag agent-sites .
-      - name: The image starts and answers
+      - name: The image starts and answers, with SQLite and with Postgres
         run: |
-          docker run --detach --name server --publish 8787:8787 \
-            --env APP_ORIGIN=https://console.test --env SITES_HOST=sites.test --env PORT=8787 \
-            --env MASTER_KEY="$(openssl rand -base64 32)" --env OWNER_KEY="$(openssl rand -hex 24)" \
-            agent-sites
-          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors \
-            http://localhost:8787/healthz || { docker logs server; exit 1; }
+          try() {
+            docker run --detach --name "$1" --network host --env PORT="$2" "${@:3}" \
+              --env APP_ORIGIN=https://console.test --env SITES_HOST=sites.test \
+              --env MASTER_KEY="$(openssl rand -base64 32)" --env OWNER_KEY="$(openssl rand -hex 24)" \
+              agent-sites
+            curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors \
+              "http://localhost:$2/healthz" || { docker logs "$1"; exit 1; }
+          }
+          try sqlite 8787
+          docker run --detach --name db --publish 127.0.0.1:5432:5432 --env POSTGRES_PASSWORD=test postgres:18
+          timeout 60 sh -c 'until docker exec db pg_isready --username postgres --host 127.0.0.1; do sleep 1; done'
+          try postgres 8788 --env DATABASE_URL=postgres://postgres:test@localhost:5432/postgres
+          docker exec db psql --username postgres --tuples-only --command "SELECT 'sites' WHERE to_regclass('sites') IS NOT NULL" | grep sites
