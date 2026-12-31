@@ -905,15 +905,12 @@ exports[`every field says what is wrong with it 1`] = `
   ],
   "sources.weather.into = """: [
     "site.json at sources.weather.into: use lowercase letters, digits, - and _, starting with a letter",
-    "site.json at sources.weather.into: collection "" is not declared in "collections"",
   ],
   "sources.weather.into = "Not a name"": [
     "site.json at sources.weather.into: use lowercase letters, digits, - and _, starting with a letter",
-    "site.json at sources.weather.into: collection "Not a name" is not declared in "collections"",
   ],
   "sources.weather.into = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
     "site.json at sources.weather.into: use lowercase letters, digits, - and _, starting with a letter",
-    "site.json at sources.weather.into: collection "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   ],
   "sources.weather.into = 0": [
     "site.json at sources.weather.into: Invalid input: expected string, received number",
@@ -1161,7 +1158,7 @@ exports[`every field says what is wrong with it 1`] = `
   ],
   "sources.weather.url = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
     "site.json at sources.weather.url: use an https:// URL",
-    "site.json at sources.weather.url: use an https:// URL",
+    "site.json at sources.weather.url: Too big: expected string to have <=2000 characters",
   ],
   "sources.weather.url = 0": [
     "site.json at sources.weather.url: use an https:// URL",
@@ -1215,9 +1212,6 @@ exports[`several mistakes are told together, in this order 1`] = `
   "rows without a key into nothing": [
     "site.json at sources.rate.key: mode "rows" needs "key", the path of the value that identifies each row",
     "site.json at sources.other.into: use lowercase letters, digits, - and _, starting with a letter",
-    "site.json at sources.other.key: mode "rows" needs "key", the path of the value that identifies each row",
-    "site.json at sources.rate.into: collection "stops" is not declared in "collections"",
-    "site.json at sources.other.into: collection "X" is not declared in "collections"",
   ],
   "schemas beside another mistake": [
     "site.json at name: Too small: expected string to have >=1 characters",

@@ -1,4 +1,4 @@
-import { LIMITS, schemaValidator, type TooMuchWork, Work, within } from "@agent-sites/format";
+import { LIMITS, schemaValidator, type TooMuchWork, Work } from "@agent-sites/format";
 import { Effect, Result } from "effect";
 import { attribute, requireScope } from "../actors.ts";
 import type { DataContext, Document, DocumentData, Write } from "../contracts.ts";
@@ -376,7 +376,7 @@ function documentWriter(ctx: DataContext) {
     Result.gen(function* () {
       const { collection, json } = write;
       const sent = write.op === "delete" ? {} : write.data;
-      yield* within(() => work.spend(JSON_COST * (json.length + (current?.data.length ?? 0))));
+      yield* work.charge(JSON_COST * (json.length + (current?.data.length ?? 0)));
       const value = current ? { ...parsedData(current), ...sent } : sent;
       const data = current ? yield* toText(value, where, isHidden) : json;
 
@@ -384,7 +384,7 @@ function documentWriter(ctx: DataContext) {
       if (!schema) return { data, value };
       const validate = validators.get(collection) ?? schemaValidator(schema);
       validators.set(collection, validate);
-      const problems = yield* within(() => validate(value, work));
+      const problems = yield* validate(value, work);
       if (problems.length)
         return yield* Result.fail(
           refuse(

@@ -1,6 +1,6 @@
 /** A made-up server for the console tests and the preview. Only what the console calls is there. */
 import type { People } from "@agent-access/client";
-import { Manifest } from "@agent-sites/format";
+import { manifestOf } from "../../format/test/support.ts";
 import type { Document, SiteWithRole, Version } from "../src/contracts.ts";
 import { refuse } from "../src/errors.ts";
 import { ann, crowd } from "./crowd.ts";
@@ -30,7 +30,7 @@ const byAnn = { origin: "agent", id: "user:user_ann", label: "Ann via Claude" } 
 const visitor = { origin: "visitor", id: "visitor:v1", label: "Visitor" } as const;
 const weather = { origin: "source", id: "source:weather", label: "Source weather" } as const;
 
-const liveManifest = Manifest.parse({
+const liveManifest = manifestOf({
   format: 1,
   name: "China trip 2027",
   collections: {
@@ -50,7 +50,7 @@ const liveManifest = Manifest.parse({
   },
   hosts: ["tile.openstreetmap.org"],
 });
-const draftManifest = Manifest.parse({
+const draftManifest = manifestOf({
   ...liveManifest,
   collections: {
     ...liveManifest.collections,
@@ -161,7 +161,7 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
     files: {},
     manifest:
       id !== "site_trip"
-        ? Manifest.parse({ format: 1, name: "x" })
+        ? manifestOf({ format: 1, name: "x" })
         : number > 7
           ? draftManifest
           : liveManifest,

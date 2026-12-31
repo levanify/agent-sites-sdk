@@ -43,9 +43,7 @@ const placesIn = (value: unknown, path: Path = []): Path[] => [
 ];
 const put = (value: unknown, [key, ...rest]: Path, wrong: unknown): unknown => {
   if (key === undefined) return wrong;
-  const copy: Record<string, unknown> = Array.isArray(value)
-    ? [...value]
-    : { ...(value as object) };
+  const copy: Record<string, unknown> = { ...(value as object) };
   copy[key] = put(copy[key], rest, wrong);
   return Array.isArray(value) ? Object.values(copy) : copy;
 };

@@ -4,7 +4,7 @@
  */
 import type { Principal, Share } from "@agent-access/client";
 import { pretendPeople } from "@agent-access/client/testing";
-import { Manifest } from "@agent-sites/format";
+import { manifestOf } from "../../format/test/support.ts";
 import { attribute } from "../src/actors.ts";
 import {
   type DataContext,
@@ -135,7 +135,7 @@ export async function testApp(config: Config = httpsConfig) {
         if (token !== "up_1") throw refuse("not_found", "This link has expired.");
         const size = (await readBody()).length;
         const by = { origin: "member", id: "user:ann", label: "Ann" } as const;
-        const manifest = Manifest.parse({ format: 1, name: "Trip" });
+        const manifest = manifestOf({ format: 1, name: "Trip" });
         const files = { "index.html": { hash: "h", size } };
         return { number: 3, message: "", by, createdAt: "", files, manifest };
       },
@@ -195,7 +195,7 @@ export async function testApp(config: Config = httpsConfig) {
             createdAt: "",
           },
           files: tree,
-          manifest: Manifest.parse({
+          manifest: manifestOf({
             ...{ format: 1, name: number === 1 ? "live" : "draft", collections: { stops: {} } },
             ...manifest,
           }),

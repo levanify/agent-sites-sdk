@@ -1,6 +1,7 @@
 /** Sites with sources, where outside services answer what a test says. */
-import { Manifest } from "@agent-sites/format";
+import type { Manifest } from "@agent-sites/format";
 import { afterEach, beforeEach, vi } from "vitest";
+import { manifestOf } from "../../format/test/support.ts";
 import { atLeast } from "../src/actors.ts";
 import type { Actor, DocumentData, Role, SiteWithRole, Version, Write } from "../src/contracts.ts";
 import { sql } from "../src/db/sql.ts";
@@ -49,7 +50,7 @@ export const later = (ms: number) => {
 export const MINUTE = 60_000;
 
 export function manifest(sources: Record<string, object>): Manifest {
-  return Manifest.parse({ format: 1, name: "Trip", collections: { items: {} }, sources });
+  return manifestOf({ format: 1, name: "Trip", collections: { items: {} }, sources });
 }
 
 export const publish = (siteId: string, published: Manifest) =>

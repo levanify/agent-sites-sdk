@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "effect": "4.2.3",
-    "zod": "4.6.7"
+    "@agent-kit/product": "file:../../vendor/agent-kit-product-0.2.0.tgz",
+    "effect": "4.2.3"
   }
 }

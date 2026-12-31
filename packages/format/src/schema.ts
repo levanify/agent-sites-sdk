@@ -3,8 +3,10 @@
  * and run by a server many share, so nothing here can grow beyond what is written out: no
  * references, patterns that run in linear time, and a budget over everything.
  */
+import { Result } from "effect";
+import type { Compiled } from "./characters.ts";
 import { compilePattern, type Pattern } from "./pattern.ts";
-import { TooMuchWork, Work } from "./work.ts";
+import { type TooMuchWork, Work } from "./work.ts";
 
 type Scalar = string | number | boolean | null;
 const TYPES = ["string", "number", "integer", "boolean", "null", "array", "object"] as const;
@@ -43,7 +45,7 @@ const FORMATS = new Map<string, Pattern>(
     email: String.raw`^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$`,
     uri: String.raw`^[A-Za-z][A-Za-z0-9+.\-]*:[^\s]+$`,
     uuid: "^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$",
-  }).map(([name, source]) => [name, compilePattern(source, new Work(100_000))]),
+  }).map(([name, source]) => [name, Result.getOrThrow(compilePattern(source, new Work(100_000)))]),
 );
 
 export interface SchemaProblem {
@@ -55,7 +57,7 @@ type Report = (message: string, ...path: (string | number)[]) => void;
 type Nested = (schema: unknown, ...path: (string | number)[]) => void;
 type Check = (value: unknown, report: Report, nested: Nested, work: Work) => void;
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
+export const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isScalar = (value: unknown): value is Scalar =>
   value === null || ["string", "number", "boolean"].includes(typeof value);
@@ -91,12 +93,9 @@ const KEYWORDS = new Map<string, Check>(
     maxLength: count,
     pattern(value, report, _nested, work) {
       if (typeof value !== "string") return report("must be a string");
-      try {
-        compilePattern(value, work);
-      } catch (error) {
-        if (error instanceof TooMuchWork) throw error;
-        report(`the pattern ${(error as Error).message}`);
-      }
+      const compiled = compilePattern(value, work);
+      if (Result.isFailure(compiled) && compiled.failure._tag === "BadPattern")
+        report(`the pattern ${compiled.failure.says}`);
     },
     format(value, report) {
       if (typeof value !== "string" || !FORMATS.has(value))
@@ -145,12 +144,14 @@ const INSTEAD = new Map([
 
 const NODE_COST = 50;
 
-/** What keeps a schema from being used. Empty when it is fine. Throws TooMuchWork. */
-export function schemaProblems(schema: unknown, work: Work): SchemaProblem[] {
+/** What keeps a schema from being used. Empty when it is fine. */
+export function schemaProblems(
+  schema: unknown,
+  work: Work,
+): Result.Result<SchemaProblem[], TooMuchWork> {
   const problems: SchemaProblem[] = [];
   const visit = (value: unknown, path: (string | number)[], depth: number) => {
-    work.spend(NODE_COST);
-    if (problems.length >= MAX_PROBLEMS) return;
+    if (!work.spend(NODE_COST) || problems.length >= MAX_PROBLEMS) return;
     if (depth > MAX_DEPTH) {
       problems.push({ path, message: `schemas nest at most ${MAX_DEPTH} deep` });
       return;
@@ -160,8 +161,7 @@ export function schemaProblems(schema: unknown, work: Work): SchemaProblem[] {
       return;
     }
     for (const [keyword, content] of Object.entries(value)) {
-      if (problems.length >= MAX_PROBLEMS) return;
-      work.spend(NODE_COST);
+      if (problems.length >= MAX_PROBLEMS || !work.spend(NODE_COST)) return;
       const check = KEYWORDS.get(keyword);
       if (check)
         check(
@@ -178,17 +178,18 @@ export function schemaProblems(schema: unknown, work: Work): SchemaProblem[] {
     }
   };
   if (!fits(schema))
-    return [{ path: [], message: `a schema has at most ${MAX_CHARACTERS} characters as JSON` }];
-  visit(schema, [], 1);
-  return problems;
+    problems.push({
+      path: [],
+      message: `a schema has at most ${MAX_CHARACTERS} characters as JSON`,
+    });
+  else visit(schema, [], 1);
+  return work.done(problems);
 }
 
 function fits(schema: unknown): boolean {
-  try {
-    return (JSON.stringify(schema) ?? "").length <= MAX_CHARACTERS;
-  } catch {
-    return false; // Nested so deep that it cannot even be written.
-  }
+  // It fails for what is nested so deep that it cannot even be written.
+  const written = Result.try(() => JSON.stringify(schema) ?? "");
+  return Result.isSuccess(written) && written.success.length <= MAX_CHARACTERS;
 }
 
 /** One thing a schema asks of a value. Values of a kind it does not speak about hold. */
@@ -233,8 +234,7 @@ function oneOf(values: Scalar[], wants: string): Test {
   const set = new Set<unknown>(values);
   return {
     holds(value, work) {
-      if (typeof value === "string") work.spend(value.length >> 2);
-      return set.has(value);
+      return (typeof value !== "string" || work.spend(value.length >> 2)) && set.has(value);
     },
     wants: () => `${wants} ${list(set)}`,
   };
@@ -242,7 +242,10 @@ function oneOf(values: Scalar[], wants: string): Test {
 
 /** What each keyword asks, in the order it is reported. */
 const TESTS: {
-  [K in keyof DocumentSchema]: (operand: Required<DocumentSchema>[K], work: Work) => Test;
+  [K in keyof DocumentSchema]: (
+    operand: Required<DocumentSchema>[K],
+    work: Work,
+  ) => Compiled<Test> | Test;
 } = {
   type(operand) {
     const types = new Set(Array.isArray(operand) ? operand : [operand]);
@@ -257,13 +260,11 @@ const TESTS: {
   },
   enum: (values) => oneOf(values, "must be one of"),
   const: (value) => oneOf([value], "must be"),
-  anyOf(schemas, work) {
-    const options = schemas.map((schema) => prepare(schema, work));
-    return {
+  anyOf: (schemas, work) =>
+    Result.map(Result.all(schemas.map((schema) => prepare(schema, work))), (options) => ({
       holds: (value, budget) => options.some((option) => check(option, value, budget, null, null)),
       wants: () => 'fits none of the schemas in "anyOf"',
-    };
-  },
+    })),
   minLength: (least) => ({
     holds: (value, work) => typeof value !== "string" || hasCharacters(value, least, work),
     wants: () => `must have at least ${least} characters`,
@@ -273,13 +274,11 @@ const TESTS: {
     holds: (value, work) => typeof value !== "string" || !hasCharacters(value, most + 1, work),
     wants: () => `must have at most ${most} characters`,
   }),
-  pattern(source, work) {
-    const matches = compilePattern(source, work);
-    return {
+  pattern: (source, work) =>
+    Result.map(compilePattern(source, work), (matches) => ({
       holds: (value, budget) => typeof value !== "string" || matches(value, budget),
       wants: () => `must match the pattern ${source.slice(0, 200)}`,
-    };
-  },
+    })),
   format: (name) => ({
     holds: (value, work) => typeof value !== "string" || FORMATS.get(name)?.(value, work) === true,
     wants: () => `must have the format ${name}`,
@@ -302,8 +301,9 @@ const TESTS: {
     return {
       holds(value, work) {
         if (!isObject(value)) return true;
-        work.spend(names.length * FIELD_COST);
-        return names.every((name) => Object.hasOwn(value, name));
+        return (
+          work.spend(names.length * FIELD_COST) && names.every((name) => Object.hasOwn(value, name))
+        );
       },
       wants: (value) => `must have ${list(missing(value as Record<string, unknown>))}`,
     };
@@ -314,25 +314,30 @@ const FIELD_COST = 10;
 const VALUE_COST = 5;
 const TEST_COST = 3;
 
-function prepare(schema: DocumentSchema, work: Work): Rule {
-  work.spend(NODE_COST);
-  const tests: Test[] = [];
-  for (const [keyword, test] of Object.entries(TESTS))
-    if (Object.hasOwn(schema, keyword))
-      tests.push(test(schema[keyword as keyof DocumentSchema] as never, work));
-  const { items, properties = {}, additionalProperties = true } = schema;
-  return {
-    tests,
-    items: items ? prepare(items, work) : null,
-    properties: new Map(
-      Object.entries(properties).map(([name, property]) => [name, prepare(property, work)]),
-    ),
-    others:
-      typeof additionalProperties === "object"
-        ? prepare(additionalProperties, work)
-        : additionalProperties,
-  };
-}
+const prepare: (schema: DocumentSchema, work: Work) => Compiled<Rule> = (schema, work) =>
+  Result.gen(function* () {
+    yield* work.charge(NODE_COST);
+    const tests: Test[] = [];
+    for (const [keyword, test] of Object.entries(TESTS))
+      if (Object.hasOwn(schema, keyword)) {
+        const made = test(schema[keyword as keyof DocumentSchema] as never, work);
+        tests.push(Result.isResult(made) ? yield* made : made);
+      }
+    const { items, properties = {}, additionalProperties = true } = schema;
+    const fields = new Map<string, Rule>();
+    const ofItems = items ? yield* prepare(items, work) : null;
+    for (const [name, property] of Object.entries(properties))
+      fields.set(name, yield* prepare(property, work));
+    return {
+      tests,
+      items: ofItems,
+      properties: fields,
+      others:
+        typeof additionalProperties === "object"
+          ? yield* prepare(additionalProperties, work)
+          : additionalProperties,
+    };
+  });
 
 /** Where a value is in the document. Written out only when something is reported there. */
 type Place = { parent: Place; key: string | number } | null;
@@ -355,7 +360,7 @@ function check(
   place: Place,
   problems: string[] | null,
 ): boolean {
-  work.spend(VALUE_COST + rule.tests.length * TEST_COST);
+  if (!work.spend(VALUE_COST + rule.tests.length * TEST_COST)) return false;
   let fits = true;
   /** Returns whether to stop here. */
   const fail = (where: Place, wants: string) => {
@@ -363,7 +368,7 @@ function check(
     problems?.push(`${nameOf(where).slice(0, 300) || "The document"} ${wants}.`);
     return isDone();
   };
-  const isDone = () => !fits && (!problems || problems.length >= MAX_PROBLEMS);
+  const isDone = () => work.left < 0 || (!fits && (!problems || problems.length >= MAX_PROBLEMS));
 
   for (const test of rule.tests) {
     if (test.holds(value, work)) continue;
@@ -380,7 +385,7 @@ function check(
     // Most schemas name a few fields and allow others, however many there are.
     const keys = rule.others === true ? rule.properties.keys() : Object.keys(value);
     for (const key of keys) {
-      work.spend(FIELD_COST);
+      if (!work.spend(FIELD_COST)) return false;
       if (!Object.hasOwn(value, key)) continue;
       const property = rule.properties.get(key) ?? rule.others;
       if (property === true) continue;
@@ -397,23 +402,29 @@ function check(
 
 /**
  * Checks documents against a schema that `schemaProblems` found fine. Returns sentences that name
- * fields and what the schema wants, never the value found. Throws TooMuchWork.
+ * fields and what the schema wants, never the value found.
  */
-export function schemaValidator(schema: DocumentSchema): (data: unknown, work: Work) => string[] {
+export function schemaValidator(
+  schema: DocumentSchema,
+): (data: unknown, work: Work) => Result.Result<string[], TooMuchWork> {
   let rule: Rule | undefined;
-  return (data, work) => {
-    rule ??= prepare(schema, work);
-    const problems: string[] = [];
-    check(rule, data, work, null, problems);
-    return problems;
-  };
+  return (data, work) =>
+    Result.gen(function* () {
+      rule ??= yield* Result.mapError(prepare(schema, work), (error) => {
+        if (error._tag === "BadPattern") throw new Error(`the pattern ${error.says}`);
+        return error;
+      });
+      const problems: string[] = [];
+      check(rule, data, work, null, problems);
+      return yield* work.done(problems);
+    });
 }
 
 /** Whether the text has at least this many characters, where an emoji is one and not two. */
 function hasCharacters(text: string, least: number, work: Work): boolean {
   if (text.length < least) return false;
   if (text.length >= least * 2) return true;
-  work.spend(text.length);
+  if (!work.spend(text.length)) return false;
   let count = 0;
   for (const _ of text) count++;
   return count >= least;

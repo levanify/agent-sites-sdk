@@ -12,19 +12,20 @@ export class Work {
   constructor(steps: number) {
     this.#left = steps;
   }
-  /** Only below `within`, which is where the work ends when there are no steps left. */
-  spend(steps: number): void {
+  /** Whether the work may go on. Whoever is told no stops, and what it found so far means nothing. */
+  spend(steps: number): boolean {
     this.#left -= steps;
-    if (this.#left < 0) throw new TooMuchWork();
+    return this.#left >= 0;
   }
-}
-
-/** Runs what spends work, however deep down, and says when that was too much. */
-export function within<A>(run: () => A): Result.Result<A, TooMuchWork> {
-  try {
-    return Result.succeed(run());
-  } catch (error) {
-    if (error instanceof TooMuchWork) return Result.fail(error);
-    throw error;
+  get left(): number {
+    return this.#left;
+  }
+  /** What was found, unless the work had to stop. */
+  done<A>(found: A): Result.Result<A, TooMuchWork> {
+    return this.#left >= 0 ? Result.succeed(found) : Result.fail(new TooMuchWork());
+  }
+  /** `spend` for whoever works in steps of `Result.gen`. */
+  charge(steps: number): Result.Result<void, TooMuchWork> {
+    return this.spend(steps) ? Result.void : Result.fail(new TooMuchWork());
   }
 }

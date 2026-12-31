@@ -1,5 +1,5 @@
-import { Manifest } from "@agent-sites/format";
 import { describe, expect, test, vi } from "vitest";
+import { manifestOf } from "../../format/test/support.ts";
 import { sql } from "../src/db/sql.ts";
 import { all, purgeTrash } from "./promises.ts";
 import { ann, bob, eve, manifest, setup } from "./sites-support.ts";
@@ -91,7 +91,7 @@ describe("trash", () => {
     const { data } = context.services;
     const notes = (siteId: string) => ({
       siteId,
-      manifest: Manifest.parse({ format: 1, name: "x", collections: { notes: {} } }),
+      manifest: manifestOf({ format: 1, name: "x", collections: { notes: {} } }),
       actor: ann,
       membership: "owner" as const,
     });

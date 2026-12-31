@@ -8,6 +8,7 @@ import {
   schemaValidator,
   Work,
 } from "@agent-sites/format";
+import { Result } from "effect";
 import { beforeAll, expect, test } from "vitest";
 import { findProblems } from "../src/checks.ts";
 import { readFolder } from "../src/folder.ts";
@@ -34,7 +35,9 @@ test("the seed data fits the schemas and the pages of the example", async () => 
       .split("\n")
       .map((line) => JSON.parse(line) as ArchivedDocument);
     for (const document of documents)
-      expect(problems(document.data, new Work(1e7)), `${file} ${document.id}`).toEqual([]);
+      expect(problems(document.data, new Work(1e7)), `${file} ${document.id}`).toEqual(
+        Result.succeed([]),
+      );
     expect(new Set(documents.map((document) => document.id)).size).toBe(documents.length);
     rows.set(collection, documents);
   }
