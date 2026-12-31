@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { all, sql } from "../src/db/sql.ts";
+import { sql } from "../src/db/sql.ts";
 import { actor } from "./crowd.ts";
 import { Browser, httpsConfig, post, type TestApp, testApp } from "./http-support.ts";
+import { all } from "./promises.ts";
 
 const APP = httpsConfig.appOrigin;
 let test: TestApp;

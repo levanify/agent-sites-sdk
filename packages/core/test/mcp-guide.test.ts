@@ -1,11 +1,13 @@
 import { CLIENT_JS } from "@agent-sites/client";
 import { parseManifest, type Source } from "@agent-sites/format";
+import { Result } from "effect";
 import { expect, test } from "vitest";
 import { GUIDE, INSTRUCTIONS } from "../src/mcp/guide.ts";
 import { STARTERS } from "../src/mcp/starters.ts";
-import { mapRows, mapSnapshot } from "../src/sources/map.ts";
+import { mapSnapshot } from "../src/sources/map.ts";
 import { scheduleProblem } from "../src/sources/schedule.ts";
 import { ann, setup } from "./mcp-support.ts";
+import { mapRows } from "./promises.ts";
 
 const everything = Object.values(GUIDE).join("\n");
 const fences = (text: string, label: string) =>
@@ -34,7 +36,9 @@ test("the source examples store what the guide says they store", async () => {
     ["us7000", { place: "Ridge", magnitude: 5.1, time: 1798036702906 }],
   ]);
   expect(columns?.sources.forecast?.mode).toBe("snapshot");
-  const snapshot = mapSnapshot({ daily: { time: [] } }, new Date(0)).get("latest");
+  const snapshot = Result.getOrThrow(mapSnapshot({ daily: { time: [] } }, new Date(0))).get(
+    "latest",
+  );
   expect(snapshot).toEqual({
     value: { daily: { time: [] } },
     fetchedAt: new Date(0).toISOString(),

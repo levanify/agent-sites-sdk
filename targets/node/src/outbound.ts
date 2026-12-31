@@ -9,7 +9,7 @@ import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import { type Outbound, SiteError } from "@agent-sites/core";
+import { type Outbound, refuse } from "@agent-sites/core";
 
 /** IPv4 ranges that are not public, from the IANA special-purpose registry. */
 const PRIVATE_IPV4: [string, number][] = [
@@ -60,14 +60,14 @@ export function createOutbound(options: { allowPrivateHostsForTests?: string[] }
   return async (request) => {
     const url = new URL(request.url);
     if (url.protocol !== "https:" || request.method !== "GET")
-      throw new SiteError("upstream", "Only GET requests to https:// addresses are allowed.");
+      throw refuse("upstream", "Only GET requests to https:// addresses are allowed.");
     const host = url.hostname.replace(/^\[|\]$/g, "");
     const addresses = await dns.lookup(host, { all: true });
     if (
       !options.allowPrivateHostsForTests?.includes(host) &&
       !addresses.every(({ address }) => isPublicAddress(address))
     )
-      throw new SiteError(
+      throw refuse(
         "upstream",
         `${host} leads to a private or reserved network address, which sources cannot fetch from.`,
       );

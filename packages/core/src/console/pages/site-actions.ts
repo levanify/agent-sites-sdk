@@ -1,4 +1,4 @@
-import { SiteError } from "../../errors.ts";
+import { refuse } from "../../errors.ts";
 import { done, redirect, text, unknownForm, type Visit } from "./shared.tsx";
 
 const isVersion = (value: number | undefined): value is number =>
@@ -72,7 +72,7 @@ export async function change(visit: Visit, id: string, form: FormData): Promise<
         includeData: form.get("data") === "yes",
       });
       if (new URL(url).origin !== config.appOrigin)
-        throw new SiteError("upstream", "The download link was not for this server.");
+        throw refuse("upstream", "The download link was not for this server.");
       return redirect(url);
     }
     default:

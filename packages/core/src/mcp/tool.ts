@@ -1,13 +1,13 @@
 import type { Done } from "@agent-access/client";
 import type { KitItem, KitTool } from "@agent-kit/product";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { Effect } from "effect";
 import { z } from "zod";
 import { requireScope } from "../actors.ts";
 import type { AgentActor, DataContext, Role, Scope, SiteWithRole, Version } from "../contracts.ts";
-import { type ErrorCode, expected, outcomeOf, SiteError } from "../errors.ts";
+import { type ErrorCode, expected, outcomeOf, refuse, type SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
-import type { Context } from "../platform.ts";
-import type { Config } from "../ports.ts";
+import type { Config, Context } from "../promises.ts";
 
 export interface Call {
   context: Context;
@@ -90,7 +90,7 @@ export function tool<I extends z.ZodObject, O extends z.ZodObject>(
             ms: performance.now() - start,
           });
         try {
-          requireScope(call.agent, scope);
+          Effect.runSync(requireScope(call.agent, scope));
           const { text, data, items } = await definition.run(args as z.output<I>, call);
           record("ok");
           return {
@@ -177,7 +177,7 @@ export function siteKey(config: Config, input: string): string {
   if (url?.host.endsWith(suffix)) return url.host.slice(0, -suffix.length).replace(/--draft$/, "");
   const id = url?.host === new URL(config.appOrigin).host && url.pathname.split("/")[2];
   if (id) return id;
-  throw new SiteError(
+  throw refuse(
     "invalid",
     `"${text}" is not the address of a site on this server, whose sites are at *${suffix}.`,
   );

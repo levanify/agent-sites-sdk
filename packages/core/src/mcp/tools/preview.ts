@@ -11,7 +11,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { SiteWithRole, Version } from "../../contracts.ts";
-import { SiteError } from "../../errors.ts";
+import { isSiteError, refuse } from "../../errors.ts";
 import { findFile, typeOf } from "../../http/files.ts";
 import { readData } from "../../http/site-data.ts";
 import { PREVIEW_HTML, PREVIEW_URI } from "../preview/generated/view.ts";
@@ -105,12 +105,12 @@ async function answerPage(call: Call, site: SiteWithRole, version: Version, path
       return { status: 200, body: JSON.stringify(body) };
     }
     if (!url.pathname.startsWith("/_sites/data/"))
-      throw new SiteError("not_found", "A preview has only the site's data.");
+      throw refuse("not_found", "A preview has only the site's data.");
     const ctx = await dataContext(call, site, version);
     const body = await readData(call.context.services.data, ctx, url);
     return { status: 200, body: JSON.stringify(body) };
   } catch (error) {
-    if (!(error instanceof SiteError)) throw error;
+    if (!isSiteError(error)) throw error;
     const { code, message } = error;
     return {
       status: code === "not_found" ? 404 : 400,
@@ -148,7 +148,7 @@ export const previewTools = {
       const version = await call.context.services.sites.readVersion(site, number);
       const found = findFile(version, new URL(page, site.url).pathname);
       if (!found || !typeOf(found.path)?.startsWith("text/html"))
-        throw new SiteError("not_found", `Version ${version.number} has no page at ${page}.`);
+        throw refuse("not_found", `Version ${version.number} has no page at ${page}.`);
       const live = version.number === site.liveVersion;
       const address = live ? site.url : site.draftUrl;
       const text = `Version ${version.number} of ${site.name}, ${live ? "which is live" : "a draft"}. If the person's app shows previews, they see it now with a button that opens the site, so do not repeat the address. Otherwise give them ${address}${live ? "" : ", which shows the newest draft to signed-in editors"}.`;

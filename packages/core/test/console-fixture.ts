@@ -1,21 +1,19 @@
 /** A made-up server for the console tests and the preview. Only what the console calls is there. */
 import type { People } from "@agent-access/client";
 import { Manifest } from "@agent-sites/format";
+import type { Document, SiteWithRole, Version } from "../src/contracts.ts";
+import { refuse } from "../src/errors.ts";
+import { ann, crowd } from "./crowd.ts";
 import type {
+  Context,
   DataService,
-  Document,
+  Ports,
   Services,
   SitesService,
-  SiteWithRole,
   SourcesService,
   TransferService,
   UncheckedSites,
-  Version,
-} from "../src/contracts.ts";
-import { SiteError } from "../src/errors.ts";
-import type { Context } from "../src/platform.ts";
-import type { Ports } from "../src/ports.ts";
-import { ann, crowd } from "./crowd.ts";
+} from "./promises.ts";
 import { testConfig } from "./support.ts";
 
 export const NOW = new Date("2027-01-15T08:00:00.000Z");
@@ -152,7 +150,7 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
   const find = (id: string, minimum?: string) => {
     const found = mine.find((entry) => entry.id === id);
     if (!found || (minimum === "editor" && found.role === "viewer"))
-      throw new SiteError("not_found", `There is no site "${id}" that you can open.`);
+      throw refuse("not_found", `There is no site "${id}" that you can open.`);
     return found;
   };
   const version = (id: string, number: number): Version => ({
@@ -219,7 +217,7 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
       ];
     },
     reports: async () => {
-      if (!isAdmin) throw new SiteError("forbidden", "Only an admin can read these.");
+      if (!isAdmin) throw refuse("forbidden", "Only an admin can read these.");
       return [
         {
           at: ago(180),
@@ -252,7 +250,7 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
     rename: async (_actor, id, input) => {
       called("rename", id, input);
       if (input.slug === "taken")
-        throw new SiteError("conflict", `The address "taken" is taken. Choose another one.`);
+        throw refuse("conflict", `The address "taken" is taken. Choose another one.`);
       return find(id);
     },
     trash: async (_actor, id) => called("trash", id),
@@ -325,7 +323,7 @@ export function fixture(scenario: Scenario = "full", appOrigin = testConfig.appO
       };
     },
     listSecrets: async (_actor, id) => {
-      if (find(id).role !== "owner") throw new SiteError("forbidden", "Only the owner can.");
+      if (find(id).role !== "owner") throw refuse("forbidden", "Only the owner can.");
       return id === "site_trip"
         ? [{ name: "WEATHER_KEY", host: "api.weather.example", createdAt: ago(60 * 24 * 12) }]
         : [];

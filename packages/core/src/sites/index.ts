@@ -1,62 +1,79 @@
 import type { Principal } from "@agent-access/client";
+import { Effect, Layer, Result } from "effect";
 import { attribute, requireScope, roleIn } from "../actors.ts";
-import type { Actor, Role, SitesService } from "../contracts.ts";
+import { type Actor, type Role, Sites, type SitesService } from "../contracts.ts";
 import { guard, guarded, sql } from "../db/sql.ts";
-import { SiteError } from "../errors.ts";
+import { refuse, type SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
-import type { Context } from "../platform.ts";
-import { findSite, open, sitesOf, withRole } from "./access.ts";
-import { createActivity, logged } from "./activity.ts";
-import { createShares } from "./shares.ts";
+import { Control } from "../ports.ts";
+import { nowText } from "../time.ts";
+import { SiteAccess } from "./access.ts";
+import { logged, makeActivity } from "./activity.ts";
+import { makeShares } from "./shares.ts";
 import { checkSlug, slugsFor } from "./slug.ts";
-import { createTrash } from "./trash.ts";
-import { createVersions } from "./versions.ts";
-
-export { purgeTrash } from "./trash.ts";
+import { Trash } from "./trash.ts";
+import { Versions } from "./versions.ts";
 
 const slugTaken = (slug: string) =>
-  new SiteError("conflict", `The address "${slug}" is taken. Choose another one.`);
+  Effect.fail(refuse("conflict", `The address "${slug}" is taken. Choose another one.`));
 
 const slugIsFree = (slug: string) =>
   guard(sql`NOT EXISTS (SELECT 1 FROM sites WHERE slug = ${slug})`);
 
-function checkName(name: string): string {
+function checkName(name: string): Result.Result<string, SiteError> {
   const trimmed = name.trim();
-  if (!trimmed || trimmed.length > 100)
-    throw new SiteError("invalid", "A site needs a name of 1 to 100 characters.");
-  return trimmed;
+  return !trimmed || trimmed.length > 100
+    ? Result.fail(refuse("invalid", "A site needs a name of 1 to 100 characters."))
+    : Result.succeed(trimmed);
+}
+
+interface Home {
+  organization: string | null;
+  owner: Principal;
 }
 
 /** Whose a new site is: of the organization it is made in, or of its maker alone. */
-function homeFor(actor: Actor, chosen: string | null | undefined) {
+function homeFor(actor: Actor, chosen: string | null | undefined): Result.Result<Home, SiteError> {
   if (actor.kind !== "user" && actor.kind !== "agent")
-    throw new SiteError("unauthorized", "Sign in to make a site.");
+    return Result.fail(refuse("unauthorized", "Sign in to make a site."));
   const { userId, identity } = actor;
   const ids = identity.organizations.map(({ id }) => id);
   if (actor.kind === "user" && chosen === undefined && ids.length > 1)
-    throw new SiteError(
-      "invalid",
-      `Say which organization the site belongs to: ${identity.organizations.map(({ name }) => name).join(", ")}.`,
+    return Result.fail(
+      refuse(
+        "invalid",
+        `Say which organization the site belongs to: ${identity.organizations.map(({ name }) => name).join(", ")}.`,
+      ),
     );
   const organization =
     actor.kind === "agent" ? actor.organization : chosen === undefined ? (ids[0] ?? null) : chosen;
   if (organization !== null && !ids.includes(organization))
-    throw new SiteError("not_found", "You are not in that organization. Choose one of yours.");
-  const owner: Principal =
-    organization === null ? `person:${userId}` : `member:${organization}:${userId}`;
-  return { organization, owner };
+    return Result.fail(
+      refuse("not_found", "You are not in that organization. Choose one of yours."),
+    );
+  return Result.succeed({
+    organization,
+    owner: organization === null ? `person:${userId}` : `member:${organization}:${userId}`,
+  });
 }
 
-type Home = ReturnType<typeof homeFor>;
+const make = Effect.gen(function* () {
+  const control = yield* Control;
+  const access = yield* SiteAccess;
+  const versions = yield* Versions;
+  const trash = yield* Trash;
+  const shares = yield* makeShares;
+  const { record, ...activity } = yield* makeActivity;
 
-export function createSites(context: Context): SitesService {
-  const { ports } = context;
-  const { control } = ports;
-
-  async function insert(actor: Actor, home: Home, name: string, slug: string) {
+  const insert = Effect.fnUntraced(function* (
+    actor: Actor,
+    home: Home,
+    name: string,
+    slug: string,
+  ) {
     const id = newId("site");
-    const at = ports.now().toISOString();
-    await guarded(
+    const at = yield* nowText;
+    yield* guarded(
       control,
       [
         slugIsFree(slug),
@@ -68,66 +85,68 @@ export function createSites(context: Context): SitesService {
       ],
       () => slugTaken(slug),
     );
-    return id;
-  }
+    return yield* access.open(actor, id);
+  });
 
-  const { version, readFile, ...versions } = createVersions(context);
-  const { approvedHosts, ...shares } = createShares(context);
-  const { record, ...activity } = createActivity(context);
-
-  return {
-    ...versions,
+  const service: SitesService = {
+    ...versions.service,
     ...shares,
     ...activity,
-    ...createTrash(context),
+    ...trash.service,
 
     unchecked: {
-      find: (idOrSlug) => findSite(control, idOrSlug),
-      version,
-      readFile,
-      approvedHosts,
+      find: access.find,
+      version: versions.version,
+      readFile: versions.readFile,
+      approvedHosts: versions.approvedHosts,
       record,
     },
 
-    async list(actor) {
-      requireScope(actor, "read");
-      const sites = await sitesOf(control, actor, sql`sites.trashed_at IS NULL`);
+    list: Effect.fn("Sites.list")(function* (actor) {
+      yield* requireScope(actor, "read");
+      const sites = yield* access.sitesOf(actor, sql`sites.trashed_at IS NULL`);
       sites.sort((a, b) => (a.updatedAt > b.updatedAt ? -1 : 1));
-      return Promise.all(sites.map((site) => withRole(context, site, roleIn(site, actor) as Role)));
-    },
+      return yield* Effect.forEach(
+        sites,
+        (site) => access.withRole(site, roleIn(site, actor) as Role),
+        { concurrency: "unbounded" },
+      );
+    }),
 
-    async get(actor, idOrSlug, minimum) {
-      requireScope(actor, "read");
-      return open(context, actor, idOrSlug, minimum);
-    },
+    get: Effect.fn("Sites.get")(function* (actor, idOrSlug, minimum) {
+      yield* requireScope(actor, "read");
+      return yield* access.open(actor, idOrSlug, minimum);
+    }),
 
-    async create(actor, input) {
-      requireScope(actor, "write");
-      const home = homeFor(actor, input.organization);
-      const name = checkName(input.name);
+    create: Effect.fn("Sites.create")(function* (actor, input) {
+      yield* requireScope(actor, "write");
+      const home = yield* Effect.fromResult(homeFor(actor, input.organization));
+      const name = yield* Effect.fromResult(checkName(input.name));
       if (input.slug !== undefined)
-        return open(context, actor, await insert(actor, home, name, checkSlug(input.slug)));
-      for (const slug of slugsFor(name))
-        try {
-          return await open(context, actor, await insert(actor, home, name, slug));
-        } catch (error) {
-          if (!(error instanceof SiteError && error.code === "conflict")) throw error;
-        }
-      throw new SiteError("conflict", "Could not find a free address. Pass a slug of your own.");
-    },
+        return yield* insert(actor, home, name, yield* Effect.fromResult(checkSlug(input.slug)));
+      for (const slug of slugsFor(name)) {
+        const site = yield* insert(actor, home, name, slug).pipe(
+          Effect.catchTag("Conflict", () => Effect.succeed(null)),
+        );
+        if (site) return site;
+      }
+      return yield* refuse("conflict", "Could not find a free address. Pass a slug of your own.");
+    }),
 
     /** A new address breaks links and frees the old one for others, so it takes the owner. */
-    async rename(actor, siteId, input) {
+    rename: Effect.fn("Sites.rename")(function* (actor, siteId, input) {
       const moving = input.slug !== undefined;
-      requireScope(actor, moving ? "publish" : "write");
-      const site = await open(context, actor, siteId, moving ? "owner" : "editor");
-      const name = input.name === undefined ? site.name : checkName(input.name);
-      const slug = input.slug === undefined ? site.slug : checkSlug(input.slug);
+      yield* requireScope(actor, moving ? "publish" : "write");
+      const site = yield* access.open(actor, siteId, moving ? "owner" : "editor");
+      const name =
+        input.name === undefined ? site.name : yield* Effect.fromResult(checkName(input.name));
+      const slug =
+        input.slug === undefined ? site.slug : yield* Effect.fromResult(checkSlug(input.slug));
       // Only what is new is written: a colleague may be changing the other one right now.
       const changed = { ...(name !== site.name && { name }), ...(slug !== site.slug && { slug }) };
       if (!Object.keys(changed).length) return site;
-      const at = ports.now().toISOString();
-      await guarded(
+      const at = yield* nowText;
+      yield* guarded(
         control,
         [
           ...(changed.slug === undefined ? [] : [slugIsFree(slug)]),
@@ -137,7 +156,10 @@ export function createSites(context: Context): SitesService {
         ],
         () => slugTaken(slug),
       );
-      return open(context, actor, site.id);
-    },
+      return yield* access.open(actor, site.id);
+    }),
   };
-}
+  return service;
+});
+
+export const sitesLayer = Layer.effect(Sites, make);

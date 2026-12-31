@@ -8,26 +8,28 @@ import { Manifest } from "@agent-sites/format";
 import { attribute } from "../src/actors.ts";
 import {
   type DataContext,
-  type DataService,
   type Document,
   type Role,
   SCOPES,
-  type Services,
   type Site,
-  type SitesService,
-  type SourcesService,
-  type TransferService,
-  type UncheckedSites,
   type Version,
   type Visibility,
   type Write,
 } from "../src/contracts.ts";
-import { limitStrangers } from "../src/data/limits.ts";
-import { SiteError } from "../src/errors.ts";
-import { createApp } from "../src/http/index.ts";
-import type { Context } from "../src/platform.ts";
-import type { Config } from "../src/ports.ts";
-import { createSessions } from "../src/sessions.ts";
+import { refuse } from "../src/errors.ts";
+import {
+  type Config,
+  type Context,
+  createApp,
+  createSessions,
+  type DataService,
+  limitStrangers,
+  type Services,
+  type SitesService,
+  type SourcesService,
+  type TransferService,
+  type UncheckedSites,
+} from "./promises.ts";
 import { fake, testConfig, testPorts } from "./support.ts";
 
 export const httpsConfig: Config = {
@@ -81,13 +83,13 @@ export async function testApp(config: Config = httpsConfig) {
     data: fake<DataService>({
       get: async (ctx: DataContext, collection: string, id: string) => {
         const found = documents.get(`${collection}/${id}`);
-        if (!found) throw new SiteError("not_found", "There is no such document.");
+        if (!found) throw refuse("not_found", "There is no such document.");
         return { ...found, mine: found.authorId === actorId(ctx) };
       },
       query: async (ctx: DataContext, collection: string) => {
         contexts.push(ctx);
         if (!ctx.manifest.collections[collection])
-          throw new SiteError("not_found", `There is no collection "${collection}".`);
+          throw refuse("not_found", `There is no collection "${collection}".`);
         const found = [...documents]
           .filter(([key]) => key.startsWith(`${collection}/`))
           .map(([, doc]) => ({ ...doc, mine: doc.authorId === actorId(ctx) }));
@@ -100,10 +102,9 @@ export async function testApp(config: Config = httpsConfig) {
         return writes.map((write) => {
           const key = `${write.collection}/${write.id ?? `d${++made}`}`;
           const before = documents.get(key);
-          if (write.op === "create" && before)
-            throw new SiteError("conflict", "It exists already.");
+          if (write.op === "create" && before) throw refuse("conflict", "It exists already.");
           if ("rev" in write && write.rev && write.rev !== before?.rev)
-            throw new SiteError("conflict", "Someone changed it first.", {
+            throw refuse("conflict", "Someone changed it first.", {
               currentRev: before?.rev,
             });
           if (write.op === "delete") {
@@ -131,7 +132,7 @@ export async function testApp(config: Config = httpsConfig) {
     sources: fake<SourcesService>({}),
     transfer: fake<TransferService>({
       receiveUpload: async (token: string, readBody: () => Promise<Uint8Array>) => {
-        if (token !== "up_1") throw new SiteError("not_found", "This link has expired.");
+        if (token !== "up_1") throw refuse("not_found", "This link has expired.");
         const size = (await readBody()).length;
         const by = { origin: "member", id: "user:ann", label: "Ann" } as const;
         const manifest = Manifest.parse({ format: 1, name: "Trip" });

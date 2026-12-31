@@ -1,4 +1,5 @@
 /** Reading and writing the tables. No permissions here. */
+import { Effect } from "effect";
 import type { Attribution, Document, DocumentData } from "../contracts.ts";
 import { chunks, sql } from "../db/sql.ts";
 import type { SqlValue, Statement } from "../ports.ts";
@@ -61,20 +62,14 @@ export const removeDocuments = (siteId: string, collection: string, ids: string[
   );
 
 /** The ids must be free: remove what they held first, in the same batch. */
-export async function insertDocuments(
+export const insertDocuments = Effect.fnUntraced(function* (
   siteId: string,
   collection: string,
   rows: DocumentRow[],
-): Promise<Statement[]> {
-  const fields = await Promise.all(
-    rows.map(async (row) =>
-      (await indexedFields(parsedData(row))).map(({ field, key }) => [
-        siteId,
-        collection,
-        field,
-        key,
-        row.id,
-      ]),
+) {
+  const fields = yield* Effect.forEach(rows, (row) =>
+    Effect.map(indexedFields(parsedData(row)), (found) =>
+      found.map(({ field, key }) => [siteId, collection, field, key, row.id]),
     ),
   );
   const documents = rows.map((row) => [
@@ -103,7 +98,7 @@ export async function insertDocuments(
       ),
     ),
   ];
-}
+});
 
 /**
  * Raises the collection's revision by the number of writes. It is never below any rev ever given to

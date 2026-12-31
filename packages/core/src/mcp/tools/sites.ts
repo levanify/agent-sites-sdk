@@ -2,9 +2,9 @@ import { describeAccess, MANIFEST_PATH, parseManifest } from "@agent-sites/forma
 import { z } from "zod";
 import { atLeast } from "../../actors.ts";
 import type { FileChange, SiteWithRole } from "../../contracts.ts";
-import { SiteError } from "../../errors.ts";
+import { refuse } from "../../errors.ts";
+import { moveToTrash } from "../../promises.ts";
 import { consoleUrl, newestReadable } from "../../sites/access.ts";
-import { moveToTrash } from "../../sites/trash.ts";
 import { GUIDE, type GuideTopic } from "../guide.ts";
 import { minimalManifest, STARTERS } from "../starters.ts";
 import {
@@ -55,7 +55,7 @@ function checkManifest(changes: FileChange[]) {
   if (!file || !("content" in file) || typeof file.content !== "string") return;
   const result = parseManifest(file.content);
   if (!result.ok)
-    throw new SiteError("invalid", result.problems.join("\n"), { problems: result.problems });
+    throw refuse("invalid", result.problems.join("\n"), { problems: result.problems });
 }
 
 async function siteDetails(call: Call, site: SiteWithRole) {
@@ -340,9 +340,9 @@ export const siteTools = {
     }),
     async run({ site: ref, version, expected_draft: draft, expected_live: live }, call) {
       if (call.agent.delegated && version === undefined)
-        throw new SiteError("invalid", "Give the version approved in the Sites console.");
+        throw refuse("invalid", "Give the version approved in the Sites console.");
       if ((draft === undefined) !== (live === undefined))
-        throw new SiteError("invalid", "Supply both expected_draft and expected_live.");
+        throw refuse("invalid", "Supply both expected_draft and expected_live.");
       const site = await openSite(call, ref, "editor");
       const { sites } = call.context.services;
       const result = await sites.publish(

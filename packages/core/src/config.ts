@@ -1,7 +1,7 @@
 /** Reads and checks settings from environment variables. Every target uses the same names. */
 import { type People, type Reaching, readPeople } from "@agent-access/client";
 import { SCOPES } from "./contracts.ts";
-import type { Config } from "./ports.ts";
+import type { Config } from "./promises.ts";
 
 export type Env = Record<string, string | undefined>;
 

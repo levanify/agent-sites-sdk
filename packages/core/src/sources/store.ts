@@ -1,16 +1,20 @@
 import { LIMITS, type Source } from "@agent-sites/format";
+import { Effect } from "effect";
 import { attribute } from "../actors.ts";
-import type { DataContext, DocumentData, SystemActor, Write } from "../contracts.ts";
-import { all, chunks, sql } from "../db/sql.ts";
-import { SiteError } from "../errors.ts";
-import type { Context } from "../platform.ts";
+import type { DataContext, DataService, DocumentData, SystemActor, Write } from "../contracts.ts";
+import { all, chunks, run, sql } from "../db/sql.ts";
+import { refuse } from "../errors.ts";
+import type { Sql } from "../ports.ts";
+import { now } from "../time.ts";
 
 /**
  * Make the collection hold `documents`, writing only what differs so that pages do not see changes
  * that are none. Documents this source created earlier and did not return now are deleted when it prunes.
  */
-export async function store(
-  { ports, services }: Context,
+export const store = Effect.fnUntraced(function* (
+  /** The site's own database, and the service that writes to it. */
+  db: Sql,
+  data: DataService,
   input: Pick<DataContext, "siteId" | "manifest"> & {
     name: string;
     source: Source;
@@ -18,7 +22,7 @@ export async function store(
     /** When another server may take over this source. */
     leaseUntil: Date;
   },
-): Promise<{ changed: number; deleted: number }> {
+) {
   const { siteId, manifest, name, source, documents } = input;
   const actor: SystemActor = { kind: "system", reason: "source", source: name };
   const author = attribute(actor, null).id;
@@ -26,8 +30,8 @@ export async function store(
   const ids = [...documents.keys()];
 
   // Read with SQL because the data service can neither look up many ids nor filter by author.
-  const db = ports.siteData(siteId);
-  const found = await db.batch(
+  const found = yield* run(
+    db,
     chunks(ids, 90).map((some) => ({
       sql: `SELECT id, data, author_id FROM documents WHERE site_id = ? AND collection = ?
             AND id IN (${some.map(() => "?").join(", ")})`,
@@ -43,7 +47,7 @@ export async function store(
   );
   const prune = source.mode === "rows" && source.prune;
   const own = prune
-    ? await all<{ id: string }>(
+    ? yield* all<{ id: string }>(
         db,
         sql`SELECT id FROM documents WHERE site_id = ${siteId} AND collection = ${collection}
             AND author_id = ${author}`,
@@ -72,12 +76,12 @@ export async function store(
     membership: "editor",
   };
   for (const writes of chunks([...upserts, ...deletes], LIMITS.writesPerBatch)) {
-    if (ports.now() >= input.leaseUntil)
-      throw new SiteError("upstream", "Storing the result took too long and was stopped.");
-    await services.data.write(context, writes);
+    if ((yield* now) >= input.leaseUntil)
+      return yield* refuse("upstream", "Storing the result took too long and was stopped.");
+    yield* data.write(context, writes);
   }
   return { changed: upserts.length, deleted: deletes.length };
-}
+});
 
 /** Objects that differ only in the order of their keys give the same text. */
 const canonicalJson = (value: unknown) =>

@@ -2,26 +2,22 @@
 import { Manifest } from "@agent-sites/format";
 import { afterEach, beforeEach, vi } from "vitest";
 import { atLeast } from "../src/actors.ts";
-import type {
-  Actor,
-  DocumentData,
-  Role,
-  Services,
-  SitesService,
-  SiteWithRole,
-  UncheckedSites,
-  Version,
-  Write,
-} from "../src/contracts.ts";
-import { createData } from "../src/data/index.ts";
-import { all, sql } from "../src/db/sql.ts";
-import { SiteError } from "../src/errors.ts";
-import type { Context } from "../src/platform.ts";
-import type { Outbound } from "../src/ports.ts";
-import { createActivity } from "../src/sites/activity.ts";
-import { createSources } from "../src/sources/index.ts";
+import type { Actor, DocumentData, Role, SiteWithRole, Version, Write } from "../src/contracts.ts";
+import { sql } from "../src/db/sql.ts";
+import { refuse } from "../src/errors.ts";
 import { publishSources } from "../src/sources/schedule.ts";
 import { ann, crowd } from "./crowd.ts";
+import {
+  all,
+  type Context,
+  createActivity,
+  createData,
+  createSources,
+  type Outbound,
+  type Services,
+  type SitesService,
+  type UncheckedSites,
+} from "./promises.ts";
 import { fake, type TestPorts, testConfig, testPorts } from "./support.ts";
 
 export const owner = { ...ann, userId: "u1", name: "Long" };
@@ -113,7 +109,7 @@ beforeEach(async () => {
     async get(actor, siteId, minimum = "viewer") {
       const role = actor.kind === "system" ? "owner" : "userId" in actor && ROLES[actor.userId];
       if (!manifests[siteId] || !role || !atLeast(role, minimum))
-        throw new SiteError("not_found", "no such site");
+        throw refuse("not_found", "no such site");
       return { id: siteId, role, liveVersion: 1, draftVersion: 1 } as SiteWithRole;
     },
     unchecked: fake<UncheckedSites>({

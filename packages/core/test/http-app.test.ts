@@ -1,7 +1,7 @@
 import { LIMITS } from "@agent-sites/format";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { roleIn } from "../src/actors.ts";
-import { SiteError } from "../src/errors.ts";
+import { refuse } from "../src/errors.ts";
 import { Browser, httpsConfig, post, type TestApp, testApp } from "./http-support.ts";
 import { jsonOf } from "./support.ts";
 
@@ -85,7 +85,7 @@ describe("the app origin", () => {
       ).status,
     ).toBe(413);
     test.services.transfer.sendDownload = async () => {
-      throw new SiteError("not_found", "This link has expired. Ask for a new one.");
+      throw refuse("not_found", "This link has expired. Ask for a new one.");
     };
     const download = await browser.once(`${APP}/transfer/down_1`);
     expect(download.status).toBe(404);
@@ -117,7 +117,7 @@ describe("the app origin", () => {
     test.addMember(site, "bob", "viewer");
     test.services.sites.get = async (actor) => {
       const role = roleIn(site, actor);
-      if (!role) throw new SiteError("not_found", "There is no such site.");
+      if (!role) throw refuse("not_found", "There is no such site.");
       return { ...site, role, visibility: "private", url: "", draftUrl: "", lastChange: null };
     };
     test.services.sites.share = async (_, __, share) => void site.shares.push(share);

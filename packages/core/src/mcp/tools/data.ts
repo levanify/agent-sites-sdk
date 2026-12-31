@@ -1,7 +1,7 @@
 import { LIMITS } from "@agent-sites/format";
 import { z } from "zod";
 import type { Document, Query, Write } from "../../contracts.ts";
-import { SiteError } from "../../errors.ts";
+import { refuse } from "../../errors.ts";
 import { consoleUrl } from "../../sites/access.ts";
 import { dataContext, openSite, READ, siteInput, tool, untrusted } from "../tool.ts";
 
@@ -85,7 +85,7 @@ const writeInput = z.strictObject({
 
 function toWrite({ op, collection, id, data, rev }: z.output<typeof writeInput>, index: number) {
   const missing = (field: string) =>
-    new SiteError("invalid", `Write ${index + 1} (${op} in ${collection}) needs ${field}.`);
+    refuse("invalid", `Write ${index + 1} (${op} in ${collection}) needs ${field}.`);
   if (op === "create") {
     if (!data) throw missing("data");
     return { op, collection, id, data } satisfies Write;

@@ -1,7 +1,7 @@
 import { gunzipSync, gzipSync } from "node:zlib";
 import { packTar } from "modern-tar";
 import { describe, expect, test } from "vitest";
-import { openArchive } from "../../core/src/sites/archive.ts";
+import { openArchive } from "../../core/test/promises.ts";
 import { asExport, type Files, pack, unpack } from "../src/archive.ts";
 
 const encode = (text: string) => new TextEncoder().encode(text);

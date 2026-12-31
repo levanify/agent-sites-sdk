@@ -1,8 +1,8 @@
 import type { People } from "@agent-access/client";
 import type { Child } from "hono/jsx";
-import type { Attribution, Services, SiteWithRole, UserActor } from "../../contracts.ts";
-import { SiteError } from "../../errors.ts";
-import type { Config } from "../../ports.ts";
+import type { Attribution, SiteWithRole, UserActor } from "../../contracts.ts";
+import { refuse } from "../../errors.ts";
+import type { Config, Services } from "../../promises.ts";
 import type { PageUser } from "../layout.tsx";
 
 /** What every page is given. The person is known to be signed in. */
@@ -174,7 +174,7 @@ export const capital = (words: string) => words.charAt(0).toUpperCase() + words.
 export function text(form: FormData, name: string, label: string): string {
   const value = form.get(name);
   if (typeof value !== "string" || !value.trim())
-    throw new SiteError("invalid", `Fill in ${label}, then send the form again.`);
+    throw refuse("invalid", `Fill in ${label}, then send the form again.`);
   return value.trim();
 }
 
@@ -185,7 +185,7 @@ export function oneOf<T extends string>(form: FormData, name: string, allowed: r
 }
 
 export const unknownForm = () =>
-  new SiteError("invalid", "This page did not understand that form. Go back and try again.");
+  refuse("invalid", "This page did not understand that form. Go back and try again.");
 
 export const count = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString("en")} ${n === 1 ? one : many}`;

@@ -3,8 +3,8 @@ import { CLIENT_JS } from "@agent-sites/client";
 import { atLeast, roleIn } from "../actors.ts";
 import type { Role, Site, UserActor, Version } from "../contracts.ts";
 import { newId, newToken } from "../ids.ts";
-import type { Context } from "../platform.ts";
-import { isPublic } from "../sites/access.ts";
+import type { Context } from "../promises.ts";
+import { isPublic } from "../promises.ts";
 import { fileResponse, findFile } from "./files.ts";
 import { canOpen, nameOf } from "./open.ts";
 import {

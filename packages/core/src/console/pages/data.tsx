@@ -1,6 +1,6 @@
 import type { Origin } from "@agent-sites/format";
 import type { Document } from "../../contracts.ts";
-import { SiteError } from "../../errors.ts";
+import { refuse } from "../../errors.ts";
 import { htmlPage } from "../layout.tsx";
 import { capital, count, type PageHandler, unknownForm, When, who } from "./shared.tsx";
 
@@ -24,7 +24,7 @@ export const dataPage =
     const site = await services.sites.get(user, id, "editor");
     const { manifest } = await services.sites.readVersion(site);
     if (!Object.hasOwn(manifest.collections, collection))
-      throw new SiteError("not_found", `The newest version of ${site.name} has no such data.`);
+      throw refuse("not_found", `The newest version of ${site.name} has no such data.`);
     const cursor = url.searchParams.get("cursor") ?? undefined;
     const page = await services.data.query(
       { siteId: site.id, manifest, actor: user, membership: site.role },

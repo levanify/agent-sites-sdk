@@ -3,16 +3,16 @@
  * and never returned: `resolve` is the only reader and its result goes into request headers.
  */
 import { SECRET_REFERENCE, type Source, secretsUsed } from "@agent-sites/format";
+import { Effect, Redacted } from "effect";
 import { attribute, requirePerson } from "../actors.ts";
-import type { Actor, SourcesService } from "../contracts.ts";
-import { all, guard, guarded, sql } from "../db/sql.ts";
-import { SiteError } from "../errors.ts";
-import type { Context } from "../platform.ts";
+import { type Actor, Sites, type SourcesService } from "../contracts.ts";
+import { all, guard, guarded, run, sql } from "../db/sql.ts";
+import { refuse } from "../errors.ts";
+import { Control, Settings } from "../ports.ts";
 import { consoleUrl } from "../sites/access.ts";
 import { logged } from "../sites/activity.ts";
+import { nowText } from "../time.ts";
 import { hostProblem, type SourceHeader } from "./fetch.ts";
-
-type SecretMethods = Pick<SourcesService, "listSecrets" | "setSecret" | "deleteSecret">;
 
 export interface ResolvedHeaders {
   headers: SourceHeader[];
@@ -25,55 +25,56 @@ export interface ResolvedHeaders {
 /** Names the key and layout, so that a later master key can be told apart from this one. */
 const FORMAT = "v1";
 
-export function createSecrets(context: Context): SecretMethods & {
-  resolve(siteId: string, source: Source): Promise<ResolvedHeaders>;
-} {
-  const { ports, config, services } = context;
-  let key: Promise<CryptoKey> | undefined;
-  const encryptionKey = () => {
-    key ??= deriveKey(config.masterKey);
-    return key;
-  };
+export const makeSecrets = Effect.gen(function* () {
+  const control = yield* Control;
+  const config = yield* Settings;
+  const sites = yield* Sites;
+  const encryptionKey = yield* Effect.cached(
+    Effect.promise(() => deriveKey(Redacted.value(config.masterKey))),
+  );
 
-  const ownedSite = (actor: Actor, siteId: string) => {
-    requirePerson(actor, "manage secrets", consoleUrl(config, siteId));
-    return services.sites.get(actor, siteId, "owner");
-  };
+  const ownedSite = Effect.fnUntraced(function* (actor: Actor, siteId: string) {
+    yield* requirePerson(actor, "manage secrets", consoleUrl(config, siteId));
+    return yield* sites.get(actor, siteId, "owner");
+  });
 
-  return {
-    async listSecrets(actor, siteId) {
-      const site = await ownedSite(actor, siteId);
-      const rows = await all<{ name: string; host: string; created_at: string }>(
-        ports.control,
+  const service: Pick<SourcesService, "listSecrets" | "setSecret" | "deleteSecret"> = {
+    listSecrets: Effect.fn("Sources.listSecrets")(function* (actor, siteId) {
+      const site = yield* ownedSite(actor, siteId);
+      const rows = yield* all<{ name: string; host: string; created_at: string }>(
+        control,
         sql`SELECT name, host, created_at FROM secrets WHERE site_id = ${site.id} ORDER BY name`,
       );
       return rows.map((row) => ({ name: row.name, host: row.host, createdAt: row.created_at }));
-    },
+    }),
 
-    async setSecret(actor, siteId, input) {
-      const site = await ownedSite(actor, siteId);
+    setSecret: Effect.fn("Sources.setSecret")(function* (actor, siteId, input) {
+      const site = yield* ownedSite(actor, siteId);
       const { name, host } = input;
       const value = input.value.trim();
       if (!/^[A-Z][A-Z0-9_]{0,62}$/.test(name))
-        throw new SiteError(
+        return yield* refuse(
           "invalid",
           "A secret's name is capital letters, digits and _, starting with a letter, such as API_KEY.",
         );
       const problem = hostProblem(host, config);
       if (problem)
-        throw new SiteError(
+        return yield* refuse(
           "invalid",
           `${problem}. Enter the host of the source's URL, such as api.example.com.`,
         );
       // Responses that contain a secret are refused, and a very short one would match by accident.
       if (!/^[\x20-\x7e]{8,4000}$/.test(value))
-        throw new SiteError(
+        return yield* refuse(
           "invalid",
           "A secret's value must be 8 to 4000 plain characters on one line.",
         );
-      const ciphertext = await encrypt(await encryptionKey(), value, `${site.id}/${name}/${host}`);
-      const now = ports.now().toISOString();
-      await ports.control.batch([
+      const key = yield* encryptionKey;
+      const ciphertext = yield* Effect.promise(() =>
+        encrypt(key, value, `${site.id}/${name}/${host}`),
+      );
+      const now = yield* nowText;
+      yield* run(control, [
         sql`INSERT INTO secrets (site_id, name, host, ciphertext, created_at)
             VALUES (${site.id}, ${name}, ${host}, ${ciphertext}, ${now})
             ON CONFLICT (site_id, name) DO UPDATE SET host = excluded.host,
@@ -83,61 +84,62 @@ export function createSecrets(context: Context): SecretMethods & {
             AND next_run_at IS NOT NULL AND state IN ('waiting', 'failed')`,
         logged(site.id, now, attribute(actor, site.role), "secret.saved", { name, host }),
       ]);
-    },
+    }),
 
-    async deleteSecret(actor, siteId, name) {
-      const site = await ownedSite(actor, siteId);
-      const at = ports.now().toISOString();
-      await guarded(
-        ports.control,
+    deleteSecret: Effect.fn("Sources.deleteSecret")(function* (actor, siteId, name) {
+      const site = yield* ownedSite(actor, siteId);
+      const at = yield* nowText;
+      yield* guarded(
+        control,
         [
           guard(sql`EXISTS (SELECT 1 FROM secrets WHERE site_id = ${site.id} AND name = ${name})`),
           sql`DELETE FROM secrets WHERE site_id = ${site.id} AND name = ${name}`,
           logged(site.id, at, attribute(actor, site.role), "secret.deleted", { name }),
         ],
-        () => new SiteError("not_found", `There is no secret "${name}".`),
+        () => Effect.fail(refuse("not_found", `There is no secret "${name}".`)),
       );
-    },
-
-    async resolve(siteId, source) {
-      const host = new URL(source.url).hostname;
-      const names = secretsUsed(source);
-      const rows = names.length
-        ? await all<{ name: string; host: string; ciphertext: string }>(
-            ports.control,
-            sql`SELECT name, host, ciphertext FROM secrets WHERE site_id = ${siteId}`,
-          )
-        : [];
-      const values = new Map<string, string>();
-      for (const row of rows.filter(({ name }) => names.includes(name))) {
-        if (row.host !== host)
-          throw new SiteError(
-            "forbidden",
-            `The secret "${row.name}" may only be sent to ${row.host}, but this source fetches from ${host}. The site's owner can enter it again for ${host} at ${consoleUrl(config, siteId)}`,
-          );
-        const plain = await decrypt(
-          await encryptionKey(),
-          row.ciphertext,
-          `${siteId}/${row.name}/${row.host}`,
-        );
-        if (plain === null)
-          throw new SiteError(
-            "forbidden",
-            `The secret "${row.name}" can no longer be read, probably because the server's master key changed. The site's owner can enter it again at ${consoleUrl(config, siteId)}`,
-          );
-        values.set(row.name, plain);
-      }
-      return {
-        headers: Object.entries(source.headers).map(([name, template]) => {
-          const value = template.replace(SECRET_REFERENCE, (_, used) => values.get(used) ?? "");
-          return { name, value, secret: value !== template };
-        }),
-        values: [...values.values()],
-        missing: names.filter((name) => !values.has(name)),
-      };
-    },
+    }),
   };
-}
+
+  const resolve = Effect.fnUntraced(function* (siteId: string, source: Source) {
+    const host = new URL(source.url).hostname;
+    const names = secretsUsed(source);
+    const rows = names.length
+      ? yield* all<{ name: string; host: string; ciphertext: string }>(
+          control,
+          sql`SELECT name, host, ciphertext FROM secrets WHERE site_id = ${siteId}`,
+        )
+      : [];
+    const values = new Map<string, string>();
+    for (const row of rows.filter(({ name }) => names.includes(name))) {
+      if (row.host !== host)
+        return yield* refuse(
+          "forbidden",
+          `The secret "${row.name}" may only be sent to ${row.host}, but this source fetches from ${host}. The site's owner can enter it again for ${host} at ${consoleUrl(config, siteId)}`,
+        );
+      const key = yield* encryptionKey;
+      const plain = yield* Effect.promise(() =>
+        decrypt(key, row.ciphertext, `${siteId}/${row.name}/${row.host}`),
+      );
+      if (plain === null)
+        return yield* refuse(
+          "forbidden",
+          `The secret "${row.name}" can no longer be read, probably because the server's master key changed. The site's owner can enter it again at ${consoleUrl(config, siteId)}`,
+        );
+      values.set(row.name, plain);
+    }
+    return {
+      headers: Object.entries(source.headers).map(([name, template]) => {
+        const value = template.replace(SECRET_REFERENCE, (_, used) => values.get(used) ?? "");
+        return { name, value, secret: value !== template };
+      }),
+      values: [...values.values()],
+      missing: names.filter((name) => !values.has(name)),
+    } satisfies ResolvedHeaders;
+  });
+
+  return { service, resolve };
+});
 
 async function deriveKey(masterKey: string): Promise<CryptoKey> {
   const master = await crypto.subtle.importKey("raw", fromBase64(masterKey), "HKDF", false, [

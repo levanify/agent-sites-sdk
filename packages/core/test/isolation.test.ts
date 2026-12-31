@@ -3,12 +3,11 @@
  * collections, documents, sources and secrets. Nothing that belongs to one works on the other.
  */
 import { expect, test } from "vitest";
-import type { DataContext, Scope, Services, UserActor } from "../src/contracts.ts";
+import type { DataContext, Scope, UserActor } from "../src/contracts.ts";
 import { sql } from "../src/db/sql.ts";
-import { handleMcp } from "../src/mcp/index.ts";
-import { createPlatform } from "../src/platform.ts";
 import { actor, agentOf, crowd } from "./crowd.ts";
 import { Browser } from "./http-support.ts";
+import { createPlatform, handleMcp, type Services } from "./promises.ts";
 import { type TestPorts, testConfig, testPorts } from "./support.ts";
 
 const APP = testConfig.appOrigin;

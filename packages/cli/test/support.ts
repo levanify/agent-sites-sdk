@@ -4,8 +4,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import type { Scope, UserActor } from "../../core/src/contracts.ts";
-import { createPlatform, type Platform } from "../../core/src/platform.ts";
 import { actor, crowd } from "../../core/test/crowd.ts";
+import { createPlatform, type Platform } from "../../core/test/promises.ts";
 import { testConfig, testPorts } from "../../core/test/support.ts";
 
 export interface TestServer {

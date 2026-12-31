@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import catalogue from "../../../catalogue.json" with { type: "json" };
-import { createPlatform } from "../src/platform.ts";
 import { Browser } from "./http-support.ts";
+import { createPlatform } from "./promises.ts";
 import { acme, agentOf, ann, bob, eve, gus, manifest, member, setup } from "./sites-support.ts";
 import { rowsOf, testConfig } from "./support.ts";
 

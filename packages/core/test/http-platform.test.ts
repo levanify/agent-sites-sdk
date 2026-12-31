@@ -3,9 +3,9 @@
 import type { Pretend } from "@agent-access/client/testing";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Scope, UserActor } from "../src/contracts.ts";
-import { createPlatform, type Platform } from "../src/platform.ts";
 import { actor as actorOf, crowd } from "./crowd.ts";
 import { Browser, httpsConfig } from "./http-support.ts";
+import { createPlatform, type Platform } from "./promises.ts";
 import { type TestPorts, testPorts } from "./support.ts";
 
 const APP = httpsConfig.appOrigin;

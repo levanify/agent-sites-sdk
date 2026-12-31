@@ -1,4 +1,4 @@
-import { SiteError } from "../../errors.ts";
+import { refuse } from "../../errors.ts";
 import { siteOrigin } from "../../http/respond.ts";
 import { Field, htmlPage } from "../layout.tsx";
 import { Act, done, Flash, type PageHandler, text, When } from "./shared.tsx";
@@ -48,7 +48,7 @@ export const importPage: PageHandler = async ({ services, user, viewer }, form) 
   if (form) {
     const archive = form.get("archive");
     if (!(archive instanceof File) || !archive.size)
-      throw new SiteError("invalid", "Choose the .tar.gz file of the site, then try again.");
+      throw refuse("invalid", "Choose the .tar.gz file of the site, then try again.");
     const name = form.get("name");
     const organization = form.get("organization");
     const site = await services.transfer.importSite(

@@ -1,9 +1,10 @@
+import type { ArchivedDocument } from "@agent-sites/format";
+import { Effect, Layer, Option, Stream } from "effect";
 import { attribute, requireScope } from "../actors.ts";
-import type { Attribution, DataContext, DataService } from "../contracts.ts";
-import { all, first, sql } from "../db/sql.ts";
-import { SiteError } from "../errors.ts";
-import type { Context } from "../platform.ts";
-import type { Sql, SqlResult } from "../ports.ts";
+import { type Attribution, Data, type DataContext, type DataService } from "../contracts.ts";
+import { all, first, run, sql } from "../db/sql.ts";
+import { refuse } from "../errors.ts";
+import { SiteData, type Sql, type SqlResult } from "../ports.ts";
 import { canAccess, denied, isDeclared, isEditor, rulesOf, undeclared } from "./access.ts";
 import { type DocumentRow, parsedData, toDocument } from "./documents.ts";
 import { ID } from "./fields.ts";
@@ -15,42 +16,39 @@ export { canAccess } from "./access.ts";
 
 const EXPORT_PAGE = 50;
 
-export function createData({ ports }: Context): DataService {
-  const dbOf = (ctx: DataContext) => ports.siteData(ctx.siteId);
+const make = Effect.gen(function* () {
+  const siteData = yield* SiteData;
+  const dbOf = (ctx: DataContext) => siteData.of(ctx.siteId);
 
-  return {
-    async get(ctx, collection, id) {
-      requireScope(ctx.actor, "read");
+  const service: DataService = {
+    get: Effect.fn("Data.get")(function* (ctx, collection, id) {
+      yield* requireScope(ctx.actor, "read");
       const row =
         ID.test(id) && ID.test(collection)
-          ? await first<DocumentRow>(
+          ? yield* first<DocumentRow>(
               dbOf(ctx),
               sql`SELECT * FROM documents WHERE site_id = ${ctx.siteId} AND collection = ${collection} AND id = ${id}`,
             )
           : null;
       if (!row || !canAccess(rulesOf(ctx, collection).read, ctx, row.author_id))
-        throw new SiteError(
+        return yield* refuse(
           "not_found",
           `There is no document "${id}" in "${collection}", or you may not see it.`,
           { collection, id },
         );
       return toDocument(row, idOf(ctx));
-    },
+    }),
 
-    async query(ctx, collection, query) {
-      checkReadable(ctx, collection);
+    query: Effect.fn("Data.query")(function* (ctx, collection, query) {
+      yield* checkReadable(ctx, collection);
       const seesAll = canAccess(rulesOf(ctx, collection).read, ctx, "someone else");
-      const compiled = await compileQuery(
-        ctx.siteId,
-        collection,
-        query,
-        seesAll ? null : idOf(ctx),
-      );
+      const author = seesAll ? null : idOf(ctx);
+      const compiled = yield* compileQuery(ctx.siteId, collection, query, author);
       // One batch, so that the total and the page describe the same moment.
-      const [page, total] = (await dbOf(ctx).batch([compiled.page, compiled.total])) as [
-        SqlResult<PageRow>,
-        SqlResult<{ n: number }>,
-      ];
+      const [page, total] = (yield* run(dbOf(ctx), [compiled.page, compiled.total])) as [
+        SqlResult<unknown>,
+        SqlResult<unknown>,
+      ] as [SqlResult<PageRow>, SqlResult<{ n: number }>];
       const rows = page.rows.slice(0, compiled.limit);
       const last = rows.at(-1);
       return {
@@ -58,23 +56,25 @@ export function createData({ ports }: Context): DataService {
         nextCursor: last && last.found > rows.length ? compiled.cursorAfter(last) : null,
         total: total.rows[0]?.n ?? 0,
       };
-    },
+    }),
 
-    write: (ctx, writes) => writeDocuments(ports, ctx, writes),
+    write: Effect.fn("Data.write")(function* (ctx, writes) {
+      return yield* writeDocuments(dbOf(ctx), ctx, writes);
+    }),
 
-    async revision(ctx, collection) {
-      checkReadable(ctx, collection);
-      const row = await first<{ revision: number }>(
+    revision: Effect.fn("Data.revision")(function* (ctx, collection) {
+      yield* checkReadable(ctx, collection);
+      const row = yield* first<{ revision: number }>(
         dbOf(ctx),
         sql`SELECT revision FROM collections WHERE site_id = ${ctx.siteId} AND collection = ${collection}`,
       );
       return row?.revision ?? 0;
-    },
+    }),
 
     /** Counts what the reader may see, so it tells no more than a query would. */
-    async stats(ctx) {
-      requireScope(ctx.actor, "read");
-      const rows = await all<{ collection: string; documents: number; own: number }>(
+    stats: Effect.fn("Data.stats")(function* (ctx) {
+      yield* requireScope(ctx.actor, "read");
+      const rows = yield* all<{ collection: string; documents: number; own: number }>(
         dbOf(ctx),
         sql`SELECT collection, COUNT(*) AS documents,
             COUNT(CASE WHEN author_id = ${idOf(ctx)} THEN 1 END) AS own
@@ -94,61 +94,73 @@ export function createData({ ports }: Context): DataService {
             undeclared: !isDeclared(ctx, collection),
           };
         });
-    },
+    }),
 
-    async *exportAll(ctx, collection) {
-      requireScope(ctx.actor, "read");
-      if (!isEditor(ctx))
-        throw new SiteError(
-          "forbidden",
-          "Only editors and owners can export data. Ask the site's owner for the editor role.",
-        );
-      if (!ID.test(collection)) throw undeclared(collection);
-      for (let after = ""; ; ) {
-        const rows: DocumentRow[] = await all<DocumentRow>(
-          dbOf(ctx),
-          sql`SELECT * FROM documents WHERE site_id = ${ctx.siteId} AND collection = ${collection} AND id > ${after} ORDER BY id LIMIT ${EXPORT_PAGE}`,
-        );
-        for (const row of rows) {
-          const by = JSON.parse(row.attribution) as Attribution;
-          yield {
-            id: row.id,
-            data: parsedData(row),
-            createdAt: row.created_at,
-            updatedAt: row.updated_at,
-            origin: by.origin,
-            outside: row.outside === 1,
-            ...(by.origin === "source" && { source: by.id.slice("source:".length) }),
-          };
-        }
-        const last = rows.at(-1);
-        if (!last || rows.length < EXPORT_PAGE) return;
-        after = last.id;
-      }
-    },
+    exportAll: (ctx, collection) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          yield* requireScope(ctx.actor, "read");
+          if (!isEditor(ctx))
+            return yield* refuse(
+              "forbidden",
+              "Only editors and owners can export data. Ask the site's owner for the editor role.",
+            );
+          if (!ID.test(collection)) return yield* undeclared(collection);
+          return Stream.paginate("", (after) =>
+            Effect.map(
+              all<DocumentRow>(
+                dbOf(ctx),
+                sql`SELECT * FROM documents WHERE site_id = ${ctx.siteId} AND collection = ${collection} AND id > ${after} ORDER BY id LIMIT ${EXPORT_PAGE}`,
+              ),
+              (rows) => {
+                const last = rows.length < EXPORT_PAGE ? undefined : rows.at(-1);
+                return [rows.map(toArchived), Option.fromNullishOr(last?.id)] as const;
+              },
+            ),
+          );
+        }),
+      ),
 
-    importAll: (ctx, collection, documents) =>
-      importDocuments(dbOf(ctx), ctx, collection, documents),
+    importAll: Effect.fn("Data.importAll")(function* (ctx, collection, documents) {
+      yield* importDocuments(dbOf(ctx), ctx, collection, documents);
+    }),
+  };
+  return service;
+});
+
+export const dataLayer = Layer.effect(Data, make);
+
+function toArchived(row: DocumentRow): ArchivedDocument {
+  const by = JSON.parse(row.attribution) as Attribution;
+  return {
+    id: row.id,
+    data: parsedData(row),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    origin: by.origin,
+    outside: row.outside === 1,
+    ...(by.origin === "source" && { source: by.id.slice("source:".length) }),
   };
 }
 
 const idOf = (ctx: DataContext) => attribute(ctx.actor, ctx.membership).id;
 
-/** Throws unless the reader may see at least their own documents in the collection. */
-function checkReadable(ctx: DataContext, collection: string): void {
-  requireScope(ctx.actor, "read");
+/** Fails unless the reader may see at least their own documents in the collection. */
+const checkReadable = Effect.fnUntraced(function* (ctx: DataContext, collection: string) {
+  yield* requireScope(ctx.actor, "read");
   if (!isDeclared(ctx, collection) && !(isEditor(ctx) && ID.test(collection)))
-    throw undeclared(collection);
+    return yield* undeclared(collection);
   const { read } = rulesOf(ctx, collection);
-  if (!canAccess(read, ctx, null)) throw denied("read", collection, read);
-}
+  if (!canAccess(read, ctx, null)) return yield* denied("read", collection, read);
+});
 
 /** Erase everything stored for a site, for when it is deleted for good. Safe to repeat. */
-export async function purgeSiteData(db: Sql, siteId: string): Promise<void> {
-  await db.batch([
-    sql`DELETE FROM document_fields WHERE site_id = ${siteId}`,
-    sql`DELETE FROM documents WHERE site_id = ${siteId}`,
-    sql`DELETE FROM collections WHERE site_id = ${siteId}`,
-    sql`DELETE FROM write_limits WHERE site_id = ${siteId}`,
-  ]);
-}
+export const purgeSiteData = (db: Sql, siteId: string): Effect.Effect<void> =>
+  Effect.asVoid(
+    run(db, [
+      sql`DELETE FROM document_fields WHERE site_id = ${siteId}`,
+      sql`DELETE FROM documents WHERE site_id = ${siteId}`,
+      sql`DELETE FROM collections WHERE site_id = ${siteId}`,
+      sql`DELETE FROM write_limits WHERE site_id = ${siteId}`,
+    ]),
+  );

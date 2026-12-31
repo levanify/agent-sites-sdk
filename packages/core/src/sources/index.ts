@@ -3,18 +3,27 @@
  * sets `lease_until` runs it, and if that server dies the lease ends and another one takes over.
  */
 import type { Manifest, Source } from "@agent-sites/format";
+import { Cause, Effect, Layer, Option } from "effect";
 import { requireScope } from "../actors.ts";
-import type { SiteWithRole, SourceStatus, SourcesService } from "../contracts.ts";
-import { all, first, sql } from "../db/sql.ts";
-import { SiteError } from "../errors.ts";
-import type { Context } from "../platform.ts";
-import type { Statement } from "../ports.ts";
+import {
+  Data,
+  Sites,
+  type SiteWithRole,
+  type SourceStatus,
+  Sources,
+  type SourcesService,
+} from "../contracts.ts";
+import { all, first, run, sql } from "../db/sql.ts";
+import { refuse, type SiteError } from "../errors.ts";
+import { logDefect } from "../log.ts";
+import { Control, Outbound, Settings, SiteData, type Statement } from "../ports.ts";
 import { consoleUrl } from "../sites/access.ts";
+import { now, nowText } from "../time.ts";
 import { containsSecret } from "./echo.ts";
 import { fetchJson } from "./fetch.ts";
 import { mapRows, mapSnapshot } from "./map.ts";
 import { nextRun } from "./schedule.ts";
-import { createSecrets } from "./secrets.ts";
+import { makeSecrets } from "./secrets.ts";
 import { store } from "./store.ts";
 
 const LEASE_MS = 5 * 60_000;
@@ -42,10 +51,14 @@ interface Claim {
   manual: boolean;
 }
 
-export function createSources(context: Context): SourcesService {
-  const { ports, config, services } = context;
-  const { control } = ports;
-  const { resolve, ...secretMethods } = createSecrets(context);
+const make = Effect.gen(function* () {
+  const control = yield* Control;
+  const siteData = yield* SiteData;
+  const outbound = yield* Outbound;
+  const config = yield* Settings;
+  const sites = yield* Sites;
+  const data = yield* Data;
+  const secrets = yield* makeSecrets;
 
   const readRow = (siteId: string, name: string) =>
     first<SourceRow>(
@@ -53,21 +66,21 @@ export function createSources(context: Context): SourcesService {
       sql`SELECT * FROM sources WHERE site_id = ${siteId} AND name = ${name}`,
     );
 
-  const manifestOf = async (site: SiteWithRole): Promise<Manifest | null> => {
+  const manifestOf = Effect.fnUntraced(function* (site: SiteWithRole) {
     const version = site.liveVersion ?? site.draftVersion;
-    return version ? (await services.sites.unchecked.version(site.id, version)).manifest : null;
-  };
+    return version ? (yield* sites.unchecked.version(site.id, version)).manifest : null;
+  });
 
   /** Take the lease if nobody holds it and `condition` still holds. */
-  async function claim(
+  const claim = Effect.fnUntraced(function* (
     siteId: string,
     name: string,
     condition: Statement,
     manual: boolean,
-  ): Promise<Claim | null> {
-    const now = ports.now();
-    const leaseUntil = new Date(now.getTime() + LEASE_MS);
-    const [update, read] = await control.batch([
+  ): Effect.fn.Return<Claim | null> {
+    const at = yield* now;
+    const leaseUntil = new Date(at.getTime() + LEASE_MS);
+    const [update, read] = yield* run(control, [
       {
         sql: `UPDATE sources SET lease_until = ? WHERE site_id = ? AND name = ?
               AND (lease_until IS NULL OR lease_until <= ?) AND (${condition.sql})`,
@@ -75,7 +88,7 @@ export function createSources(context: Context): SourcesService {
           leaseUntil.toISOString(),
           siteId,
           name,
-          now.toISOString(),
+          at.toISOString(),
           ...(condition.params ?? []),
         ],
       },
@@ -83,65 +96,23 @@ export function createSources(context: Context): SourcesService {
     ]);
     if (!update?.changes) return null;
     return { row: read?.rows[0] as unknown as SourceRow, leaseUntil, manual };
-  }
+  });
 
-  /** Fetch and store. Never throws: every failure becomes the source's state and message. */
-  async function run(manifest: Manifest, source: Source, claimed: Claim): Promise<Outcome> {
-    const { site_id: siteId, name } = claimed.row;
-    let secrets: string[] = [];
-    let outcome: Outcome;
-    try {
-      const resolved = await resolve(siteId, source);
-      secrets = resolved.values;
-      if (resolved.missing.length)
-        return {
-          state: "waiting",
-          message: `Waiting for ${resolved.missing.map((secret) => `the secret "${secret}"`).join(" and ")}. The site's owner can enter it for ${new URL(source.url).hostname} at ${consoleUrl(config, siteId)}`,
-        };
-      const response = await fetchJson(ports.outbound, config, {
-        url: source.url,
-        headers: resolved.headers,
-      });
-      if (secrets.length && containsSecret(JSON.stringify(response), secrets))
-        throw new SiteError(
-          "upstream",
-          "The response contains the secret that was sent, so it was not stored. Use a URL that does not repeat request headers.",
-        );
-      outcome = {
-        state: "ok",
-        message: await storeResponse(manifest, source, claimed, response),
-      };
-    } catch (error) {
-      if (!(error instanceof SiteError))
-        // Only the name: the message of a database error can quote document contents.
-        console.error(`Source ${name} of ${siteId} failed: ${(error as Error).name}`);
-      outcome = {
-        state: "failed",
-        message:
-          error instanceof SiteError
-            ? error.message
-            : "The refresh failed because of a problem on this server. Try again later.",
-      };
-    }
-    if (containsSecret(outcome.message, secrets))
-      outcome.message = "The details are left out because they contain a secret.";
-    return outcome;
-  }
-
-  async function storeResponse(
+  const storeResponse = Effect.fnUntraced(function* (
     manifest: Manifest,
     source: Source,
     { row, leaseUntil }: Claim,
     response: unknown,
-  ): Promise<string> {
+  ) {
     const target = { siteId: row.site_id, name: row.name, manifest, source, leaseUntil };
+    const db = siteData.of(row.site_id);
     if (source.mode === "snapshot") {
-      const documents = mapSnapshot(response, ports.now());
-      const { changed } = await store(context, { ...target, documents });
+      const documents = yield* Effect.fromResult(mapSnapshot(response, yield* now));
+      const { changed } = yield* store(db, data, { ...target, documents });
       return changed ? "Fetched and stored." : "Fetched. Nothing changed.";
     }
-    const { documents, skipped } = await mapRows(source, response);
-    const { changed, deleted } = await store(context, { ...target, documents });
+    const { documents, skipped } = yield* mapRows(source, response);
+    const { changed, deleted } = yield* store(db, data, { ...target, documents });
     const parts = [
       `Fetched ${documents.size} rows: ${changed} new or changed, ${deleted} deleted.`,
     ];
@@ -150,118 +121,157 @@ export function createSources(context: Context): SourcesService {
         `Skipped ${skipped} that are not objects, have no text or number at "${source.key}", or repeat an earlier key.`,
       );
     return parts.join(" ");
-  }
+  });
+
+  /** Fetch and store. Never fails: every failure becomes the source's state and message. */
+  const refresh = Effect.fnUntraced(function* (
+    manifest: Manifest,
+    source: Source,
+    claimed: Claim,
+  ): Effect.fn.Return<Outcome> {
+    const { site_id: siteId, name } = claimed.row;
+    let sent: string[] = [];
+    const attempt = Effect.gen(function* (): Effect.fn.Return<Outcome, SiteError> {
+      const resolved = yield* secrets.resolve(siteId, source);
+      sent = resolved.values;
+      if (resolved.missing.length)
+        return {
+          state: "waiting",
+          message: `Waiting for ${resolved.missing.map((secret) => `the secret "${secret}"`).join(" and ")}. The site's owner can enter it for ${new URL(source.url).hostname} at ${consoleUrl(config, siteId)}`,
+        };
+      const { headers } = resolved;
+      const response = yield* fetchJson(outbound, config, { url: source.url, headers });
+      if (sent.length && containsSecret(JSON.stringify(response), sent))
+        return yield* refuse(
+          "upstream",
+          "The response contains the secret that was sent, so it was not stored. Use a URL that does not repeat request headers.",
+        );
+      const message = yield* storeResponse(manifest, source, claimed, response);
+      return { state: "ok", message };
+    });
+    const { state, message } = yield* Effect.catchCause(attempt, (cause) => {
+      const known = Cause.findErrorOption(cause);
+      if (Option.isSome(known))
+        return Effect.succeed<Outcome>({ state: "failed", message: known.value.message });
+      return Effect.as(logDefect(`Source ${name} of ${siteId} failed`, cause), {
+        state: "failed",
+        message: "The refresh failed because of a problem on this server. Try again later.",
+      } satisfies Outcome);
+    });
+    if (state !== "waiting" && containsSecret(message, sent))
+      return { state, message: "The details are left out because they contain a secret." };
+    return { state, message };
+  });
 
   /** Release the lease and plan the next run, unless another server took over meanwhile. */
-  async function finish(claimed: Claim, source: Source, outcome: Outcome): Promise<void> {
+  const finish = Effect.fnUntraced(function* (claimed: Claim, source: Source, outcome: Outcome) {
     const { row, leaseUntil } = claimed;
-    const now = ports.now();
-    const next = nextAfter(claimed, source, outcome, now)?.toISOString() ?? null;
-    await control.batch([
+    const at = yield* now;
+    const next = nextAfter(claimed, source, outcome, at)?.toISOString() ?? null;
+    yield* run(control, [
       // `next_run_at` stays when it was changed during the run, by a publish or a new secret.
-      sql`UPDATE sources SET lease_until = NULL, last_run_at = ${now.toISOString()},
+      sql`UPDATE sources SET lease_until = NULL, last_run_at = ${at.toISOString()},
             state = ${outcome.state}, message = ${outcome.message},
             next_run_at = CASE WHEN next_run_at = ${row.next_run_at} THEN ${next} ELSE next_run_at END
           WHERE site_id = ${row.site_id} AND name = ${row.name}
             AND lease_until = ${leaseUntil.toISOString()}`,
     ]);
-  }
+  });
 
-  async function runScheduled(siteId: string, name: string): Promise<boolean> {
-    const now = ports.now().toISOString();
-    const claimed = await claim(siteId, name, sql`next_run_at <= ${now}`, false);
+  /** Whether it ran: another server may have been faster, or the source may be gone. */
+  const runScheduled = Effect.fn("Sources.runScheduled")(function* (siteId: string, name: string) {
+    const claimed = yield* claim(siteId, name, sql`next_run_at <= ${yield* nowText}`, false);
     if (!claimed) return false;
-    const site = await services.sites.get({ kind: "system", reason: "schedule" }, siteId);
-    const manifest = await manifestOf(site);
+    const site = yield* sites.get({ kind: "system", reason: "schedule" }, siteId);
+    const manifest = yield* manifestOf(site);
     const source = manifest && sourceNamed(manifest, name);
     if (!manifest || !source) {
-      await control.batch([sql`DELETE FROM sources WHERE site_id = ${siteId} AND name = ${name}`]);
+      yield* run(control, [sql`DELETE FROM sources WHERE site_id = ${siteId} AND name = ${name}`]);
       return false;
     }
-    await finish(claimed, source, await run(manifest, source, claimed));
+    yield* finish(claimed, source, yield* refresh(manifest, source, claimed));
     return true;
-  }
+  });
 
-  return {
-    ...secretMethods,
+  const service: SourcesService = {
+    ...secrets.service,
 
-    async refresh(actor, siteId, name) {
-      requireScope(actor, "write");
-      const site = await services.sites.get(actor, siteId, "editor");
-      const manifest = await manifestOf(site);
+    refresh: Effect.fn("Sources.refresh")(function* (actor, siteId, name) {
+      yield* requireScope(actor, "write");
+      const site = yield* sites.get(actor, siteId, "editor");
+      const manifest = yield* manifestOf(site);
       const source = manifest && sourceNamed(manifest, name);
       if (!manifest || !source)
-        throw new SiteError(
+        return yield* refuse(
           "not_found",
           `The ${site.liveVersion ? "published" : "draft"} site.json has no source "${name}".${site.liveVersion ? " Publish the version that adds it first." : ""}`,
         );
 
-      await control.batch([
+      yield* run(control, [
         sql`INSERT INTO sources (site_id, name, state, message)
             VALUES (${site.id}, ${name}, 'never_run', '') ON CONFLICT (site_id, name) DO NOTHING`,
       ]);
-      const before = new Date(ports.now().getTime() - MANUAL_INTERVAL_MS).toISOString();
+      const before = new Date((yield* now).getTime() - MANUAL_INTERVAL_MS).toISOString();
       // A waiting source sent nothing, so it can be tried as soon as the secret is there.
-      const claimed = await claim(
+      const claimed = yield* claim(
         site.id,
         name,
         sql`last_run_at IS NULL OR last_run_at <= ${before} OR state = 'waiting'`,
         true,
       );
       if (!claimed)
-        throw new SiteError(
+        return yield* refuse(
           "too_many",
           `"${name}" is being refreshed or was refreshed a moment ago. Wait ${MANUAL_INTERVAL_MS / 1000} seconds, then look at its status.`,
           { retryAfterSeconds: MANUAL_INTERVAL_MS / 1000 },
         );
-      const outcome = await run(manifest, source, claimed);
-      await finish(claimed, source, outcome);
-      await services.sites.unchecked.record(site.id, actor, "source.refreshed", {
+      const outcome = yield* refresh(manifest, source, claimed);
+      yield* finish(claimed, source, outcome);
+      yield* sites.unchecked.record(site.id, actor, "source.refreshed", {
         source: name,
         state: outcome.state,
       });
-      return toStatus(name, source, await readRow(site.id, name));
-    },
+      return toStatus(name, source, yield* readRow(site.id, name));
+    }),
 
-    async status(actor, siteId) {
-      const site = await services.sites.get(actor, siteId, "editor");
-      const manifest = await manifestOf(site);
-      const rows = await all<SourceRow>(
+    status: Effect.fn("Sources.status")(function* (actor, siteId) {
+      const site = yield* sites.get(actor, siteId, "editor");
+      const manifest = yield* manifestOf(site);
+      const rows = yield* all<SourceRow>(
         control,
         sql`SELECT * FROM sources WHERE site_id = ${site.id}`,
       );
       return Object.entries(manifest?.sources ?? {}).map(([name, source]) =>
         toStatus(name, source, rows.find((row) => row.name === name) ?? null),
       );
-    },
+    }),
 
-    async runDue() {
-      const now = ports.now().toISOString();
-      const due = await all<{ site_id: string; name: string }>(
+    runDue: Effect.fn("Sources.runDue")(function* () {
+      const at = yield* nowText;
+      const due = yield* all<{ site_id: string; name: string }>(
         control,
         sql`SELECT sources.site_id, sources.name FROM sources JOIN sites ON sites.id = sources.site_id
-            WHERE sources.next_run_at <= ${now}
-              AND (sources.lease_until IS NULL OR sources.lease_until <= ${now})
+            WHERE sources.next_run_at <= ${at}
+              AND (sources.lease_until IS NULL OR sources.lease_until <= ${at})
               AND sites.trashed_at IS NULL AND sites.live_version IS NOT NULL
             ORDER BY sources.next_run_at LIMIT ${RUNS_PER_TICK}`,
       );
-      let ran = 0;
-      const worker = async () => {
-        for (let next = due.shift(); next; next = due.shift())
-          try {
-            if (await runScheduled(next.site_id, next.name)) ran++;
-          } catch (error) {
-            // The lease ends by itself, and then the source is tried again.
-            console.error(
-              `Source ${next.name} of ${next.site_id} was not run: ${(error as Error).name}`,
-            );
-          }
-      };
-      await Promise.all(Array.from({ length: CONCURRENT_RUNS }, worker));
-      return ran;
-    },
+      const ran = yield* Effect.forEach(
+        due,
+        ({ site_id, name }) =>
+          // The lease ends by itself, and then the source is tried again.
+          Effect.catchCause(runScheduled(site_id, name), (cause) =>
+            Effect.as(logDefect(`Source ${name} of ${site_id} was not run`, cause), false),
+          ),
+        { concurrency: CONCURRENT_RUNS },
+      );
+      return ran.filter(Boolean).length;
+    }),
   };
-}
+  return service;
+});
+
+export const sourcesLayer = Layer.effect(Sources, make);
 
 // Object.hasOwn, because the name comes from the caller and could be "constructor".
 const sourceNamed = (manifest: Manifest, name: string) =>

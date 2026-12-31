@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { GENERATED, generate } from "../build.ts";
-import { handleConsole } from "../src/console/index.tsx";
 import { type Fixture, fixture } from "./console-fixture.ts";
+import { handleConsole } from "./promises.ts";
 import { testConfig } from "./support.ts";
 
 const ORIGIN = testConfig.appOrigin;

@@ -1,8 +1,9 @@
 /** Turns a Query into SQL. */
 import { LIMITS } from "@agent-sites/format";
+import { Effect, Result } from "effect";
 import type { Condition, Query, Scalar } from "../contracts.ts";
 import { sql } from "../db/sql.ts";
-import { SiteError } from "../errors.ts";
+import { refuse, type SiteError } from "../errors.ts";
 import type { Statement } from "../ports.ts";
 import { type DocumentRow, join } from "./documents.ts";
 import {
@@ -28,7 +29,7 @@ const PAGE_BYTES = 4_000_000;
 /** ISO 8601. Without a time zone it is UTC, as the stored times are. */
 const MOMENT = /^\d{4}(-\d\d(-\d\d(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?)?)?)?$/;
 
-const invalid = (message: string) => new SiteError("invalid", message);
+const invalid = (message: string) => refuse("invalid", message);
 
 export interface PageRow extends DocumentRow {
   sort_key: string;
@@ -45,31 +46,32 @@ export interface CompiledQuery {
 }
 
 /** `authorId` limits the result to what that author created. */
-export async function compileQuery(
+export const compileQuery = Effect.fnUntraced(function* (
   siteId: string,
   collection: string,
   query: Query,
   authorId: string | null,
-): Promise<CompiledQuery> {
+): Effect.fn.Return<CompiledQuery, SiteError> {
   const { where = {}, orderBy = "createdAt", direction = "asc", limit = 50, cursor } = query;
   if (!Number.isInteger(limit) || limit < 1 || limit > LIMITS.pageSize)
-    throw invalid(
+    return yield* invalid(
       `"limit" must be a whole number from 1 to ${LIMITS.pageSize}. Use "cursor" for more.`,
     );
   if (direction !== "asc" && direction !== "desc")
-    throw invalid(`"direction" must be "asc" or "desc".`);
+    return yield* invalid(`"direction" must be "asc" or "desc".`);
   if (typeof where !== "object" || where === null || Array.isArray(where))
-    throw invalid(`"where" must be an object such as { "day": 2, "votes": { "gte": 10 } }.`);
+    return yield* invalid(
+      `"where" must be an object such as { "day": 2, "votes": { "gte": 10 } }.`,
+    );
   const conditions = Object.entries(where);
   if (conditions.length > LIMITS.filtersPerQuery)
-    throw invalid(`"where" can name at most ${LIMITS.filtersPerQuery} fields.`);
-  checkField(orderBy);
+    return yield* invalid(`"where" can name at most ${LIMITS.filtersPerQuery} fields.`);
+  if (!isField(orderBy)) return yield* badField;
 
-  const filters = await Promise.all(
-    conditions.map(async ([field, condition]) => {
-      checkField(field);
-      return { field, comparisons: await readCondition(field, condition) };
-    }),
+  const filters = yield* Effect.forEach(conditions, ([field, condition]) =>
+    isField(field)
+      ? Effect.map(readCondition(field, condition), (comparisons) => ({ field, comparisons }))
+      : badField,
   );
 
   // `d` is the documents, or the index rows of one "equals" filter, which are far fewer. It never
@@ -111,7 +113,8 @@ export async function compileQuery(
   );
 
   const key = TIMES.has(orderBy) ? "d.sort_value" : `substr(d.sort_value, 1, ${SORT_KEY_LENGTH})`;
-  const after = cursor === undefined ? null : readCursor(cursor, orderBy, direction);
+  const after =
+    cursor === undefined ? null : yield* Effect.fromResult(readCursor(cursor, orderBy, direction));
   const past = direction === "asc" ? ">" : "<";
   return {
     // Ids first, then sizes, then contents, so that no step carries more documents than it must.
@@ -137,7 +140,7 @@ export async function compileQuery(
     limit,
     cursorAfter: (row) => writeCursor([orderBy, direction, row.sort_key, row.id]),
   };
-}
+});
 
 /**
  * The value of a field in document `d`, for each document. With `field = ? AND id = d.id` a planner
@@ -153,12 +156,16 @@ const fieldValue = (siteId: string, collection: string, field: string): Statemen
   params: [field, siteId, collection, field],
 });
 
-function checkField(field: unknown): void {
-  if (typeof field !== "string" || field.length > FIELD_NAME_LENGTH || !isStorableText(field))
-    throw invalid(
+const isField = (field: unknown): field is string =>
+  typeof field === "string" && field.length <= FIELD_NAME_LENGTH && isStorableText(field);
+
+const badField = Effect.suspend(() =>
+  Effect.fail(
+    invalid(
       `Fields in "where" and "orderBy" are names of top-level fields, at most ${FIELD_NAME_LENGTH} characters long, or "createdAt" or "updatedAt".`,
-    );
-}
+    ),
+  ),
+);
 
 interface Comparison {
   on(value: string): Statement;
@@ -175,32 +182,36 @@ const OPERATORS = new Map([
   ["lte", "<="],
 ]);
 
-function readCondition(field: string, condition: Condition): Promise<Comparison[]> {
+const readCondition = Effect.fnUntraced(function* (
+  field: string,
+  condition: Condition,
+): Effect.fn.Return<Comparison[], SiteError> {
   const time = TIMES.has(field);
   const operators: [string, unknown][] = isScalar(condition)
     ? [["eq", condition]]
     : Object.entries(condition ?? {});
-  if (operators.length === 0) throw badCondition(field);
-  return Promise.all(
-    operators.map(async ([name, operand]): Promise<Comparison> => {
+  if (operators.length === 0) return yield* badCondition(field);
+  return yield* Effect.forEach(
+    operators,
+    Effect.fnUntraced(function* ([name, operand]): Effect.fn.Return<Comparison, SiteError> {
       const isExact = name === "eq" || name === "ne" || name === "in";
-      const keyOf = async (value: unknown) => {
+      const keyOf = (value: unknown): Effect.Effect<string, SiteError> => {
         if (!isScalar(value) || (typeof value === "string" && !isStorableText(value)))
-          throw badCondition(field);
-        if (time) return momentKey(field, value);
-        return isExact ? exactKey(value) : sortKey(value);
+          return Effect.fail(badCondition(field));
+        if (time) return Effect.fromResult(momentKey(field, value));
+        return isExact ? exactKey(value) : Effect.succeed(sortKey(value));
       };
       if (name === "in") {
         if (!Array.isArray(operand) || operand.length > LIMITS.valuesPerInFilter)
-          throw invalid(
+          return yield* invalid(
             `"in" on "${field}" takes a list of at most ${LIMITS.valuesPerInFilter} values.`,
           );
-        const keys = await Promise.all(operand.map(keyOf));
+        const keys = yield* Effect.forEach(operand as unknown[], keyOf);
         return { on: (value) => isOneOf(value, keys) };
       }
       const operator = OPERATORS.get(name);
-      if (!operator) throw badCondition(field);
-      const key = await keyOf(operand);
+      if (!operator) return yield* badCondition(field);
+      const key = yield* keyOf(operand);
       return {
         on: (value) => ({
           sql: `${isExact || time ? value : `substr(${value}, 1, ${SORT_KEY_LENGTH})`} ${operator} ?`,
@@ -210,18 +221,20 @@ function readCondition(field: string, condition: Condition): Promise<Comparison[
       };
     }),
   );
-}
+});
 
 /** As times are stored: bare, and all written alike, so that their text sorts like the moments. */
-function momentKey(field: string, value: Scalar): string {
-  if (value === null) return ""; // Before all of them, as null is everywhere.
+function momentKey(field: string, value: Scalar): Result.Result<string, SiteError> {
+  if (value === null) return Result.succeed(""); // Before all of them, as null is everywhere.
   const [text = "", , , time, , , zone] = MOMENT.exec(String(value)) ?? [];
   const moment = new Date(time && !zone ? `${text}Z` : text);
   if (Number.isNaN(moment.getTime()) || typeof value !== "string")
-    throw invalid(
-      `The condition on "${field}" must be a moment, such as "2027-01-15T08:00:00Z" or "2027-01-15".`,
+    return Result.fail(
+      invalid(
+        `The condition on "${field}" must be a moment, such as "2027-01-15T08:00:00Z" or "2027-01-15".`,
+      ),
     );
-  return moment.toISOString();
+  return Result.succeed(moment.toISOString());
 }
 
 const badCondition = (field: string) =>
@@ -250,7 +263,11 @@ type Cursor = [orderBy: string, direction: string, key: string, id: string];
 const writeCursor = (cursor: Cursor) =>
   btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(cursor))));
 
-function readCursor(text: string, orderBy: string, direction: string): [string, string] {
+function readCursor(
+  text: string,
+  orderBy: string,
+  direction: string,
+): Result.Result<[string, string], SiteError> {
   let cursor: unknown;
   try {
     cursor = JSON.parse(
@@ -266,9 +283,11 @@ function readCursor(text: string, orderBy: string, direction: string): [string, 
     ID.test(cursor[3])
   ) {
     const [cursorOrder, cursorDirection, key, id] = cursor as Cursor;
-    if (cursorOrder === orderBy && cursorDirection === direction) return [key, id];
+    if (cursorOrder === orderBy && cursorDirection === direction) return Result.succeed([key, id]);
   }
-  throw invalid(
-    `"cursor" must be a "nextCursor" from the same query, with the same "orderBy" and "direction". Leave it out to start again.`,
+  return Result.fail(
+    invalid(
+      `"cursor" must be a "nextCursor" from the same query, with the same "orderBy" and "direction". Leave it out to start again.`,
+    ),
   );
 }

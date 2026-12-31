@@ -3,11 +3,10 @@
  * `vitest run packages/core/test/pages.test.ts -u`, then read what git shows.
  */
 import { expect, test } from "vitest";
-import { handleConsole } from "../src/console/index.tsx";
 import { STYLES } from "../src/console/styles.ts";
-import type { Services } from "../src/contracts.ts";
 import { type Fixture, fixture, type Scenario } from "./console-fixture.ts";
 import { Browser, post, type TestApp, testApp } from "./http-support.ts";
+import { handleConsole, type Services } from "./promises.ts";
 import { testConfig } from "./support.ts";
 
 const APP = testConfig.appOrigin;

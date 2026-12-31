@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
-import type { AgentActor, TransferService, UserActor } from "../src/contracts.ts";
-import { all, sql } from "../src/db/sql.ts";
+import type { AgentActor, UserActor } from "../src/contracts.ts";
+import { sql } from "../src/db/sql.ts";
+import { all, type TransferService } from "./promises.ts";
 import { acme, agentOf, ann, bob, eve, manifest, member, setup, start } from "./sites-support.ts";
 import { document, entry, tgz, tokenOf, unpack, withUpload } from "./transfer-support.ts";
 

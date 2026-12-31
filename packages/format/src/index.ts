@@ -19,7 +19,7 @@ export {
   MANIFEST_PATH,
 } from "./archive.ts";
 export { type DocumentSchema, schemaValidator } from "./schema.ts";
-export { TooMuchWork, Work } from "./work.ts";
+export { TooMuchWork, Work, within } from "./work.ts";
 
 export const FORMAT_VERSION = 1;
 

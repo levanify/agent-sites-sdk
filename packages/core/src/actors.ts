@@ -1,4 +1,5 @@
 import { type AgentIdentity, type Identity, roleFrom, type Share } from "@agent-access/client";
+import { Effect } from "effect";
 import {
   type Actor,
   type AgentActor,
@@ -8,7 +9,7 @@ import {
   type Scope,
   type UserActor,
 } from "./contracts.ts";
-import { SiteError } from "./errors.ts";
+import { refuse } from "./errors.ts";
 
 const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
 
@@ -80,23 +81,23 @@ export function attribute(actor: Actor, role: Role | null): Attribution {
 }
 
 /** Agents need the scope as well as the role. People and the system are not scoped. */
-export function requireScope(actor: Actor, scope: Scope): void {
-  if (actor.kind === "agent" && !actor.scopes.includes(scope))
-    throw new SiteError(
-      "forbidden",
-      `This connection does not have the "${scope}" permission. Ask the person to connect it again and allow that.`,
-      { missingScope: scope },
-    );
-}
+export const requireScope = (actor: Actor, scope: Scope) =>
+  actor.kind === "agent" && !actor.scopes.includes(scope)
+    ? Effect.fail(
+        refuse(
+          "forbidden",
+          `This connection does not have the "${scope}" permission. Ask the person to connect it again and allow that.`,
+          { missingScope: scope },
+        ),
+      )
+    : Effect.void;
 
 /** For actions that change who can see a site or what it can reach. */
-export function requirePerson(
-  actor: Actor,
-  what: string,
-  consoleUrl: string,
-): asserts actor is Extract<Actor, { kind: "user" }> {
-  if (actor.kind !== "user")
-    throw new SiteError("forbidden", `Only a person can ${what}. Ask them to open ${consoleUrl}`, {
-      consoleUrl,
-    });
-}
+export const requirePerson = (actor: Actor, what: string, consoleUrl: string) =>
+  actor.kind === "user"
+    ? Effect.succeed(actor)
+    : Effect.fail(
+        refuse("forbidden", `Only a person can ${what}. Ask them to open ${consoleUrl}`, {
+          consoleUrl,
+        }),
+      );

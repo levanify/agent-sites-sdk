@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { FileChange, FileEntry, SiteWithRole, Version } from "../../contracts.ts";
-import { SiteError } from "../../errors.ts";
+import { refuse } from "../../errors.ts";
 import { find } from "../../search.ts";
 import { type Call, openSite, READ, siteInput, tool } from "../tool.ts";
 
@@ -24,7 +24,7 @@ export function fileContent({ path, content, encoding }: z.output<typeof fileInp
   try {
     return Uint8Array.from(atob(content), (char) => char.charCodeAt(0));
   } catch {
-    throw new SiteError("invalid", `The content of ${path} is not valid base64.`);
+    throw refuse("invalid", `The content of ${path} is not valid base64.`);
   }
 }
 
@@ -50,7 +50,7 @@ const changeInput = z.strictObject({
 
 function toChange({ path, content, encoding, edits, ...rest }: z.output<typeof changeInput>) {
   if ([content, edits, rest.delete].filter((part) => part !== undefined).length !== 1)
-    throw new SiteError("invalid", `Give ${path} exactly one of content, edits or delete.`);
+    throw refuse("invalid", `Give ${path} exactly one of content, edits or delete.`);
   if (content !== undefined)
     return { path, content: fileContent({ path, content, encoding }) } satisfies FileChange;
   if (edits)
@@ -127,7 +127,7 @@ function choose(version: Version, paths: string[] | undefined): [string, FileEnt
   return paths.map((path) => {
     const entry = version.files[path];
     if (!entry)
-      throw new SiteError("not_found", `There is no file "${path}" in version ${version.number}.`);
+      throw refuse("not_found", `There is no file "${path}" in version ${version.number}.`);
     return [path, entry];
   });
 }

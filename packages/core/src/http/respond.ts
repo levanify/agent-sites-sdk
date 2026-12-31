@@ -1,8 +1,8 @@
 /** Small pieces every route shares: pages, JSON, errors, redirects, cookies and body limits. */
 import { html } from "hono/html";
-import { expected, SiteError } from "../errors.ts";
+import { expected, refuse } from "../errors.ts";
 import { newId } from "../ids.ts";
-import type { Config } from "../ports.ts";
+import type { Config } from "../promises.ts";
 
 export function siteOrigin(config: Config, slug: string, draft: boolean): string {
   const { protocol } = new URL(config.appOrigin);
@@ -151,7 +151,7 @@ export async function failure(request: Request, error: unknown, api: boolean): P
 export function limitBody(request: Request, maxBytes: number): Request {
   if (!request.body) return request;
   const tooLarge = () =>
-    new SiteError(
+    refuse(
       "limit",
       `The request body is larger than ${Math.floor(maxBytes / 1_048_576)} MB. Send less at a time.`,
     );
@@ -181,7 +181,7 @@ export function limitBody(request: Request, maxBytes: number): Request {
 export function requireSameOrigin(request: Request, origin: string): void {
   const site = request.headers.get("sec-fetch-site");
   if (request.headers.get("origin") !== origin || (site !== null && site !== "same-origin"))
-    throw new SiteError("forbidden", "This request must come from a page on the same site.");
+    throw refuse("forbidden", "This request must come from a page on the same site.");
 }
 
 /** `__Host-` makes browsers refuse the cookie if a sibling site tries to set it. Needs https. */

@@ -2,8 +2,8 @@
 
 import { asUser, atLeast, roleIn } from "../actors.ts";
 import type { Site, UserActor } from "../contracts.ts";
-import type { Context } from "../platform.ts";
-import { isPublic } from "../sites/access.ts";
+import type { Context } from "../promises.ts";
+import { isPublic } from "../promises.ts";
 import { page, redirect, requireSameOrigin, returnPath, siteOrigin } from "./respond.ts";
 
 /** Who may open the pages of a site. The draft is for those who make it. */

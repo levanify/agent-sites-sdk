@@ -2,7 +2,9 @@
  * Acting for somebody later, without their request: a session on a site, or a link made for a shell.
  * What is stored says who, and what they may do then is asked again.
  */
-import type { Identity, People } from "@agent-access/client";
+import type { Identity } from "@agent-access/client";
+import { Effect } from "effect";
+import type { PeopleService } from "./people.ts";
 
 type Kept =
   | { id: string; signedOutAt: string | null }
@@ -12,7 +14,7 @@ type Kept =
 /** As long as such an app's own word is good for. */
 const SNAPSHOT_MS = 60 * 60 * 1000;
 
-export function keep(people: People, identity: Identity, now: Date): string {
+export function keep(people: Pick<PeopleService, "kind">, identity: Identity, now: Date): string {
   const kept: Kept =
     people.kind === "host"
       ? { identity, until: new Date(now.getTime() + SNAPSHOT_MS).toISOString() }
@@ -21,9 +23,9 @@ export function keep(people: People, identity: Identity, now: Date): string {
 }
 
 /** Null for somebody who was removed, or has signed out everywhere since. */
-export async function recall(people: People, text: string, now: Date): Promise<Identity | null> {
+export const recall = Effect.fnUntraced(function* (people: PeopleService, text: string, now: Date) {
   const kept = JSON.parse(text) as Kept;
   if ("identity" in kept) return kept.until > now.toISOString() ? kept.identity : null;
-  const identity = await people.identity(kept.id);
+  const identity = yield* people.identity(kept.id);
   return (identity?.signedOutAt ?? "") <= (kept.signedOutAt ?? "") ? identity : null;
-}
+});

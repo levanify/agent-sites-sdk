@@ -1,8 +1,8 @@
 /** The web console: every page on the app origin that is not sign-in, MCP or a transfer. */
 import { asUser } from "../actors.ts";
-import { expected, SiteError } from "../errors.ts";
+import { expected, isSiteError, refuse } from "../errors.ts";
 import { requireSameOrigin } from "../http/respond.ts";
-import type { Context } from "../platform.ts";
+import type { Context } from "../promises.ts";
 import { SHARE_JS } from "./generated/share.ts";
 import { errorPage, type PageUser, SHARE_SCRIPT } from "./layout.tsx";
 import { connectPage } from "./pages/connect.tsx";
@@ -51,7 +51,7 @@ export async function handleConsole(context: Context, request: Request): Promise
     const { name, email } = identity.person;
     viewer = { name, email, isAdmin: identity.organizations.some(({ role }) => role === "admin") };
     const page = route(path);
-    if (!page) throw new SiteError("not_found", "There is no page at this address.");
+    if (!page) throw refuse("not_found", "There is no page at this address.");
     return await page(
       { services, config, people, now: ports.now(), url, user, viewer },
       posted ? await readForm(request) : null,
@@ -71,7 +71,7 @@ async function readForm(request: Request): Promise<FormData> {
   try {
     return await request.formData();
   } catch (error) {
-    if (error instanceof SiteError) throw error;
-    throw new SiteError("invalid", "This form arrived damaged. Go back and send it again.");
+    if (isSiteError(error)) throw error;
+    throw refuse("invalid", "This form arrived damaged. Go back and send it again.");
   }
 }

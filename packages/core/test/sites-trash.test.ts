@@ -1,7 +1,7 @@
 import { Manifest } from "@agent-sites/format";
 import { describe, expect, test, vi } from "vitest";
-import { all, sql } from "../src/db/sql.ts";
-import { purgeTrash } from "../src/sites/index.ts";
+import { sql } from "../src/db/sql.ts";
+import { all, purgeTrash } from "./promises.ts";
 import { ann, bob, eve, manifest, setup } from "./sites-support.ts";
 import { entry, tgz, tokenOf } from "./transfer-support.ts";
 

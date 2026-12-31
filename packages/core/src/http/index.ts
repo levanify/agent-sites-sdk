@@ -4,9 +4,9 @@ import { LIMITS } from "@agent-sites/format";
 import { asAgent, asUser } from "../actors.ts";
 import { handleConsole } from "../console/index.tsx";
 import { ROLES } from "../contracts.ts";
-import { outcomeOf, SiteError } from "../errors.ts";
+import { outcomeOf, refuse } from "../errors.ts";
 import { handleMcp } from "../mcp/index.ts";
-import type { Context } from "../platform.ts";
+import type { Context } from "../promises.ts";
 import { consoleUrl } from "../sites/access.ts";
 import { handleOpen } from "./open.ts";
 import { failure, json, limitBody, methodNotAllowed, notFoundPage } from "./respond.ts";
@@ -109,11 +109,11 @@ async function handleSharing(
   siteId: string,
 ): Promise<Response> {
   const identity = await people.who(request);
-  if (!identity) throw new SiteError("unauthorized", "Reload the page to sign in.");
+  if (!identity) throw refuse("unauthorized", "Reload the page to sign in.");
   const user = asUser(identity);
   const site = await services.sites.get(user, siteId);
   if (!site.organization)
-    throw new SiteError("forbidden", "This site is yours alone, so it cannot be shared.");
+    throw refuse("forbidden", "This site is yours alone, so it cannot be shared.");
   return answerSharing(people, request, identity, {
     name: site.name,
     url: consoleUrl(config, site.id),

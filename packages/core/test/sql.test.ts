@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { all, GuardFailed, guard, sql } from "../src/db/sql.ts";
+import { GuardFailed, guard, sql } from "../src/db/sql.ts";
+import { all } from "./promises.ts";
 import { testPorts } from "./support.ts";
 
 test("a failed guard undoes the whole batch; a passing one leaves no trace", async () => {

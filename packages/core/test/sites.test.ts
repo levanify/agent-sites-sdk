@@ -2,9 +2,9 @@ import { LIMITS } from "@agent-sites/format";
 import { describe, expect, test } from "vitest";
 import { asAgent } from "../src/actors.ts";
 import type { SiteWithRole } from "../src/contracts.ts";
-import { all, sql } from "../src/db/sql.ts";
-import { isPublic } from "../src/sites/access.ts";
+import { sql } from "../src/db/sql.ts";
 import { actor } from "./crowd.ts";
+import { all, isPublic } from "./promises.ts";
 import { acme, agentOf, ann, bob, eve, gus, manifest, member, setup } from "./sites-support.ts";
 
 const ids = (sites: SiteWithRole[]) => sites.map((site) => site.id);

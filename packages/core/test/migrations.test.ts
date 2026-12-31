@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { MIGRATIONS, migrate, type Schema } from "../src/db/schema.ts";
-import { all, sql } from "../src/db/sql.ts";
-import { hashBytes } from "../src/ids.ts";
+import { MIGRATIONS, type Schema } from "../src/db/schema.ts";
+import { sql } from "../src/db/sql.ts";
+import { all, hashBytes, migrate } from "./promises.ts";
 import { memorySql } from "./support.ts";
 
 /** Steps that servers out there have applied, by the first characters of their SHA-256. */

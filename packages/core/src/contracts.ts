@@ -5,6 +5,11 @@
  */
 import type { Identity, Principal, Share } from "@agent-access/client";
 import type { AccessLevel, ArchivedDocument, Manifest, Origin } from "@agent-sites/format";
+import { Context, type Effect, type Stream } from "effect";
+import type { SiteError } from "./errors.ts";
+
+/** What a service gives back. It can refuse; whatever else goes wrong is a defect. */
+export type Answer<A> = Effect.Effect<A, SiteError>;
 
 // ---------------------------------------------------------------------------------------------
 // Who is acting
@@ -144,29 +149,29 @@ export interface NewSite {
 }
 
 export interface SitesService {
-  list(actor: Actor): Promise<SiteWithRole[]>;
-  /** By id or slug. Throws `not_found` for both missing and not permitted. Needs `minimum`, default viewer. */
-  get(actor: Actor, idOrSlug: string, minimum?: Role): Promise<SiteWithRole>;
+  list(actor: Actor): Answer<SiteWithRole[]>;
+  /** By id or slug. Fails with `not_found` for both missing and not permitted. Needs `minimum`, default viewer. */
+  get(actor: Actor, idOrSlug: string, minimum?: Role): Answer<SiteWithRole>;
   /** In `organization`, which someone in several has to choose. An agent makes sites where it works. */
-  create(actor: Actor, input: NewSite & { slug?: string }): Promise<SiteWithRole>;
+  create(actor: Actor, input: NewSite & { slug?: string }): Answer<SiteWithRole>;
   rename(
     actor: Actor,
     siteId: string,
     input: { name?: string; slug?: string },
-  ): Promise<SiteWithRole>;
+  ): Answer<SiteWithRole>;
   /** Moves to trash: stops serving at once, can be restored for 30 days. Owner only. */
-  trash(actor: Actor, siteId: string): Promise<void>;
-  restore(actor: Actor, siteId: string): Promise<SiteWithRole>;
-  listTrash(actor: Actor): Promise<SiteWithRole[]>;
+  trash(actor: Actor, siteId: string): Answer<void>;
+  restore(actor: Actor, siteId: string): Answer<SiteWithRole>;
+  listTrash(actor: Actor): Answer<SiteWithRole[]>;
 
   /**
    * A version this person may read, by default the newest one. Editors may read any. Everyone else
    * gets the live one, without site.json: it names the site's sources and their addresses.
    */
-  readVersion(site: SiteWithRole, number?: number): Promise<Version>;
-  history(actor: Actor, siteId: string): Promise<VersionSummary[]>;
+  readVersion(site: SiteWithRole, number?: number): Answer<Version>;
+  history(actor: Actor, siteId: string): Answer<VersionSummary[]>;
   /**
-   * Make a new draft version from `baseVersion`. Throws `conflict` with `{ currentVersion }` when
+   * Make a new draft version from `baseVersion`. Fails with `conflict` with `{ currentVersion }` when
    * someone else committed first. `replaceAll` drops files that are not in `changes`.
    * The result must contain a valid site.json.
    */
@@ -174,7 +179,7 @@ export interface SitesService {
     actor: Actor,
     siteId: string,
     input: { baseVersion: number; changes: FileChange[]; message: string; replaceAll?: boolean },
-  ): Promise<Version>;
+  ): Answer<Version>;
   /** Point visitors at a version; an older one is a rollback. Data is not rolled back. */
   approvePublication(
     actor: UserActor,
@@ -182,28 +187,28 @@ export interface SitesService {
     draft: number,
     live: number | null,
     address: string,
-  ): Promise<void>;
+  ): Answer<void>;
   publish(
     actor: Actor,
     siteId: string,
     version: number,
     expected?: { draft: number; live: number | null },
-  ): Promise<PublishResult>;
+  ): Answer<PublishResult>;
 
-  // People only: these throw `forbidden` for agents, whatever their scopes.
+  // People only: these fail with `forbidden` for agents, whatever their scopes.
   /**
    * Give a principal a role, or change it. Only an owner can, one owner always remains, and `everyone`
    * needs the permission of the organization.
    */
-  share(actor: Actor, siteId: string, share: Share): Promise<void>;
-  unshare(actor: Actor, siteId: string, principal: Principal): Promise<void>;
-  setHostApproval(actor: Actor, siteId: string, host: string, approved: boolean): Promise<void>;
+  share(actor: Actor, siteId: string, share: Share): Answer<void>;
+  unshare(actor: Actor, siteId: string, principal: Principal): Answer<void>;
+  setHostApproval(actor: Actor, siteId: string, host: string, approved: boolean): Answer<void>;
 
   /** Without reports, which only the organization's admins see. */
-  activity(actor: Actor, siteId: string): Promise<ActivityEntry[]>;
+  activity(actor: Actor, siteId: string): Answer<ActivityEntry[]>;
   /** Reports about public sites, newest first: at most 5 for each site and 200 in all. For the
    * admins of the organization a site belongs to. */
-  reports(actor: UserActor): Promise<Report[]>;
+  reports(actor: UserActor): Answer<Report[]>;
 
   unchecked: UncheckedSites;
 }
@@ -214,18 +219,18 @@ export interface SitesService {
  */
 export interface UncheckedSites {
   /** Null when missing or trashed. */
-  find(idOrSlug: string): Promise<Site | null>;
+  find(idOrSlug: string): Answer<Site | null>;
   /** Any version, drafts included. To show one to a person, use `readVersion`. */
-  version(siteId: string, number: number): Promise<Version>;
-  readFile(siteId: string, entry: FileEntry): Promise<Uint8Array>;
-  approvedHosts(siteId: string): Promise<string[]>;
+  version(siteId: string, number: number): Answer<Version>;
+  readFile(siteId: string, entry: FileEntry): Answer<Uint8Array>;
+  approvedHosts(siteId: string): Answer<string[]>;
   /** Appends to the activity log. What changes a table logs in the same batch, with `logged`. */
   record<Action extends ActivityAction>(
     siteId: string,
     actor: Actor,
     action: Action,
     detail: ActivityDetails[Action],
-  ): Promise<void>;
+  ): Answer<void>;
 }
 
 /**
@@ -357,15 +362,15 @@ export interface CollectionStats {
 
 export interface DataService {
   /** Same `not_found` for "does not exist" and "you may not see it". */
-  get(ctx: DataContext, collection: string, id: string): Promise<Document>;
-  query(ctx: DataContext, collection: string, query: Query): Promise<Page>;
+  get(ctx: DataContext, collection: string, id: string): Answer<Document>;
+  query(ctx: DataContext, collection: string, query: Query): Answer<Page>;
   /** All or nothing, in order. Returns the documents after the write; null for deletes. */
-  write(ctx: DataContext, writes: Write[]): Promise<(Document | null)[]>;
+  write(ctx: DataContext, writes: Write[]): Answer<(Document | null)[]>;
   /** A number that changes on every write to the collection. Pages poll it cheaply. */
-  revision(ctx: DataContext, collection: string): Promise<number>;
-  stats(ctx: DataContext): Promise<CollectionStats[]>;
+  revision(ctx: DataContext, collection: string): Answer<number>;
+  stats(ctx: DataContext): Answer<CollectionStats[]>;
   /** Editors only. Everything, in id order. */
-  exportAll(ctx: DataContext, collection: string): AsyncIterable<ArchivedDocument>;
+  exportAll(ctx: DataContext, collection: string): Stream.Stream<ArchivedDocument, SiteError>;
   /**
    * Owner only. Replaces the collection, all or nothing. Keeps ids and times; origin becomes
    * `import`. Reads `documents` a few at a time, so they need not all be in memory. Accepts
@@ -374,8 +379,8 @@ export interface DataService {
   importAll(
     ctx: DataContext,
     collection: string,
-    documents: Iterable<ArchivedDocument> | AsyncIterable<ArchivedDocument>,
-  ): Promise<void>;
+    documents: Stream.Stream<ArchivedDocument, SiteError>,
+  ): Answer<void>;
 }
 
 /** Shared by the data service and anything that explains access. In src/data/access.ts. */
@@ -408,20 +413,20 @@ export interface SecretSummary {
 
 export interface SourcesService {
   /** Run one now, from the live manifest or, if never published, the draft. Editors and up. */
-  refresh(actor: Actor, siteId: string, source: string): Promise<SourceStatus>;
+  refresh(actor: Actor, siteId: string, source: string): Answer<SourceStatus>;
   /** Editors and up. */
-  status(actor: Actor, siteId: string): Promise<SourceStatus[]>;
+  status(actor: Actor, siteId: string): Answer<SourceStatus[]>;
   /** One tick. Claims due sources with a lease, so two servers never run the same one at once. */
-  runDue(): Promise<number>;
+  runDue(): Effect.Effect<number>;
 
   // Secrets. Owner only, people only. There is no way to read a value back.
-  listSecrets(actor: Actor, siteId: string): Promise<SecretSummary[]>;
+  listSecrets(actor: Actor, siteId: string): Answer<SecretSummary[]>;
   setSecret(
     actor: Actor,
     siteId: string,
     input: { name: string; host: string; value: string },
-  ): Promise<void>;
-  deleteSecret(actor: Actor, siteId: string, name: string): Promise<void>;
+  ): Answer<void>;
+  deleteSecret(actor: Actor, siteId: string, name: string): Answer<void>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -433,26 +438,26 @@ export interface TransferService {
     actor: AgentActor | UserActor,
     siteId: string,
     input: { baseVersion: number; mode: "merge" | "replace"; message: string },
-  ): Promise<{ url: string; expiresAt: string }>;
+  ): Answer<{ url: string; expiresAt: string }>;
   /** Link to a .tar.gz in the archive layout. 15 minutes. `includeData` needs editor. */
   createDownload(
     actor: AgentActor | UserActor,
     siteId: string,
     input: { version?: number | undefined; includeData: boolean },
-  ): Promise<{ url: string; expiresAt: string }>;
+  ): Answer<{ url: string; expiresAt: string }>;
   /**
    * Accepts a .tar.gz of a plain folder or of an export. Data in an export is ignored here.
    * The body is read only once the link has proved good, so strangers cannot make us buffer it.
    */
-  receiveUpload(token: string, readBody: () => Promise<Uint8Array>): Promise<Version>;
-  sendDownload(token: string): Promise<Response>;
+  receiveUpload(token: string, readBody: Answer<Uint8Array>): Answer<Version>;
+  sendDownload(token: string): Answer<Response>;
   /** New site from an export, data included. */
   importSite(
     actor: UserActor | AgentActor,
     archive: Uint8Array,
     /** Without a name it keeps the one it had. */
     input: Partial<NewSite>,
-  ): Promise<SiteWithRole>;
+  ): Answer<SiteWithRole>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -461,20 +466,26 @@ export interface TransferService {
 /** Hands a console session to a site's own origin, which cannot see the console's cookie. */
 export interface SiteSessions {
   /** One-use code, 60 seconds, bound to this person and site. */
-  createCode(user: UserActor, siteId: string): Promise<string>;
+  createCode(user: UserActor, siteId: string): Answer<string>;
   /** Exchange it for a session token that only works on that site, for 7 days. */
-  redeem(siteId: string, code: string): Promise<string | null>;
+  redeem(siteId: string, code: string): Answer<string | null>;
   /** Looks the person up again each time, so whoever was removed or signed out everywhere is out. */
-  user(siteId: string, token: string): Promise<UserActor | null>;
-  end(siteId: string, token: string): Promise<void>;
+  user(siteId: string, token: string): Answer<UserActor | null>;
+  end(siteId: string, token: string): Answer<void>;
 }
 
 // ---------------------------------------------------------------------------------------------
 
-export interface Services {
-  sessions: SiteSessions;
-  sites: SitesService;
-  data: DataService;
-  sources: SourcesService;
-  transfer: TransferService;
-}
+export class Sessions extends Context.Service<Sessions, SiteSessions>()(
+  "@agent-sites/core/Sessions",
+) {}
+export class Sites extends Context.Service<Sites, SitesService>()("@agent-sites/core/Sites") {}
+export class Data extends Context.Service<Data, DataService>()("@agent-sites/core/Data") {}
+export class Sources extends Context.Service<Sources, SourcesService>()(
+  "@agent-sites/core/Sources",
+) {}
+export class Transfer extends Context.Service<Transfer, TransferService>()(
+  "@agent-sites/core/Transfer",
+) {}
+
+export type Services = Sessions | Sites | Data | Sources | Transfer;

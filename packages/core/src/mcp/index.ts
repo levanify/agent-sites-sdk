@@ -8,7 +8,7 @@ import {
 } from "@modelcontextprotocol/server";
 import packageJson from "../../package.json" with { type: "json" };
 import { asAgent } from "../actors.ts";
-import type { Context } from "../platform.ts";
+import type { Context } from "../promises.ts";
 import { INSTRUCTIONS } from "./guide.ts";
 import type { Call } from "./tool.ts";
 import { dataTools } from "./tools/data.ts";

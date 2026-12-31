@@ -1,11 +1,11 @@
 /** `/_sites/data`: documents for the page's own scripts. The data service applies the rules. */
 import { LIMITS, type Manifest } from "@agent-sites/format";
 import { z } from "zod";
-import type { Actor, DataContext, DataService, Document } from "../contracts.ts";
-import { withinLimits } from "../data/limits.ts";
-import { SiteError } from "../errors.ts";
-import { hashToken, newToken } from "../ids.ts";
+import type { Actor, DataContext, Document } from "../contracts.ts";
+import { refuse } from "../errors.ts";
+import { newToken } from "../ids.ts";
 import { networkOf } from "../network.ts";
+import { type DataService, hashToken, withinLimits } from "../promises.ts";
 import {
   cookieName,
   json,
@@ -70,12 +70,12 @@ function parse<T>(schema: z.ZodType<T>, text: string, what: string): T {
   try {
     value = JSON.parse(text);
   } catch {
-    throw new SiteError("invalid", `${what} is not valid JSON.`);
+    throw refuse("invalid", `${what} is not valid JSON.`);
   }
   const result = schema.safeParse(value);
   if (result.success) return result.data;
   const issue = result.error.issues[0] as z.core.$ZodIssue;
-  throw new SiteError(
+  throw refuse(
     "invalid",
     `${what}${issue.path.length ? ` at ${issue.path.join(".")}` : ""}: ${issue.message}`,
   );
@@ -106,10 +106,7 @@ export async function readData(service: DataService, ctx: DataContext, url: URL)
     .split("/")
     .map(decode);
   if (!collection || id === "" || rest.length)
-    throw new SiteError(
-      "not_found",
-      "Use /_sites/data/{collection} or /_sites/data/{collection}/{id}.",
-    );
+    throw refuse("not_found", "Use /_sites/data/{collection} or /_sites/data/{collection}/{id}.");
   if (id !== undefined) return forPage(ctx.membership, await service.get(ctx, collection, id));
   if (url.searchParams.has("revision"))
     return { revision: await service.revision(ctx, collection) };
@@ -126,7 +123,7 @@ async function write(visit: Visit, context: (actor: Actor) => DataContext): Prom
   // A JSON body and a matching Origin: no other origin can send both without asking us first.
   requireSameOrigin(request, origin);
   if (!/^application\/json\s*(;|$)/i.test(request.headers.get("content-type") ?? ""))
-    throw new SiteError("invalid", "Send the writes with Content-Type: application/json.");
+    throw refuse("invalid", "Send the writes with Content-Type: application/json.");
   const { writes } = parse(WritesInput, await request.text(), "The request body");
 
   const { actor, newCookie } = user ? { actor: user } : await visitor(visit);
@@ -174,7 +171,7 @@ function decode(segment: string): string {
   try {
     return decodeURIComponent(segment);
   } catch {
-    throw new SiteError("invalid", "The address is not correctly encoded.");
+    throw refuse("invalid", "The address is not correctly encoded.");
   }
 }
 

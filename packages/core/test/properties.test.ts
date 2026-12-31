@@ -5,7 +5,7 @@
 import * as fc from "fast-check";
 import { expect, test } from "vitest";
 import type { Actor, Role, UserActor } from "../src/contracts.ts";
-import { SiteError } from "../src/errors.ts";
+import { isSiteError } from "../src/errors.ts";
 import { agentOf, ann, bob, eve, gus, member, setup } from "./sites-support.ts";
 
 const runs = { numRuns: Number(process.env.RUNS ?? 40) };
@@ -83,7 +83,7 @@ const done = (work: Promise<unknown>) =>
   work.then(
     () => true,
     (error) => {
-      if (error instanceof SiteError) return false;
+      if (isSiteError(error)) return false;
       throw error;
     },
   );
