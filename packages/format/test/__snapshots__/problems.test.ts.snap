@@ -1,0 +1,1282 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`every field says what is wrong with it 1`] = `
+{
+  "$schema = """: "fine",
+  "$schema = "Not a name"": "fine",
+  "$schema = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": "fine",
+  "$schema = 0": [
+    "site.json at $schema: Invalid input: expected string, received number",
+  ],
+  "$schema = 1.5": [
+    "site.json at $schema: Invalid input: expected string, received number",
+  ],
+  "$schema = [1]": [
+    "site.json at $schema: Invalid input: expected string, received array",
+  ],
+  "$schema = []": [
+    "site.json at $schema: Invalid input: expected string, received array",
+  ],
+  "$schema = left out": "fine",
+  "$schema = null": [
+    "site.json at $schema: Invalid input: expected string, received null",
+  ],
+  "$schema = true": [
+    "site.json at $schema: Invalid input: expected string, received boolean",
+  ],
+  "$schema = {"Not a name":{}}": [
+    "site.json at $schema: Invalid input: expected string, received object",
+  ],
+  "$schema = {"a":1}": [
+    "site.json at $schema: Invalid input: expected string, received object",
+  ],
+  "$schema = {}": [
+    "site.json at $schema: Invalid input: expected string, received object",
+  ],
+  "all of it = """: [
+    "site.json : Invalid input: expected object, received string",
+  ],
+  "all of it = "Not a name"": [
+    "site.json : Invalid input: expected object, received string",
+  ],
+  "all of it = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json : Invalid input: expected object, received string",
+  ],
+  "all of it = 0": [
+    "site.json : Invalid input: expected object, received number",
+  ],
+  "all of it = 1.5": [
+    "site.json : Invalid input: expected object, received number",
+  ],
+  "all of it = [1]": [
+    "site.json : Invalid input: expected object, received array",
+  ],
+  "all of it = []": [
+    "site.json : Invalid input: expected object, received array",
+  ],
+  "all of it = left out": [
+    "site.json : Invalid input: expected object, received null",
+  ],
+  "all of it = null": [
+    "site.json : Invalid input: expected object, received null",
+  ],
+  "all of it = true": [
+    "site.json : Invalid input: expected object, received boolean",
+  ],
+  "all of it = {"Not a name":{}}": [
+    "site.json at format: Invalid input: expected 1",
+    "site.json at name: Invalid input: expected string, received undefined",
+    "site.json : Unrecognized key: "Not a name"",
+  ],
+  "all of it = {"a":1}": [
+    "site.json at format: Invalid input: expected 1",
+    "site.json at name: Invalid input: expected string, received undefined",
+    "site.json : Unrecognized key: "a"",
+  ],
+  "all of it = {}": [
+    "site.json at format: Invalid input: expected 1",
+    "site.json at name: Invalid input: expected string, received undefined",
+  ],
+  "collections = """: [
+    "site.json at collections: Invalid input: expected record, received string",
+  ],
+  "collections = "Not a name"": [
+    "site.json at collections: Invalid input: expected record, received string",
+  ],
+  "collections = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at collections: Invalid input: expected record, received string",
+  ],
+  "collections = 0": [
+    "site.json at collections: Invalid input: expected record, received number",
+  ],
+  "collections = 1.5": [
+    "site.json at collections: Invalid input: expected record, received number",
+  ],
+  "collections = [1]": [
+    "site.json at collections: Invalid input: expected record, received array",
+  ],
+  "collections = []": [
+    "site.json at collections: Invalid input: expected record, received array",
+  ],
+  "collections = left out": [
+    "site.json at sources.weather.into: collection "stops" is not declared in "collections"",
+  ],
+  "collections = null": [
+    "site.json at collections: Invalid input: expected record, received null",
+  ],
+  "collections = true": [
+    "site.json at collections: Invalid input: expected record, received boolean",
+  ],
+  "collections = {"Not a name":{}}": [
+    "site.json at collections.Not a name: Invalid key in record",
+  ],
+  "collections = {"a":1}": [
+    "site.json at collections.a: Invalid input: expected object, received number",
+  ],
+  "collections = {}": [
+    "site.json at sources.weather.into: collection "stops" is not declared in "collections"",
+  ],
+  "collections.stops = """: [
+    "site.json at collections.stops: Invalid input: expected object, received string",
+  ],
+  "collections.stops = "Not a name"": [
+    "site.json at collections.stops: Invalid input: expected object, received string",
+  ],
+  "collections.stops = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at collections.stops: Invalid input: expected object, received string",
+  ],
+  "collections.stops = 0": [
+    "site.json at collections.stops: Invalid input: expected object, received number",
+  ],
+  "collections.stops = 1.5": [
+    "site.json at collections.stops: Invalid input: expected object, received number",
+  ],
+  "collections.stops = [1]": [
+    "site.json at collections.stops: Invalid input: expected object, received array",
+  ],
+  "collections.stops = []": [
+    "site.json at collections.stops: Invalid input: expected object, received array",
+  ],
+  "collections.stops = left out": [
+    "site.json at sources.weather.into: collection "stops" is not declared in "collections"",
+  ],
+  "collections.stops = null": [
+    "site.json at collections.stops: Invalid input: expected object, received null",
+  ],
+  "collections.stops = true": [
+    "site.json at collections.stops: Invalid input: expected object, received boolean",
+  ],
+  "collections.stops = {"Not a name":{}}": [
+    "site.json at collections.stops: Unrecognized key: "Not a name"",
+  ],
+  "collections.stops = {"a":1}": [
+    "site.json at collections.stops: Unrecognized key: "a"",
+  ],
+  "collections.stops = {}": "fine",
+  "collections.stops.access = """: [
+    "site.json at collections.stops.access: Invalid input: expected object, received string",
+  ],
+  "collections.stops.access = "Not a name"": [
+    "site.json at collections.stops.access: Invalid input: expected object, received string",
+  ],
+  "collections.stops.access = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at collections.stops.access: Invalid input: expected object, received string",
+  ],
+  "collections.stops.access = 0": [
+    "site.json at collections.stops.access: Invalid input: expected object, received number",
+  ],
+  "collections.stops.access = 1.5": [
+    "site.json at collections.stops.access: Invalid input: expected object, received number",
+  ],
+  "collections.stops.access = [1]": [
+    "site.json at collections.stops.access: Invalid input: expected object, received array",
+  ],
+  "collections.stops.access = []": [
+    "site.json at collections.stops.access: Invalid input: expected object, received array",
+  ],
+  "collections.stops.access = left out": "fine",
+  "collections.stops.access = null": [
+    "site.json at collections.stops.access: Invalid input: expected object, received null",
+  ],
+  "collections.stops.access = true": [
+    "site.json at collections.stops.access: Invalid input: expected object, received boolean",
+  ],
+  "collections.stops.access = {"Not a name":{}}": [
+    "site.json at collections.stops.access: Unrecognized key: "Not a name"",
+  ],
+  "collections.stops.access = {"a":1}": [
+    "site.json at collections.stops.access: Unrecognized key: "a"",
+  ],
+  "collections.stops.access = {}": "fine",
+  "collections.stops.access.create = """: [
+    "site.json at collections.stops.access.create: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.create = "Not a name"": [
+    "site.json at collections.stops.access.create: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.create = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at collections.stops.access.create: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.create = 0": [
+    "site.json at collections.stops.access.create: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.create = 1.5": [
+    "site.json at collections.stops.access.create: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.create = [1]": [
+    "site.json at collections.stops.access.create: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.create = []": [
+    "site.json at collections.stops.access.create: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.create = left out": "fine",
+  "collections.stops.access.create = null": [
+    "site.json at collections.stops.access.create: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.create = true": [
+    "site.json at collections.stops.access.create: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.create = {"Not a name":{}}": [
+    "site.json at collections.stops.access.create: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.create = {"a":1}": [
+    "site.json at collections.stops.access.create: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.create = {}": [
+    "site.json at collections.stops.access.create: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.delete = """: [
+    "site.json at collections.stops.access.delete: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.delete = "Not a name"": [
+    "site.json at collections.stops.access.delete: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.delete = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at collections.stops.access.delete: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.delete = 0": [
+    "site.json at collections.stops.access.delete: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.delete = 1.5": [
+    "site.json at collections.stops.access.delete: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.delete = [1]": [
+    "site.json at collections.stops.access.delete: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.delete = []": [
+    "site.json at collections.stops.access.delete: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.delete = left out": "fine",
+  "collections.stops.access.delete = null": [
+    "site.json at collections.stops.access.delete: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.delete = true": [
+    "site.json at collections.stops.access.delete: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.delete = {"Not a name":{}}": [
+    "site.json at collections.stops.access.delete: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.delete = {"a":1}": [
+    "site.json at collections.stops.access.delete: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.delete = {}": [
+    "site.json at collections.stops.access.delete: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.read = """: [
+    "site.json at collections.stops.access.read: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.read = "Not a name"": [
+    "site.json at collections.stops.access.read: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.read = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at collections.stops.access.read: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.read = 0": [
+    "site.json at collections.stops.access.read: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.read = 1.5": [
+    "site.json at collections.stops.access.read: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.read = [1]": [
+    "site.json at collections.stops.access.read: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.read = []": [
+    "site.json at collections.stops.access.read: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.read = left out": "fine",
+  "collections.stops.access.read = null": [
+    "site.json at collections.stops.access.read: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.read = true": [
+    "site.json at collections.stops.access.read: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.read = {"Not a name":{}}": [
+    "site.json at collections.stops.access.read: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.read = {"a":1}": [
+    "site.json at collections.stops.access.read: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.read = {}": [
+    "site.json at collections.stops.access.read: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.update = """: [
+    "site.json at collections.stops.access.update: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.update = "Not a name"": [
+    "site.json at collections.stops.access.update: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.update = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at collections.stops.access.update: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.update = 0": [
+    "site.json at collections.stops.access.update: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.update = 1.5": [
+    "site.json at collections.stops.access.update: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.update = [1]": [
+    "site.json at collections.stops.access.update: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.update = []": [
+    "site.json at collections.stops.access.update: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.update = left out": "fine",
+  "collections.stops.access.update = null": [
+    "site.json at collections.stops.access.update: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.update = true": [
+    "site.json at collections.stops.access.update: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.update = {"Not a name":{}}": [
+    "site.json at collections.stops.access.update: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.update = {"a":1}": [
+    "site.json at collections.stops.access.update: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.access.update = {}": [
+    "site.json at collections.stops.access.update: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+  ],
+  "collections.stops.description = """: "fine",
+  "collections.stops.description = "Not a name"": "fine",
+  "collections.stops.description = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at collections.stops.description: Too big: expected string to have <=500 characters",
+  ],
+  "collections.stops.description = 0": [
+    "site.json at collections.stops.description: Invalid input: expected string, received number",
+  ],
+  "collections.stops.description = 1.5": [
+    "site.json at collections.stops.description: Invalid input: expected string, received number",
+  ],
+  "collections.stops.description = [1]": [
+    "site.json at collections.stops.description: Invalid input: expected string, received array",
+  ],
+  "collections.stops.description = []": [
+    "site.json at collections.stops.description: Invalid input: expected string, received array",
+  ],
+  "collections.stops.description = left out": "fine",
+  "collections.stops.description = null": [
+    "site.json at collections.stops.description: Invalid input: expected string, received null",
+  ],
+  "collections.stops.description = true": [
+    "site.json at collections.stops.description: Invalid input: expected string, received boolean",
+  ],
+  "collections.stops.description = {"Not a name":{}}": [
+    "site.json at collections.stops.description: Invalid input: expected string, received object",
+  ],
+  "collections.stops.description = {"a":1}": [
+    "site.json at collections.stops.description: Invalid input: expected string, received object",
+  ],
+  "collections.stops.description = {}": [
+    "site.json at collections.stops.description: Invalid input: expected string, received object",
+  ],
+  "collections.stops.schema = """: [
+    "site.json at collections.stops.schema: must be a schema: an object with keywords such as type",
+  ],
+  "collections.stops.schema = "Not a name"": [
+    "site.json at collections.stops.schema: must be a schema: an object with keywords such as type",
+  ],
+  "collections.stops.schema = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at collections.stops.schema: must be a schema: an object with keywords such as type",
+  ],
+  "collections.stops.schema = 0": [
+    "site.json at collections.stops.schema: must be a schema: an object with keywords such as type",
+  ],
+  "collections.stops.schema = 1.5": [
+    "site.json at collections.stops.schema: must be a schema: an object with keywords such as type",
+  ],
+  "collections.stops.schema = [1]": [
+    "site.json at collections.stops.schema: must be a schema: an object with keywords such as type",
+  ],
+  "collections.stops.schema = []": [
+    "site.json at collections.stops.schema: must be a schema: an object with keywords such as type",
+  ],
+  "collections.stops.schema = left out": "fine",
+  "collections.stops.schema = null": [
+    "site.json at collections.stops.schema: must be a schema: an object with keywords such as type",
+  ],
+  "collections.stops.schema = true": [
+    "site.json at collections.stops.schema: must be a schema: an object with keywords such as type",
+  ],
+  "collections.stops.schema = {"Not a name":{}}": [
+    "site.json at collections.stops.schema: the keyword "Not a name" is not supported. Use only type, enum, const, anyOf, minLength, maxLength, pattern, format, minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, items, minItems, maxItems, properties, required, additionalProperties, title, description, default, examples, $comment, $schema.",
+  ],
+  "collections.stops.schema = {"a":1}": [
+    "site.json at collections.stops.schema: the keyword "a" is not supported. Use only type, enum, const, anyOf, minLength, maxLength, pattern, format, minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, items, minItems, maxItems, properties, required, additionalProperties, title, description, default, examples, $comment, $schema.",
+  ],
+  "collections.stops.schema = {}": "fine",
+  "collections.stops.schema.type = """: [
+    "site.json at collections.stops.schema.type: must be one or a list of string, number, integer, boolean, null, array, object",
+  ],
+  "collections.stops.schema.type = "Not a name"": [
+    "site.json at collections.stops.schema.type: must be one or a list of string, number, integer, boolean, null, array, object",
+  ],
+  "collections.stops.schema.type = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at collections.stops.schema.type: must be one or a list of string, number, integer, boolean, null, array, object",
+  ],
+  "collections.stops.schema.type = 0": [
+    "site.json at collections.stops.schema.type: must be one or a list of string, number, integer, boolean, null, array, object",
+  ],
+  "collections.stops.schema.type = 1.5": [
+    "site.json at collections.stops.schema.type: must be one or a list of string, number, integer, boolean, null, array, object",
+  ],
+  "collections.stops.schema.type = [1]": [
+    "site.json at collections.stops.schema.type: must be one or a list of string, number, integer, boolean, null, array, object",
+  ],
+  "collections.stops.schema.type = []": [
+    "site.json at collections.stops.schema.type: must be one or a list of string, number, integer, boolean, null, array, object",
+  ],
+  "collections.stops.schema.type = left out": "fine",
+  "collections.stops.schema.type = null": [
+    "site.json at collections.stops.schema.type: must be one or a list of string, number, integer, boolean, null, array, object",
+  ],
+  "collections.stops.schema.type = true": [
+    "site.json at collections.stops.schema.type: must be one or a list of string, number, integer, boolean, null, array, object",
+  ],
+  "collections.stops.schema.type = {"Not a name":{}}": [
+    "site.json at collections.stops.schema.type: must be one or a list of string, number, integer, boolean, null, array, object",
+  ],
+  "collections.stops.schema.type = {"a":1}": [
+    "site.json at collections.stops.schema.type: must be one or a list of string, number, integer, boolean, null, array, object",
+  ],
+  "collections.stops.schema.type = {}": [
+    "site.json at collections.stops.schema.type: must be one or a list of string, number, integer, boolean, null, array, object",
+  ],
+  "description = """: "fine",
+  "description = "Not a name"": "fine",
+  "description = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at description: Too big: expected string to have <=1000 characters",
+  ],
+  "description = 0": [
+    "site.json at description: Invalid input: expected string, received number",
+  ],
+  "description = 1.5": [
+    "site.json at description: Invalid input: expected string, received number",
+  ],
+  "description = [1]": [
+    "site.json at description: Invalid input: expected string, received array",
+  ],
+  "description = []": [
+    "site.json at description: Invalid input: expected string, received array",
+  ],
+  "description = left out": "fine",
+  "description = null": [
+    "site.json at description: Invalid input: expected string, received null",
+  ],
+  "description = true": [
+    "site.json at description: Invalid input: expected string, received boolean",
+  ],
+  "description = {"Not a name":{}}": [
+    "site.json at description: Invalid input: expected string, received object",
+  ],
+  "description = {"a":1}": [
+    "site.json at description: Invalid input: expected string, received object",
+  ],
+  "description = {}": [
+    "site.json at description: Invalid input: expected string, received object",
+  ],
+  "fallback = """: "fine",
+  "fallback = "Not a name"": "fine",
+  "fallback = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": "fine",
+  "fallback = 0": [
+    "site.json at fallback: Invalid input: expected string, received number",
+  ],
+  "fallback = 1.5": [
+    "site.json at fallback: Invalid input: expected string, received number",
+  ],
+  "fallback = [1]": [
+    "site.json at fallback: Invalid input: expected string, received array",
+  ],
+  "fallback = []": [
+    "site.json at fallback: Invalid input: expected string, received array",
+  ],
+  "fallback = left out": "fine",
+  "fallback = null": [
+    "site.json at fallback: Invalid input: expected string, received null",
+  ],
+  "fallback = true": [
+    "site.json at fallback: Invalid input: expected string, received boolean",
+  ],
+  "fallback = {"Not a name":{}}": [
+    "site.json at fallback: Invalid input: expected string, received object",
+  ],
+  "fallback = {"a":1}": [
+    "site.json at fallback: Invalid input: expected string, received object",
+  ],
+  "fallback = {}": [
+    "site.json at fallback: Invalid input: expected string, received object",
+  ],
+  "format = """: [
+    "site.json at format: Invalid input: expected 1",
+  ],
+  "format = "Not a name"": [
+    "site.json at format: Invalid input: expected 1",
+  ],
+  "format = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at format: Invalid input: expected 1",
+  ],
+  "format = 0": [
+    "site.json at format: Invalid input: expected 1",
+  ],
+  "format = 1.5": [
+    "site.json at format: Invalid input: expected 1",
+  ],
+  "format = [1]": [
+    "site.json at format: Invalid input: expected 1",
+  ],
+  "format = []": [
+    "site.json at format: Invalid input: expected 1",
+  ],
+  "format = left out": [
+    "site.json at format: Invalid input: expected 1",
+  ],
+  "format = null": [
+    "site.json at format: Invalid input: expected 1",
+  ],
+  "format = true": [
+    "site.json at format: Invalid input: expected 1",
+  ],
+  "format = {"Not a name":{}}": [
+    "site.json at format: Invalid input: expected 1",
+  ],
+  "format = {"a":1}": [
+    "site.json at format: Invalid input: expected 1",
+  ],
+  "format = {}": [
+    "site.json at format: Invalid input: expected 1",
+  ],
+  "hosts = """: [
+    "site.json at hosts: Invalid input: expected array, received string",
+  ],
+  "hosts = "Not a name"": [
+    "site.json at hosts: Invalid input: expected array, received string",
+  ],
+  "hosts = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at hosts: Invalid input: expected array, received string",
+    "site.json at hosts: Too big: expected string to have <=20 characters",
+  ],
+  "hosts = 0": [
+    "site.json at hosts: Invalid input: expected array, received number",
+  ],
+  "hosts = 1.5": [
+    "site.json at hosts: Invalid input: expected array, received number",
+  ],
+  "hosts = [1]": [
+    "site.json at hosts.0: Invalid input: expected string, received number",
+  ],
+  "hosts = []": "fine",
+  "hosts = left out": "fine",
+  "hosts = null": [
+    "site.json at hosts: Invalid input: expected array, received null",
+  ],
+  "hosts = true": [
+    "site.json at hosts: Invalid input: expected array, received boolean",
+  ],
+  "hosts = {"Not a name":{}}": [
+    "site.json at hosts: Invalid input: expected array, received object",
+  ],
+  "hosts = {"a":1}": [
+    "site.json at hosts: Invalid input: expected array, received object",
+  ],
+  "hosts = {}": [
+    "site.json at hosts: Invalid input: expected array, received object",
+  ],
+  "hosts.0 = """: [
+    "site.json at hosts.0: use a bare public host name such as "tile.openstreetmap.org"",
+  ],
+  "hosts.0 = "Not a name"": [
+    "site.json at hosts.0: use a bare public host name such as "tile.openstreetmap.org"",
+  ],
+  "hosts.0 = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at hosts.0: use a bare public host name such as "tile.openstreetmap.org"",
+  ],
+  "hosts.0 = 0": [
+    "site.json at hosts.0: Invalid input: expected string, received number",
+  ],
+  "hosts.0 = 1.5": [
+    "site.json at hosts.0: Invalid input: expected string, received number",
+  ],
+  "hosts.0 = [1]": [
+    "site.json at hosts.0: Invalid input: expected string, received array",
+  ],
+  "hosts.0 = []": [
+    "site.json at hosts.0: Invalid input: expected string, received array",
+  ],
+  "hosts.0 = left out": [
+    "site.json at hosts.0: Invalid input: expected string, received null",
+  ],
+  "hosts.0 = null": [
+    "site.json at hosts.0: Invalid input: expected string, received null",
+  ],
+  "hosts.0 = true": [
+    "site.json at hosts.0: Invalid input: expected string, received boolean",
+  ],
+  "hosts.0 = {"Not a name":{}}": [
+    "site.json at hosts.0: Invalid input: expected string, received object",
+  ],
+  "hosts.0 = {"a":1}": [
+    "site.json at hosts.0: Invalid input: expected string, received object",
+  ],
+  "hosts.0 = {}": [
+    "site.json at hosts.0: Invalid input: expected string, received object",
+  ],
+  "name = """: [
+    "site.json at name: Too small: expected string to have >=1 characters",
+  ],
+  "name = "Not a name"": "fine",
+  "name = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at name: Too big: expected string to have <=100 characters",
+  ],
+  "name = 0": [
+    "site.json at name: Invalid input: expected string, received number",
+  ],
+  "name = 1.5": [
+    "site.json at name: Invalid input: expected string, received number",
+  ],
+  "name = [1]": [
+    "site.json at name: Invalid input: expected string, received array",
+  ],
+  "name = []": [
+    "site.json at name: Invalid input: expected string, received array",
+    "site.json at name: Too small: expected array to have >=1 items",
+  ],
+  "name = left out": [
+    "site.json at name: Invalid input: expected string, received undefined",
+  ],
+  "name = null": [
+    "site.json at name: Invalid input: expected string, received null",
+  ],
+  "name = true": [
+    "site.json at name: Invalid input: expected string, received boolean",
+  ],
+  "name = {"Not a name":{}}": [
+    "site.json at name: Invalid input: expected string, received object",
+  ],
+  "name = {"a":1}": [
+    "site.json at name: Invalid input: expected string, received object",
+  ],
+  "name = {}": [
+    "site.json at name: Invalid input: expected string, received object",
+  ],
+  "sources = """: [
+    "site.json at sources: Invalid input: expected record, received string",
+  ],
+  "sources = "Not a name"": [
+    "site.json at sources: Invalid input: expected record, received string",
+  ],
+  "sources = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources: Invalid input: expected record, received string",
+  ],
+  "sources = 0": [
+    "site.json at sources: Invalid input: expected record, received number",
+  ],
+  "sources = 1.5": [
+    "site.json at sources: Invalid input: expected record, received number",
+  ],
+  "sources = [1]": [
+    "site.json at sources: Invalid input: expected record, received array",
+  ],
+  "sources = []": [
+    "site.json at sources: Invalid input: expected record, received array",
+  ],
+  "sources = left out": "fine",
+  "sources = null": [
+    "site.json at sources: Invalid input: expected record, received null",
+  ],
+  "sources = true": [
+    "site.json at sources: Invalid input: expected record, received boolean",
+  ],
+  "sources = {"Not a name":{}}": [
+    "site.json at sources.Not a name: Invalid key in record",
+  ],
+  "sources = {"a":1}": [
+    "site.json at sources.a: Invalid input: expected object, received number",
+  ],
+  "sources = {}": "fine",
+  "sources.weather = """: [
+    "site.json at sources.weather: Invalid input: expected object, received string",
+  ],
+  "sources.weather = "Not a name"": [
+    "site.json at sources.weather: Invalid input: expected object, received string",
+  ],
+  "sources.weather = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather: Invalid input: expected object, received string",
+  ],
+  "sources.weather = 0": [
+    "site.json at sources.weather: Invalid input: expected object, received number",
+  ],
+  "sources.weather = 1.5": [
+    "site.json at sources.weather: Invalid input: expected object, received number",
+  ],
+  "sources.weather = [1]": [
+    "site.json at sources.weather: Invalid input: expected object, received array",
+  ],
+  "sources.weather = []": [
+    "site.json at sources.weather: Invalid input: expected object, received array",
+  ],
+  "sources.weather = left out": "fine",
+  "sources.weather = null": [
+    "site.json at sources.weather: Invalid input: expected object, received null",
+  ],
+  "sources.weather = true": [
+    "site.json at sources.weather: Invalid input: expected object, received boolean",
+  ],
+  "sources.weather = {"Not a name":{}}": [
+    "site.json at sources.weather.url: use an https:// URL",
+    "site.json at sources.weather.into: Invalid input: expected string, received undefined",
+    "site.json at sources.weather: Unrecognized key: "Not a name"",
+  ],
+  "sources.weather = {"a":1}": [
+    "site.json at sources.weather.url: use an https:// URL",
+    "site.json at sources.weather.into: Invalid input: expected string, received undefined",
+    "site.json at sources.weather: Unrecognized key: "a"",
+  ],
+  "sources.weather = {}": [
+    "site.json at sources.weather.url: use an https:// URL",
+    "site.json at sources.weather.into: Invalid input: expected string, received undefined",
+  ],
+  "sources.weather.description = """: "fine",
+  "sources.weather.description = "Not a name"": "fine",
+  "sources.weather.description = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather.description: Too big: expected string to have <=500 characters",
+  ],
+  "sources.weather.description = 0": [
+    "site.json at sources.weather.description: Invalid input: expected string, received number",
+  ],
+  "sources.weather.description = 1.5": [
+    "site.json at sources.weather.description: Invalid input: expected string, received number",
+  ],
+  "sources.weather.description = [1]": [
+    "site.json at sources.weather.description: Invalid input: expected string, received array",
+  ],
+  "sources.weather.description = []": [
+    "site.json at sources.weather.description: Invalid input: expected string, received array",
+  ],
+  "sources.weather.description = left out": "fine",
+  "sources.weather.description = null": [
+    "site.json at sources.weather.description: Invalid input: expected string, received null",
+  ],
+  "sources.weather.description = true": [
+    "site.json at sources.weather.description: Invalid input: expected string, received boolean",
+  ],
+  "sources.weather.description = {"Not a name":{}}": [
+    "site.json at sources.weather.description: Invalid input: expected string, received object",
+  ],
+  "sources.weather.description = {"a":1}": [
+    "site.json at sources.weather.description: Invalid input: expected string, received object",
+  ],
+  "sources.weather.description = {}": [
+    "site.json at sources.weather.description: Invalid input: expected string, received object",
+  ],
+  "sources.weather.fields = """: [
+    "site.json at sources.weather.fields: Invalid input: expected record, received string",
+  ],
+  "sources.weather.fields = "Not a name"": [
+    "site.json at sources.weather.fields: Invalid input: expected record, received string",
+  ],
+  "sources.weather.fields = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather.fields: Invalid input: expected record, received string",
+  ],
+  "sources.weather.fields = 0": [
+    "site.json at sources.weather.fields: Invalid input: expected record, received number",
+  ],
+  "sources.weather.fields = 1.5": [
+    "site.json at sources.weather.fields: Invalid input: expected record, received number",
+  ],
+  "sources.weather.fields = [1]": [
+    "site.json at sources.weather.fields: Invalid input: expected record, received array",
+  ],
+  "sources.weather.fields = []": [
+    "site.json at sources.weather.fields: Invalid input: expected record, received array",
+  ],
+  "sources.weather.fields = left out": "fine",
+  "sources.weather.fields = null": [
+    "site.json at sources.weather.fields: Invalid input: expected record, received null",
+  ],
+  "sources.weather.fields = true": [
+    "site.json at sources.weather.fields: Invalid input: expected record, received boolean",
+  ],
+  "sources.weather.fields = {"Not a name":{}}": [
+    "site.json at sources.weather.fields.Not a name: Invalid key in record",
+  ],
+  "sources.weather.fields = {"a":1}": [
+    "site.json at sources.weather.fields.a: Invalid input: expected string, received number",
+  ],
+  "sources.weather.fields = {}": "fine",
+  "sources.weather.fields.title = """: "fine",
+  "sources.weather.fields.title = "Not a name"": "fine",
+  "sources.weather.fields.title = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather.fields.title: Too big: expected string to have <=200 characters",
+  ],
+  "sources.weather.fields.title = 0": [
+    "site.json at sources.weather.fields.title: Invalid input: expected string, received number",
+  ],
+  "sources.weather.fields.title = 1.5": [
+    "site.json at sources.weather.fields.title: Invalid input: expected string, received number",
+  ],
+  "sources.weather.fields.title = [1]": [
+    "site.json at sources.weather.fields.title: Invalid input: expected string, received array",
+  ],
+  "sources.weather.fields.title = []": [
+    "site.json at sources.weather.fields.title: Invalid input: expected string, received array",
+  ],
+  "sources.weather.fields.title = left out": "fine",
+  "sources.weather.fields.title = null": [
+    "site.json at sources.weather.fields.title: Invalid input: expected string, received null",
+  ],
+  "sources.weather.fields.title = true": [
+    "site.json at sources.weather.fields.title: Invalid input: expected string, received boolean",
+  ],
+  "sources.weather.fields.title = {"Not a name":{}}": [
+    "site.json at sources.weather.fields.title: Invalid input: expected string, received object",
+  ],
+  "sources.weather.fields.title = {"a":1}": [
+    "site.json at sources.weather.fields.title: Invalid input: expected string, received object",
+  ],
+  "sources.weather.fields.title = {}": [
+    "site.json at sources.weather.fields.title: Invalid input: expected string, received object",
+  ],
+  "sources.weather.headers = """: [
+    "site.json at sources.weather.headers: Invalid input: expected record, received string",
+  ],
+  "sources.weather.headers = "Not a name"": [
+    "site.json at sources.weather.headers: Invalid input: expected record, received string",
+  ],
+  "sources.weather.headers = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather.headers: Invalid input: expected record, received string",
+  ],
+  "sources.weather.headers = 0": [
+    "site.json at sources.weather.headers: Invalid input: expected record, received number",
+  ],
+  "sources.weather.headers = 1.5": [
+    "site.json at sources.weather.headers: Invalid input: expected record, received number",
+  ],
+  "sources.weather.headers = [1]": [
+    "site.json at sources.weather.headers: Invalid input: expected record, received array",
+  ],
+  "sources.weather.headers = []": [
+    "site.json at sources.weather.headers: Invalid input: expected record, received array",
+  ],
+  "sources.weather.headers = left out": "fine",
+  "sources.weather.headers = null": [
+    "site.json at sources.weather.headers: Invalid input: expected record, received null",
+  ],
+  "sources.weather.headers = true": [
+    "site.json at sources.weather.headers: Invalid input: expected record, received boolean",
+  ],
+  "sources.weather.headers = {"Not a name":{}}": [
+    "site.json at sources.weather.headers.Not a name: Invalid key in record",
+  ],
+  "sources.weather.headers = {"a":1}": [
+    "site.json at sources.weather.headers.a: Invalid input: expected string, received number",
+  ],
+  "sources.weather.headers = {}": "fine",
+  "sources.weather.headers.accept = """: "fine",
+  "sources.weather.headers.accept = "Not a name"": "fine",
+  "sources.weather.headers.accept = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather.headers.accept: Too big: expected string to have <=2000 characters",
+  ],
+  "sources.weather.headers.accept = 0": [
+    "site.json at sources.weather.headers.accept: Invalid input: expected string, received number",
+  ],
+  "sources.weather.headers.accept = 1.5": [
+    "site.json at sources.weather.headers.accept: Invalid input: expected string, received number",
+  ],
+  "sources.weather.headers.accept = [1]": [
+    "site.json at sources.weather.headers.accept: Invalid input: expected string, received array",
+  ],
+  "sources.weather.headers.accept = []": [
+    "site.json at sources.weather.headers.accept: Invalid input: expected string, received array",
+  ],
+  "sources.weather.headers.accept = left out": "fine",
+  "sources.weather.headers.accept = null": [
+    "site.json at sources.weather.headers.accept: Invalid input: expected string, received null",
+  ],
+  "sources.weather.headers.accept = true": [
+    "site.json at sources.weather.headers.accept: Invalid input: expected string, received boolean",
+  ],
+  "sources.weather.headers.accept = {"Not a name":{}}": [
+    "site.json at sources.weather.headers.accept: Invalid input: expected string, received object",
+  ],
+  "sources.weather.headers.accept = {"a":1}": [
+    "site.json at sources.weather.headers.accept: Invalid input: expected string, received object",
+  ],
+  "sources.weather.headers.accept = {}": [
+    "site.json at sources.weather.headers.accept: Invalid input: expected string, received object",
+  ],
+  "sources.weather.into = """: [
+    "site.json at sources.weather.into: use lowercase letters, digits, - and _, starting with a letter",
+    "site.json at sources.weather.into: collection "" is not declared in "collections"",
+  ],
+  "sources.weather.into = "Not a name"": [
+    "site.json at sources.weather.into: use lowercase letters, digits, - and _, starting with a letter",
+    "site.json at sources.weather.into: collection "Not a name" is not declared in "collections"",
+  ],
+  "sources.weather.into = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather.into: use lowercase letters, digits, - and _, starting with a letter",
+    "site.json at sources.weather.into: collection "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  ],
+  "sources.weather.into = 0": [
+    "site.json at sources.weather.into: Invalid input: expected string, received number",
+  ],
+  "sources.weather.into = 1.5": [
+    "site.json at sources.weather.into: Invalid input: expected string, received number",
+  ],
+  "sources.weather.into = [1]": [
+    "site.json at sources.weather.into: Invalid input: expected string, received array",
+  ],
+  "sources.weather.into = []": [
+    "site.json at sources.weather.into: Invalid input: expected string, received array",
+  ],
+  "sources.weather.into = left out": [
+    "site.json at sources.weather.into: Invalid input: expected string, received undefined",
+  ],
+  "sources.weather.into = null": [
+    "site.json at sources.weather.into: Invalid input: expected string, received null",
+  ],
+  "sources.weather.into = true": [
+    "site.json at sources.weather.into: Invalid input: expected string, received boolean",
+  ],
+  "sources.weather.into = {"Not a name":{}}": [
+    "site.json at sources.weather.into: Invalid input: expected string, received object",
+  ],
+  "sources.weather.into = {"a":1}": [
+    "site.json at sources.weather.into: Invalid input: expected string, received object",
+  ],
+  "sources.weather.into = {}": [
+    "site.json at sources.weather.into: Invalid input: expected string, received object",
+  ],
+  "sources.weather.items = """: "fine",
+  "sources.weather.items = "Not a name"": "fine",
+  "sources.weather.items = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather.items: Too big: expected string to have <=200 characters",
+  ],
+  "sources.weather.items = 0": [
+    "site.json at sources.weather.items: Invalid input: expected string, received number",
+  ],
+  "sources.weather.items = 1.5": [
+    "site.json at sources.weather.items: Invalid input: expected string, received number",
+  ],
+  "sources.weather.items = [1]": [
+    "site.json at sources.weather.items: Invalid input: expected string, received array",
+  ],
+  "sources.weather.items = []": [
+    "site.json at sources.weather.items: Invalid input: expected string, received array",
+  ],
+  "sources.weather.items = left out": "fine",
+  "sources.weather.items = null": [
+    "site.json at sources.weather.items: Invalid input: expected string, received null",
+  ],
+  "sources.weather.items = true": [
+    "site.json at sources.weather.items: Invalid input: expected string, received boolean",
+  ],
+  "sources.weather.items = {"Not a name":{}}": [
+    "site.json at sources.weather.items: Invalid input: expected string, received object",
+  ],
+  "sources.weather.items = {"a":1}": [
+    "site.json at sources.weather.items: Invalid input: expected string, received object",
+  ],
+  "sources.weather.items = {}": [
+    "site.json at sources.weather.items: Invalid input: expected string, received object",
+  ],
+  "sources.weather.key = """: [
+    "site.json at sources.weather.key: mode "rows" needs "key", the path of the value that identifies each row",
+  ],
+  "sources.weather.key = "Not a name"": "fine",
+  "sources.weather.key = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather.key: Too big: expected string to have <=200 characters",
+  ],
+  "sources.weather.key = 0": [
+    "site.json at sources.weather.key: Invalid input: expected string, received number",
+  ],
+  "sources.weather.key = 1.5": [
+    "site.json at sources.weather.key: Invalid input: expected string, received number",
+  ],
+  "sources.weather.key = [1]": [
+    "site.json at sources.weather.key: Invalid input: expected string, received array",
+  ],
+  "sources.weather.key = []": [
+    "site.json at sources.weather.key: Invalid input: expected string, received array",
+  ],
+  "sources.weather.key = left out": [
+    "site.json at sources.weather.key: mode "rows" needs "key", the path of the value that identifies each row",
+  ],
+  "sources.weather.key = null": [
+    "site.json at sources.weather.key: Invalid input: expected string, received null",
+  ],
+  "sources.weather.key = true": [
+    "site.json at sources.weather.key: Invalid input: expected string, received boolean",
+  ],
+  "sources.weather.key = {"Not a name":{}}": [
+    "site.json at sources.weather.key: Invalid input: expected string, received object",
+  ],
+  "sources.weather.key = {"a":1}": [
+    "site.json at sources.weather.key: Invalid input: expected string, received object",
+  ],
+  "sources.weather.key = {}": [
+    "site.json at sources.weather.key: Invalid input: expected string, received object",
+  ],
+  "sources.weather.mode = """: [
+    "site.json at sources.weather.mode: Invalid option: expected one of "snapshot"|"rows"",
+  ],
+  "sources.weather.mode = "Not a name"": [
+    "site.json at sources.weather.mode: Invalid option: expected one of "snapshot"|"rows"",
+  ],
+  "sources.weather.mode = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather.mode: Invalid option: expected one of "snapshot"|"rows"",
+  ],
+  "sources.weather.mode = 0": [
+    "site.json at sources.weather.mode: Invalid option: expected one of "snapshot"|"rows"",
+  ],
+  "sources.weather.mode = 1.5": [
+    "site.json at sources.weather.mode: Invalid option: expected one of "snapshot"|"rows"",
+  ],
+  "sources.weather.mode = [1]": [
+    "site.json at sources.weather.mode: Invalid option: expected one of "snapshot"|"rows"",
+  ],
+  "sources.weather.mode = []": [
+    "site.json at sources.weather.mode: Invalid option: expected one of "snapshot"|"rows"",
+  ],
+  "sources.weather.mode = left out": "fine",
+  "sources.weather.mode = null": [
+    "site.json at sources.weather.mode: Invalid option: expected one of "snapshot"|"rows"",
+  ],
+  "sources.weather.mode = true": [
+    "site.json at sources.weather.mode: Invalid option: expected one of "snapshot"|"rows"",
+  ],
+  "sources.weather.mode = {"Not a name":{}}": [
+    "site.json at sources.weather.mode: Invalid option: expected one of "snapshot"|"rows"",
+  ],
+  "sources.weather.mode = {"a":1}": [
+    "site.json at sources.weather.mode: Invalid option: expected one of "snapshot"|"rows"",
+  ],
+  "sources.weather.mode = {}": [
+    "site.json at sources.weather.mode: Invalid option: expected one of "snapshot"|"rows"",
+  ],
+  "sources.weather.prune = """: [
+    "site.json at sources.weather.prune: Invalid input: expected boolean, received string",
+  ],
+  "sources.weather.prune = "Not a name"": [
+    "site.json at sources.weather.prune: Invalid input: expected boolean, received string",
+  ],
+  "sources.weather.prune = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather.prune: Invalid input: expected boolean, received string",
+  ],
+  "sources.weather.prune = 0": [
+    "site.json at sources.weather.prune: Invalid input: expected boolean, received number",
+  ],
+  "sources.weather.prune = 1.5": [
+    "site.json at sources.weather.prune: Invalid input: expected boolean, received number",
+  ],
+  "sources.weather.prune = [1]": [
+    "site.json at sources.weather.prune: Invalid input: expected boolean, received array",
+  ],
+  "sources.weather.prune = []": [
+    "site.json at sources.weather.prune: Invalid input: expected boolean, received array",
+  ],
+  "sources.weather.prune = left out": "fine",
+  "sources.weather.prune = null": [
+    "site.json at sources.weather.prune: Invalid input: expected boolean, received null",
+  ],
+  "sources.weather.prune = true": "fine",
+  "sources.weather.prune = {"Not a name":{}}": [
+    "site.json at sources.weather.prune: Invalid input: expected boolean, received object",
+  ],
+  "sources.weather.prune = {"a":1}": [
+    "site.json at sources.weather.prune: Invalid input: expected boolean, received object",
+  ],
+  "sources.weather.prune = {}": [
+    "site.json at sources.weather.prune: Invalid input: expected boolean, received object",
+  ],
+  "sources.weather.schedule = """: "fine",
+  "sources.weather.schedule = "Not a name"": "fine",
+  "sources.weather.schedule = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather.schedule: Too big: expected string to have <=100 characters",
+  ],
+  "sources.weather.schedule = 0": [
+    "site.json at sources.weather.schedule: Invalid input: expected string, received number",
+  ],
+  "sources.weather.schedule = 1.5": [
+    "site.json at sources.weather.schedule: Invalid input: expected string, received number",
+  ],
+  "sources.weather.schedule = [1]": [
+    "site.json at sources.weather.schedule: Invalid input: expected string, received array",
+  ],
+  "sources.weather.schedule = []": [
+    "site.json at sources.weather.schedule: Invalid input: expected string, received array",
+  ],
+  "sources.weather.schedule = left out": "fine",
+  "sources.weather.schedule = null": [
+    "site.json at sources.weather.schedule: Invalid input: expected string, received null",
+  ],
+  "sources.weather.schedule = true": [
+    "site.json at sources.weather.schedule: Invalid input: expected string, received boolean",
+  ],
+  "sources.weather.schedule = {"Not a name":{}}": [
+    "site.json at sources.weather.schedule: Invalid input: expected string, received object",
+  ],
+  "sources.weather.schedule = {"a":1}": [
+    "site.json at sources.weather.schedule: Invalid input: expected string, received object",
+  ],
+  "sources.weather.schedule = {}": [
+    "site.json at sources.weather.schedule: Invalid input: expected string, received object",
+  ],
+  "sources.weather.timezone = """: "fine",
+  "sources.weather.timezone = "Not a name"": "fine",
+  "sources.weather.timezone = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather.timezone: Too big: expected string to have <=64 characters",
+  ],
+  "sources.weather.timezone = 0": [
+    "site.json at sources.weather.timezone: Invalid input: expected string, received number",
+  ],
+  "sources.weather.timezone = 1.5": [
+    "site.json at sources.weather.timezone: Invalid input: expected string, received number",
+  ],
+  "sources.weather.timezone = [1]": [
+    "site.json at sources.weather.timezone: Invalid input: expected string, received array",
+  ],
+  "sources.weather.timezone = []": [
+    "site.json at sources.weather.timezone: Invalid input: expected string, received array",
+  ],
+  "sources.weather.timezone = left out": "fine",
+  "sources.weather.timezone = null": [
+    "site.json at sources.weather.timezone: Invalid input: expected string, received null",
+  ],
+  "sources.weather.timezone = true": [
+    "site.json at sources.weather.timezone: Invalid input: expected string, received boolean",
+  ],
+  "sources.weather.timezone = {"Not a name":{}}": [
+    "site.json at sources.weather.timezone: Invalid input: expected string, received object",
+  ],
+  "sources.weather.timezone = {"a":1}": [
+    "site.json at sources.weather.timezone: Invalid input: expected string, received object",
+  ],
+  "sources.weather.timezone = {}": [
+    "site.json at sources.weather.timezone: Invalid input: expected string, received object",
+  ],
+  "sources.weather.url = """: [
+    "site.json at sources.weather.url: use an https:// URL",
+  ],
+  "sources.weather.url = "Not a name"": [
+    "site.json at sources.weather.url: use an https:// URL",
+  ],
+  "sources.weather.url = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+    "site.json at sources.weather.url: use an https:// URL",
+    "site.json at sources.weather.url: use an https:// URL",
+  ],
+  "sources.weather.url = 0": [
+    "site.json at sources.weather.url: use an https:// URL",
+  ],
+  "sources.weather.url = 1.5": [
+    "site.json at sources.weather.url: use an https:// URL",
+  ],
+  "sources.weather.url = [1]": [
+    "site.json at sources.weather.url: use an https:// URL",
+  ],
+  "sources.weather.url = []": [
+    "site.json at sources.weather.url: use an https:// URL",
+  ],
+  "sources.weather.url = left out": [
+    "site.json at sources.weather.url: use an https:// URL",
+  ],
+  "sources.weather.url = null": [
+    "site.json at sources.weather.url: use an https:// URL",
+  ],
+  "sources.weather.url = true": [
+    "site.json at sources.weather.url: use an https:// URL",
+  ],
+  "sources.weather.url = {"Not a name":{}}": [
+    "site.json at sources.weather.url: use an https:// URL",
+  ],
+  "sources.weather.url = {"a":1}": [
+    "site.json at sources.weather.url: use an https:// URL",
+  ],
+  "sources.weather.url = {}": [
+    "site.json at sources.weather.url: use an https:// URL",
+  ],
+}
+`;
+
+exports[`several mistakes are told together, in this order 1`] = `
+{
+  "names and unknown fields": [
+    "site.json at format: Invalid input: expected 1",
+    "site.json at name: Invalid input: expected string, received undefined",
+    "site.json at collections.Stops: Invalid key in record",
+    "site.json at collections.stops.access.read: Invalid option: expected one of "anyone"|"signed-in"|"viewer"|"author"|"editor"",
+    "site.json at collections.stops.access: Unrecognized key: "write"",
+    "site.json at collections.stops: Unrecognized key: "acces"",
+    "site.json at sources.Not a name: Invalid key in record",
+    "site.json at sources.rate.url: use an https:// URL",
+    "site.json at sources.rate.headers.a b: Invalid key in record",
+    "site.json at hosts.0: use a bare public host name such as "tile.openstreetmap.org"",
+    "site.json at hosts.2: Invalid input: expected string, received number",
+    "site.json : Unrecognized keys: "nme", "more"",
+  ],
+  "rows without a key into nothing": [
+    "site.json at sources.rate.key: mode "rows" needs "key", the path of the value that identifies each row",
+    "site.json at sources.other.into: use lowercase letters, digits, - and _, starting with a letter",
+    "site.json at sources.other.key: mode "rows" needs "key", the path of the value that identifies each row",
+    "site.json at sources.rate.into: collection "stops" is not declared in "collections"",
+    "site.json at sources.other.into: collection "X" is not declared in "collections"",
+  ],
+  "schemas beside another mistake": [
+    "site.json at name: Too small: expected string to have >=1 characters",
+    "site.json at collections.stops.schema.type: must be one or a list of string, number, integer, boolean, null, array, object",
+    "site.json at collections.stops.schema: the keyword "$ref" is not supported. Write the schema out where it is used.",
+    "site.json at collections.notes.schema: must be a schema: an object with keywords such as type",
+  ],
+  "too many": [
+    "site.json at collections: at most 50",
+    "site.json at hosts: Too big: expected array to have <=20 items",
+  ],
+}
+`;
+
+exports[`what is left out gets its default 1`] = `
+{
+  "manifest": {
+    "collections": {
+      "more": {
+        "access": {
+          "create": "editor",
+          "delete": "editor",
+          "read": "viewer",
+          "update": "editor",
+        },
+      },
+      "notes": {
+        "access": {
+          "create": "editor",
+          "delete": "editor",
+          "read": "editor",
+          "update": "editor",
+        },
+      },
+      "stops": {
+        "access": {
+          "create": "editor",
+          "delete": "editor",
+          "read": "editor",
+          "update": "editor",
+        },
+      },
+    },
+    "description": "",
+    "format": 1,
+    "hosts": [],
+    "name": "Trip",
+    "sources": {
+      "rate": {
+        "headers": {},
+        "into": "stops",
+        "items": "",
+        "mode": "snapshot",
+        "prune": true,
+        "timezone": "UTC",
+        "url": "https://api.example.com/now",
+      },
+    },
+  },
+  "ok": true,
+}
+`;
