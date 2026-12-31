@@ -314,6 +314,5 @@
     { "path": "examples/", "kind": "pages", "holds": "sites to look at and to try" },
     { "path": "scripts/", "kind": "script", "holds": "checks and generators" },
     { "path": "evals/", "kind": "script", "holds": "what agents do with the tools" }
-  ],
-  "old": ["packages/client/src/client.ts", "packages/format/src/json.ts"]
+  ]
 }

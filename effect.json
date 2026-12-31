@@ -81,12 +81,7 @@
         "allowedUnstableApis": [],
         "overrides": [
           {
-            "include": [
-              "packages/core/src/platform.ts",
-              "packages/cli/src/cli.ts",
-              "targets/node/src/main.ts",
-              "targets/cloudflare/src/index.ts"
-            ],
+            "include": ["packages/core/src/platform.ts"],
             "options": {
               "diagnosticSeverity": {
                 "strictEffectProvide": "off",
@@ -121,26 +116,7 @@
             }
           },
           {
-            "include": ["targets/node/src/server.ts", "targets/cloudflare/src/site-data.ts"],
-            "options": {
-              "diagnosticSeverity": {
-                "strictEffectProvide": "off",
-                "extendsNativeError": "off"
-              },
-              "allowedUnstableApis": [
-                "@effect/platform-node/NodeRuntime",
-                "@effect/platform-node/NodeServices",
-                "@effect/platform-bun/BunRuntime",
-                "@effect/platform-bun/BunServices"
-              ]
-            }
-          },
-          {
-            "include": [
-              "packages/core/src/config.ts",
-              "packages/cli/src/settings.ts",
-              "targets/node/src/settings.ts"
-            ],
+            "include": ["packages/core/src/config.ts"],
             "options": {
               "diagnosticSeverity": {
                 "processEnv": "off",
@@ -149,22 +125,7 @@
             }
           },
           {
-            "include": [
-              "packages/core/src/actors.ts",
-              "packages/core/src/search.ts",
-              "packages/core/src/data/access.ts",
-              "packages/core/src/sites/check.ts",
-              "packages/core/src/sites/slug.ts",
-              "packages/core/src/sources/schedule.ts",
-              "packages/core/src/sources/echo.ts",
-              "packages/cli/src/json.ts",
-              "packages/cli/src/names.ts",
-              "packages/cli/src/checks.ts",
-              "packages/cli/src/compare.ts",
-              "packages/cli/src/conflicts.ts",
-              "packages/cli/src/convert.ts",
-              "targets/node/src/postgres-query.ts"
-            ],
+            "include": ["packages/core/src/actors.ts", "packages/core/src/search.ts"],
             "options": {
               "diagnosticSeverity": {
                 "globalDate": "off"
@@ -175,7 +136,6 @@
             "include": [
               "packages/format/src/**/*",
               "packages/format/src/index.ts",
-              "packages/client/src/generated/**/*",
               "packages/core/src/contracts.ts",
               "packages/core/src/errors.ts",
               "packages/core/src/ports.ts",
@@ -183,16 +143,7 @@
               "packages/core/src/library.ts",
               "packages/core/src/stored.ts",
               "packages/core/src/ids.ts",
-              "packages/core/src/time.ts",
-              "packages/core/src/mcp/guide.ts",
-              "packages/core/src/mcp/starters.ts",
-              "packages/core/src/mcp/preview/shared.ts",
-              "packages/core/src/mcp/preview/generated/**/*",
-              "packages/core/src/console/styles.ts",
-              "packages/core/src/console/generated/**/*",
-              "packages/cli/src/errors.ts",
-              "packages/cli/src/contents.ts",
-              "targets/node/src/blobs/accounts.ts"
+              "packages/core/src/time.ts"
             ],
             "options": {
               "diagnosticSeverity": {
@@ -201,14 +152,11 @@
             }
           },
           {
-            "include": [
-              "packages/client/src/**/*",
-              "packages/core/src/mcp/preview/**/*",
-              "examples/**/*"
-            ],
+            "include": ["packages/client/src/**/*", "examples/**/*"],
             "options": {
               "diagnosticSeverity": {
                 "asyncFunction": "off",
+                "extendsNativeError": "off",
                 "newPromise": "off",
                 "cryptoRandomUUID": "off",
                 "globalConsole": "off",
@@ -231,21 +179,7 @@
               "packages/cli/build.ts",
               "targets/cloudflare/dev.mjs",
               "scripts/**/*",
-              "evals/**/*",
-              "**/test/**/*",
-              "**/tests/**/*",
-              "**/e2e/**/*",
-              "**/evals/**/*",
-              "**/checks/**/*",
-              "**/pilot/**/*",
-              "**/*.test.*",
-              "**/*.spec.*",
-              "**/*.testing.*",
-              "**/*.config.*",
-              "**/generated/**/*",
-              "**/vendor/**/*",
-              "packages/client/src/client.ts",
-              "packages/format/src/json.ts"
+              "evals/**/*"
             ],
             "options": {
               "diagnosticSeverity": {
@@ -291,7 +225,459 @@
                 "effect/testing",
                 "@effect/vitest",
                 "@effect/platform-node",
-                "@effect/platform-bun"
+                "@effect/platform-bun",
+                "effect/reactivity",
+                "@effect/atom-react"
+              ]
+            }
+          },
+          {
+            "include": ["packages/cli/src/cli.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "strictEffectProvide": "off",
+                "schemaSync": "off"
+              },
+              "allowedUnstableApis": [
+                "@effect/platform-node/NodeRuntime",
+                "@effect/platform-node/NodeServices",
+                "@effect/platform-bun/BunRuntime",
+                "@effect/platform-bun/BunServices"
+              ]
+            }
+          },
+          {
+            "include": ["targets/node/src/main.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "strictEffectProvide": "off",
+                "schemaSync": "off"
+              },
+              "allowedUnstableApis": [
+                "@effect/platform-node/NodeRuntime",
+                "@effect/platform-node/NodeServices",
+                "@effect/platform-bun/BunRuntime",
+                "@effect/platform-bun/BunServices"
+              ]
+            }
+          },
+          {
+            "include": ["targets/node/src/http.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error"
+              }
+            }
+          },
+          {
+            "include": ["packages/cli/src/json.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/cli/src/names.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["targets/node/src/server.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "strictEffectProvide": "off",
+                "extendsNativeError": "off"
+              },
+              "allowedUnstableApis": [
+                "@effect/platform-node/NodeRuntime",
+                "@effect/platform-node/NodeServices",
+                "@effect/platform-bun/BunRuntime",
+                "@effect/platform-bun/BunServices"
+              ]
+            }
+          },
+          {
+            "include": ["packages/cli/src/checks.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/cli/src/errors.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/cli/src/convert.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/cli/src/compare.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["targets/node/src/settings.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "processEnv": "off",
+                "processEnvInEffect": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/cli/src/contents.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/cli/src/commands.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error"
+              }
+            }
+          },
+          {
+            "include": ["packages/cli/src/settings.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "processEnv": "off",
+                "processEnvInEffect": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/client/src/index.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "asyncFunction": "error",
+                "extendsNativeError": "error",
+                "newPromise": "error",
+                "cryptoRandomUUID": "error",
+                "globalConsole": "error",
+                "globalDate": "error",
+                "globalFetch": "error",
+                "globalFetchInEffect": "error",
+                "globalRandom": "error",
+                "globalTimers": "error",
+                "schemaSync": "error",
+                "strictEffectProvide": "error",
+                "missingConcurrencyOption": "error"
+              },
+              "allowedUnstableApis": []
+            }
+          },
+          {
+            "include": ["packages/cli/src/conflicts.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/core/src/mcp/preview/**/*"],
+            "options": {
+              "diagnosticSeverity": {
+                "asyncFunction": "off",
+                "extendsNativeError": "off",
+                "newPromise": "off",
+                "cryptoRandomUUID": "off",
+                "globalConsole": "off",
+                "globalDate": "off",
+                "globalFetch": "off",
+                "globalFetchInEffect": "off",
+                "globalRandom": "off",
+                "globalTimers": "off",
+                "schemaSync": "off",
+                "strictEffectProvide": "off",
+                "missingConcurrencyOption": "off"
+              },
+              "allowedUnstableApis": ["effect/reactivity", "@effect/atom-react"]
+            }
+          },
+          {
+            "include": ["packages/core/src/mcp/guide.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/client/src/generated/**/*"],
+            "options": {
+              "diagnosticSeverity": {
+                "asyncFunction": "error",
+                "extendsNativeError": "error",
+                "newPromise": "error",
+                "cryptoRandomUUID": "error",
+                "globalConsole": "error",
+                "globalFetch": "error",
+                "globalFetchInEffect": "error",
+                "globalRandom": "error",
+                "globalTimers": "error",
+                "schemaSync": "error",
+                "strictEffectProvide": "error",
+                "missingConcurrencyOption": "error"
+              },
+              "allowedUnstableApis": []
+            }
+          },
+          {
+            "include": ["targets/cloudflare/src/index.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "strictEffectProvide": "off",
+                "schemaSync": "off"
+              },
+              "allowedUnstableApis": [
+                "@effect/platform-node/NodeRuntime",
+                "@effect/platform-node/NodeServices",
+                "@effect/platform-bun/BunRuntime",
+                "@effect/platform-bun/BunServices"
+              ]
+            }
+          },
+          {
+            "include": ["packages/core/src/sites/slug.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/core/src/sites/check.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/core/src/data/access.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/core/src/mcp/starters.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/core/src/sources/echo.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["targets/node/src/blobs/accounts.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["targets/node/src/postgres-query.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["targets/cloudflare/src/site-data.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "strictEffectProvide": "off",
+                "extendsNativeError": "off"
+              },
+              "allowedUnstableApis": [
+                "@effect/platform-node/NodeRuntime",
+                "@effect/platform-node/NodeServices",
+                "@effect/platform-bun/BunRuntime",
+                "@effect/platform-bun/BunServices"
+              ]
+            }
+          },
+          {
+            "include": ["packages/core/src/console/styles.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/core/src/console/generated/**/*"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/core/src/sources/schedule.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "globalFetchInEffect": "error",
+                "globalDate": "off"
+              }
+            }
+          },
+          {
+            "include": ["packages/core/src/mcp/preview/shared.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "asyncFunction": "error",
+                "extendsNativeError": "error",
+                "newPromise": "error",
+                "cryptoRandomUUID": "error",
+                "globalConsole": "error",
+                "globalFetch": "error",
+                "globalFetchInEffect": "error",
+                "globalRandom": "error",
+                "globalTimers": "error",
+                "schemaSync": "error",
+                "strictEffectProvide": "error",
+                "missingConcurrencyOption": "error"
+              },
+              "allowedUnstableApis": []
+            }
+          },
+          {
+            "include": ["packages/core/src/mcp/preview/generated/**/*"],
+            "options": {
+              "diagnosticSeverity": {
+                "asyncFunction": "error",
+                "extendsNativeError": "error",
+                "newPromise": "error",
+                "cryptoRandomUUID": "error",
+                "globalConsole": "error",
+                "globalFetch": "error",
+                "globalFetchInEffect": "error",
+                "globalRandom": "error",
+                "globalTimers": "error",
+                "schemaSync": "error",
+                "strictEffectProvide": "error",
+                "missingConcurrencyOption": "error"
+              },
+              "allowedUnstableApis": []
+            }
+          },
+          {
+            "include": [
+              "**/test/**/*",
+              "**/tests/**/*",
+              "**/e2e/**/*",
+              "**/evals/**/*",
+              "**/checks/**/*",
+              "**/pilot/**/*",
+              "**/*.test.*",
+              "**/*.spec.*",
+              "**/*.testing.*",
+              "**/*.config.*",
+              "**/generated/**/*",
+              "**/vendor/**/*"
+            ],
+            "options": {
+              "diagnosticSeverity": {
+                "anyUnknownInErrorContext": "off",
+                "schemaClassMissingBrand": "off",
+                "unsafeEffectTypeAssertion": "off",
+                "effectTryWithoutCatch": "off",
+                "globalErrorInEffectCatch": "off",
+                "globalErrorInEffectFailure": "off",
+                "leakingRequirements": "off",
+                "preferUnsafeConstructor": "off",
+                "runEffectInsideEffect": "off",
+                "schemaSyncInEffect": "off",
+                "tryCatchInEffectGen": "off",
+                "unknownInEffectCatch": "off",
+                "abortControllerInEffect": "off",
+                "promiseAllInEffect": "off",
+                "promiseRaceInEffect": "off",
+                "missingConcurrencyOption": "off",
+                "effectFnOpportunity": "off",
+                "preferSchemaTaggedError": "off",
+                "processEnvInEffect": "off",
+                "globalConsoleInEffect": "off",
+                "globalFetchInEffect": "off",
+                "globalTimersInEffect": "off",
+                "globalRandomInEffect": "off",
+                "globalDateInEffect": "off",
+                "cryptoRandomUUIDInEffect": "off",
+                "strictEffectProvide": "off",
+                "extendsNativeError": "off",
+                "asyncFunction": "off",
+                "newPromise": "off",
+                "cryptoRandomUUID": "off",
+                "globalConsole": "off",
+                "globalDate": "off",
+                "globalFetch": "off",
+                "globalRandom": "off",
+                "globalTimers": "off",
+                "processEnv": "off",
+                "schemaSync": "off"
+              },
+              "allowedUnstableApis": [
+                "effect/testing",
+                "@effect/vitest",
+                "@effect/platform-node",
+                "@effect/platform-bun",
+                "effect/reactivity",
+                "@effect/atom-react"
               ]
             }
           }

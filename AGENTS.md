@@ -170,8 +170,7 @@ These need judgment:
 - JSON from our own tables is read with `stored.ts`, all other JSON with `parseJson` and a Schema.
 - On Cloudflare a request must never wait for work that another request began: that one may be cancelled
   (`requests.test.ts`). The client of Agent Access may share a question, because `waitUntil` keeps it going.
-- `packages/client/src/client.ts` is `old` in `standard.json` and stays as it is: browsers load it without Effect.
-  `packages/format/src/json.ts` is there until the standard allows its `JSON.parse`, which says where the mistake is.
+- `packages/client/src/client.ts` stays without Effect, because browsers load it.
 - Validate where data enters: HTTP, MCP, archives. What our own code stored is trusted.
 - What servers have stored keeps working. A new field of an archive is optional or has a default.
 - A bug fix starts with a test that fails without it. Tests use a service, a request or a browser, not private functions.

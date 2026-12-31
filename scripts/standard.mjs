@@ -19,7 +19,7 @@ const files = tracked
 
 /**
  * @type {{ catalogue?: string, skip?: string[], maxLines?: Record<string, number>, exceptions?: { rule: string, path?: string, reason: string, until: string }[],
- *   map?: { path: string, kind: string, holds: string }[], old?: string[], wrongImports?: string[], places?: string, ownEdge?: string }}
+ *   map?: { path: string, kind: string, holds: string }[], old?: string[], plain?: Record<string, string>, wrongImports?: string[], places?: string, ownEdge?: string }}
  */
 const settings = existsSync(at("standard.json")) ? JSON.parse(read("standard.json")) : {};
 const problems = [];
@@ -163,6 +163,8 @@ const COPIES = { "scripts/standard.mjs": "standard/standard.mjs", ".github/workf
 const judge = resolve(import.meta.dirname, "..");
 for (const [path, original] of Object.entries(COPIES)) {
   if (!files.includes(path)) report("copies", path, "Copy it unchanged from agent-kit: `pnpm fleet --write` there.");
+  // Git keeps a link as a line of its own. Read through it, any file could look like the original.
+  else if (tracked.some((line) => line.startsWith("120000") && line.endsWith(`\t${path}`))) report("copies", path, "Put the file itself here, and not a link to it.");
   // agent-kit has the originals.
   else if (onMain("standard/standard.mjs") === undefined && judge !== root && ![onMain(path), readFileSync(join(judge, original), "utf8")].includes(read(path))) {
     const latest = await fetch(`https://raw.githubusercontent.com/levanify/agent-kit/main/${original}`, { signal: AbortSignal.timeout(20_000) }).catch(() => undefined);
@@ -309,8 +311,15 @@ const LAYERS = Object.keys(PLACES).filter((kind) => PLACES[kind].uses);
 const mapBefore = JSON.parse(onMain("standard.json") ?? "{}");
 const map = (Array.isArray(settings.map) ? settings.map : []).filter((line) => typeof line?.path === "string");
 const oldCode = settings.old ?? [];
+/** Code that stays without Effect, and why. */
+const plain = settings.plain ?? {};
 const under = (start, path) => path === start || (start.endsWith("/") && path.startsWith(start));
 const isOld = (path) => oldCode.some((start) => under(start, path));
+/** An entry of `plain` belongs to one line of the map. What has a line of its own below it keeps its rules. */
+const kindOfEntry = (start) => byLength.find((each) => under(each.path, start))?.kind;
+const isPlain = (path) => Object.keys(plain).some((start) => under(start, path) && kindOf(path) === kindOfEntry(start));
+/** The rules about Effect do not hold here. A rule in `plain` keeps all but those that say to use Effect. */
+const isApart = (path) => isOld(path) || (isPlain(path) && kindOf(path) !== "rules");
 const byLength = [...map].sort((a, b) => b.path.length - a.path.length);
 /** A test is a test wherever it is. Everything else has the kind of the closest line. */
 /** Helpers of tests that stand beside the code, such as `start.testing.ts`, are tests too. */
@@ -423,7 +432,7 @@ const IMPORTS = [
   // A worker runs the file. Any other address of a file is only for reading it.
   /\bWorker\s*\(\s*new\s+(?<word>URL)\s*\(\s*(?=["'`])/g,
 ];
-/** What a file imports, and what it hands on: `{ wanted, names, all, isExport, at }`. `all` is a whole module. */
+/** What a file imports, and what it hands on: `{ wanted, names, all, isExport, isType, isLater, at }`. `all` is a whole module, `isLater` one that loads only when it is needed. */
 const importsIn = ({ bare, spoken }) =>
   IMPORTS.flatMap((pattern) =>
     [...bare.matchAll(pattern)].flatMap((match) => {
@@ -433,7 +442,7 @@ const importsIn = ({ bare, spoken }) =>
       if (match.groups.word === "URL" && !wanted.startsWith(".")) return [];
       const list = match[3]?.startsWith("{") ? match[3].slice(1, -1).split(",").map((name) => name.trim().replace(/^type\s+/, "").split(/\s+as\s+/)).filter(([name]) => name) : [];
       if (match[2] && match[2] !== "type") list.push(["default", match[2]]);
-      return [{ wanted, names: list, all: !list.length, isExport: match.groups.word === "export", at: match.index }];
+      return [{ wanted, names: list, all: !list.length, isExport: match.groups.word === "export", isType: /^(import|export)\s*type(\s*[{*]|\s+(?!from\b)[\w$])/.test(match[0]), isLater: /\($/.test(match[0].trimEnd()), at: match.index }];
     }),
   );
 const parsed = new Map();
@@ -520,6 +529,30 @@ for (const start of oldCode) {
   if (!code.some((path) => under(start, path))) report("map", start, "Nothing old is there any more. Remove it from `old` in standard.json.");
   if (mapBefore.map && !mapBefore.old?.some((before) => under(before, start))) report("map", start, "`old` only gets shorter. Write this the new way: docs/effect.md of agent-kit shows it.");
 }
+/** The libraries that a program without Effect must not load. */
+const HEAVY = /^(effect|@effect\/[\w-]+|zod|hono|@hono\/[\w-]+|@modelcontextprotocol\/[\w-]+)(\/|$)|^@[\w-]+\/[\w-]+\/effect(\/|$)/;
+/** The way from a file to such a library, over everything that loads with it. */
+const loads = (path, seen = new Set(), isFirst = true) => {
+  seen.add(path);
+  for (const { wanted, isType, isLater, at } of partsOf(path).imports) {
+    const to = resolved(path, wanted);
+    if (isType || (isLater && (to || !isFirst))) continue;
+    const further = to ? !seen.has(to) && loads(to, seen, false) : HEAVY.test(wanted) && { by: path, wanted };
+    if (further) return { ...further, at };
+  }
+};
+const WHEN_PLAIN = "It has to run in a process or on a page that cannot load Effect, or be a published function that gives a promise. If only a small part of a file needs that, put it into a file of its own.";
+for (const [start, why] of Object.entries(plain)) {
+  if (typeof why !== "string" || !/\S\s+\S/.test(why)) report("map", start, `Say in \`plain\` in one sentence why this stays without Effect. ${WHEN_PLAIN}`);
+  if (!code.some((path) => under(start, path))) report("map", start, "Nothing is there any more. Remove it from `plain` in standard.json.");
+  if (!["client", "start", "rules"].includes(kindOfEntry(start))) report("map", start, `Only code of kind \`rules\`, \`client\` and \`start\` can be in \`plain\`, as a line of the map or a part of one. ${WHEN_PLAIN} Everything else is written with Effect.`);
+  if (mapBefore.map && ![...Object.keys(mapBefore.plain ?? {}), ...(mapBefore.old ?? [])].some((before) => under(before, start))) report("map", start, "`plain` only gets shorter. Write this with Effect: docs/effect.md of agent-kit shows it.");
+}
+for (const path of code.filter(isPlain)) {
+  // A rule can use `Schema` and `Result` like any other. The start file of a process shows what that process loads.
+  const found = kindOf(path) !== "rules" && loads(path);
+  if (found) report("map", `${path}:${lineAt(partsOf(path).bare, found.at)}`, `This file is in \`plain\`, and this line loads ${found.wanted}${found.by === path ? "" : ` through ${found.by}`}. For types write \`import type\`. What only some calls need, load there with \`await import("./file.ts")\`.`);
+}
 const hasOwnChecker = settings.places !== undefined;
 if (hasOwnChecker) {
   // Office has a stricter map of its own. The files that `check` starts have to use it.
@@ -545,12 +578,14 @@ if (settings.ownEdge !== undefined) {
   if (!ownEdge || !known.has(ownEdge) || kindOf(ownEdge) !== "edge") report("map", "standard.json", "`ownEdge` is the path of one file of kind `edge`. A second file is not allowed: let the first one serve all routes.");
   if (manifests.some(([, manifest]) => Object.hasOwn(usesOf(manifest), "@agent-kit/product"))) report("map", "standard.json", "Remove `ownEdge`. This repository has @agent-kit/product, which has the edges for MCP and HTTP.");
 }
-const IN_TESTS = ["effect/testing", "@effect/vitest", "@effect/platform-node", "@effect/platform-bun"];
+const IN_TESTS = ["effect/testing", "@effect/vitest", "@effect/platform-node", "@effect/platform-bun", ...ON_PAGES];
 const UNSTABLE = /^effect\/(ai|chat|cli|cluster|crypto|devtools|eventlog|graphql|http|http-api|jose|net|observability|persistence|process|protobuf|reactivity|rpc|schema|socket|sql|testing|ui|workers|workflow)(\/|$)/;
 const OUTSIDE = /^(node:)?(fs|child_process|cluster|dgram|dns|http|http2|https|net|readline|sqlite|timers|tls|worker_threads)(\/|$)|^(pg|postgres|@electric-sql\/pglite)(\/|$)|^bun:sqlite$/;
 const DATABASE = /^@agent-kit\/database(\/|$)/;
 const OLD_LIBRARIES = /^(zod|hono|@hono\/[\w-]+|@modelcontextprotocol\/(sdk|server|node|hono|express))(\/|$)/;
 const DRAWS = /^hono\/(jsx|html|css)(\/|$)/;
+/** The modules of Effect that do something, and are not data. */
+const RUNS = /^(Effect|Layer|LayerMap|Context|ManagedRuntime|Runtime|Scope|Fiber\w*|Stream|Sink|Channel|Schedule|Queue|PubSub|Deferred|Ref|SubscriptionRef|SynchronizedRef|Semaphore|Latch|Cache|ScopedCache|RcMap|RcRef|Pool|Clock|Random|Console|Config|ConfigProvider|Logger|Tracer|Metric)$/;
 /** The names that code has for the module `Effect`. */
 const effectNames = (imports) => ["Effect", ...imports.filter(({ wanted }) => /^effect(\/Effect)?$/.test(wanted)).flatMap(({ names }) => names.filter(([name, as]) => as && name === "Effect").map(([, as]) => as))];
 const brands = new Set(["Caller"]);
@@ -561,7 +596,7 @@ for (const path of code) {
 }
 const inCode = LAYERS.filter((kind) => !["pages", "views"].includes(kind));
 const GUIDE = "docs/effect.md of agent-kit";
-/** `kinds`: where it holds. `shared`: also in the shared packages. `find` gets `E`, the names of Effect. `planted`: the mistake that `--prove` plants. */
+/** `kinds`: where it holds. `shared`: also in the shared packages. `withEffect`: what it says to do loads Effect, so it does not hold in `plain`. `find` gets `E`, the names of Effect. `planted`: the mistake that `--prove` plants. */
 /** What stands between two brackets, with brackets in it up to six deep. */
 const INSIDE = Array.from({ length: 6 }).reduce((inner) => `(?:[^()]|\\(${inner}\\))*`, "[^()]*");
 const PATTERNS = [
@@ -572,28 +607,29 @@ const PATTERNS = [
   { what: "promise", kinds: inCode, find: (E) => `${E}\\.promise\\b`, planted: "export const planted = Effect.promise(() => old());", fix: "A rejected promise becomes a crash here. For a library use `Effect.tryPromise({ try, catch })` with an error of your own. Old code of ours is moved, or called in the runtime file" },
   { what: "names of Effect", shared: true, kinds: LAYERS, find: (E) => `\\}\\s*=\\s*${E}\\s*[;\\n]|${E}\\s*\\[|${E}\\s*\\?\\.`, planted: "export const { orDie } = Effect;", fix: "Write `Effect.name` in full, so that people and checks see what is used" },
   { what: "throw", kinds: ["edge", "actions", "services", "settings"], find: () => "(?<![\\w$.])throw\\s+[\\w$(]|(?<!\\bdie\\(\\s*|\\bdieSync\\(\\s*\\(\\)\\s*=>\\s*)\\bnew\\s+(Error|TypeError|RangeError|AggregateError)\\s*\\(", planted: 'export const planted = () => { throw new Error("no"); };', fix: "Write `return yield* new NoteNotFound({ ... })`, a Schema.TaggedError with a status and `next`. For a bug of ours: `Effect.die(new Error(\"what broke\"))`" },
-  { what: "throw in a rule", kinds: ["rules", "data"], find: () => "(?<![\\w$.])throw\\s+new\\s+(?!(Error|TypeError|RangeError)\\b)[\\w$]", planted: "export const planted = () => { throw new NotANote(); };", fix: "A rule returns what can go wrong: `Result.fail(new NotANote({ ... }))`. `throw new Error()` is only for a bug" },
+  { what: "throw in a rule", withEffect: true, kinds: ["rules", "data"], find: () => "(?<![\\w$.])throw\\s+new\\s+(?!(Error|TypeError|RangeError)\\b)[\\w$]", planted: "export const planted = () => { throw new NotANote(); };", fix: "A rule returns what can go wrong: `Result.fail(new NotANote({ ... }))`. `throw new Error()` is only for a bug" },
   { what: "environment", shared: true, kinds: inCode.filter((kind) => kind !== "settings").concat("start", "runtime"), find: () => "\\bprocess\\s*\\??\\.\\s*env\\b|\\bprocess\\s*\\[|\\benv\\b[^{};]*\\}\\s*=\\s*process\\b|\\b(Bun|Deno)\\s*\\.\\s*env\\b", planted: "export const planted = process.env.PORT;", fix: "Read it with `Config` in the file of kind `settings`, and take it from there" },
-  { what: "lock of promises", kinds: inCode, find: () => "\\b(Map|WeakMap|Set|WeakSet|Record)\\s*<[^;=(){}]*\\bPromise(Like)?\\s*<", planted: "export const planted = new Map<string, Promise<void>>();", fix: "For one change at a time use the `lock` of a transaction or `makeLanes` of @agent-kit/product, for something that is loaded once `Cache`, for something that is shared and closed `RcMap`, and for work that must end before the program does `FiberSet`" },
+  { what: "lock of promises", withEffect: true, kinds: inCode, find: () => "\\b(Map|WeakMap|Set|WeakSet|Record)\\s*<[^;=(){}]*\\bPromise(Like)?\\s*<", planted: "export const planted = new Map<string, Promise<void>>();", fix: "For one change at a time use the `lock` of a transaction or `makeLanes` of @agent-kit/product, for something that is loaded once `Cache`, for something that is shared and closed `RcMap`, and for work that must end before the program does `FiberSet`" },
   { what: "timer", kinds: inCode, find: () => "(?<![\\w$.])(setTimeout|setInterval|setImmediate)\\s*\\(", planted: "export const planted = () => setTimeout(() => {}, 10);", fix: "Use `Effect.sleep`, `Effect.timeout` or `Schedule`, so that a test moves the clock. Work that must happen later is a job" },
-  { what: "JSON.parse", kinds: inCode, find: () => "\\bJSON\\s*\\.\\s*parse\\b", planted: 'export const planted = JSON.parse("1");', fix: "Decode it: `Schema.decodeUnknownEffect(Schema.fromJsonString(Note))`, or `decodeUnknownResult` in a rule" },
+  { what: "JSON.parse", withEffect: true, kinds: inCode, find: () => "(?<!\\bResult\\s*\\.\\s*try\\s*\\(\\s*\\{\\s*try\\s*:\\s*\\(\\s*\\)\\s*:\\s*unknown\\s*=>\\s*)\\bJSON\\s*\\.\\s*parse\\b", planted: 'export const planted = JSON.parse("1");', fix: "Decode it: `Schema.decodeUnknownEffect(Schema.fromJsonString(Note))`, or `decodeUnknownResult` in a rule. If a person has to read where the mistake is: `Result.try({ try: (): unknown => JSON.parse(text), catch })`, and decode that" },
   { what: "clock in a rule", shared: true, kinds: ["rules", "data"], find: () => "\\bDate\\s*\\.\\s*now\\b|\\bnew\\s+Date\\s*(\\(\\s*\\)|(?![\\s\\w(]))|\\bperformance\\s*\\.\\s*now\\b", planted: "export const planted = () => Date.now();", fix: "A rule has no clock. Take the time as a value from the service, which reads `Clock` or `DateTime.now`" },
   { what: "cast", kinds: LAYERS, find: () => `(?<![\\w$.])as\\s+(${[...brands].join("|")})\\b(?!\\s*[,}])|(?<![\\w$.])as\\s+never\\b`, planted: 'export const planted = "x" as never;', fix: "A cast skips the check. Make the value with its schema: `NoteId.make(...)` for one of ours, `Schema.decodeUnknownEffect(NoteId)` for one from outside. If a library has a wrong type, decode what it gives, or check it with `Predicate`" },
 ];
+const patternsFor = (path, kind) => PATTERNS.filter(({ kinds, shared, withEffect }) => kinds.includes(kind) && (shared || !isShared(path)) && !(withEffect && isPlain(path)));
 /** What the patterns say about one file, as `[line, message]`. */
 const habits = (path, kind, { bare, spoken, imports }) => {
   const found = [];
   const shared = isShared(path);
   const E = `(?<![\\w$])(?:${effectNames(imports).map((name) => RegExp.escape(name)).join("|")})`;
-  for (const { kinds, find, fix, shared: also } of PATTERNS)
-    if (kinds.includes(kind) && (!shared || also)) for (const match of bare.matchAll(new RegExp(find(E), "g"))) found.push([lineAt(bare, match.index), `${fix}. See ${GUIDE}.`]);
+  for (const { find, fix } of patternsFor(path, kind))
+    for (const match of bare.matchAll(new RegExp(find(E), "g"))) found.push([lineAt(bare, match.index), `${fix}. See ${GUIDE}.`]);
   for (const { wanted, names, at } of imports) {
     const say = (text) => found.push([lineAt(bare, at), text]);
     if (OLD_LIBRARIES.test(wanted) && !(kind === "views" && DRAWS.test(wanted)) && LAYERS.concat("start", "runtime").includes(kind)) say(`Do not use ${wanted}. Schemas are \`Schema\` of effect, and ${ownEdge ? `routes are in ${ownEdge}` : "tools and routes are made from an `action` of @agent-kit/product"}. See ${GUIDE}.`);
     if (UNSTABLE.test(wanted) && !shared && kind !== "tests" && kind !== "script" && !(kind === "pages" && ON_PAGES.some((name) => under(`${name}/`, `${wanted}/`))) && !(path === ownEdge && /^effect\/http(\/|$)/.test(wanted))) say(`${wanted} is unstable, and only the shared packages use it${ownEdge ? ` and effect/http in ${ownEdge}` : ""}. Take what you need from ${ownEdge ? "" : "@agent-kit/product, "}@agent-kit/database or @agent-access/client. If it is missing there, add it there.`);
     if ((OUTSIDE.test(wanted) || (DATABASE.test(wanted) && names.some(([name]) => /^(Database|Files|Jobs|openDatabase)$/.test(name)))) && ["rules", "data", "actions", "pages", "views"].includes(kind)) say(`${PLACES[kind].instead}. ${wanted} belongs in ${home(path, "services") || "a service"}.`);
     if (/^effect\/Effect$/.test(wanted) && names.length && names.some(([name]) => name !== "Effect")) say('Import `{ Effect } from "effect"` and write `Effect.name` in full.');
-    if (kind === "rules" && names.some(([name]) => ["Effect", "Layer", "Context", "ManagedRuntime"].includes(name)) && /^effect$/.test(wanted)) say("A rule is a plain function without Effect. Return the value, or a `Result` if something can go wrong.");
+    if (kind === "rules" && (/^@effect\//.test(wanted) || (/^effect(\/|$)/.test(wanted) && [wanted.slice("effect/".length), ...names.map(([name]) => name)].some((name) => RUNS.test(name))))) say(`A rule is a plain function without Effect. Take only \`Schema\`, \`Result\` and other data from it. Return the value, or a \`Result\` if something can go wrong.${isPlain(path) ? " In `plain` it may give a promise too." : ""}`);
     if (/^@agent-kit\/product\/effect/.test(wanted) && inCode.includes(kind) && names.some(([name]) => name === "bridge")) say("Return the Effect. Only the file of kind `runtime` has a `bridge` to promises.");
     if (/^(node:)?process$/.test(wanted) && names.some(([name]) => name === "env") && kind !== "settings" && kind !== "tests" && kind !== "script") say("Read it with `Config` in the file of kind `settings`.");
   }
@@ -613,7 +649,7 @@ if (settings.map) {
         seen.add(`${path} -> ${target}`);
         if (!allowed.has(`${path} -> ${target}`)) report("layer", place, fix);
       }
-    if (!isOld(path)) for (const [line, fix] of habits(path, kind, parts)) report("pattern", `${path}:${line}`, fix);
+    if (!isApart(path)) for (const [line, fix] of habits(path, kind, parts)) report("pattern", `${path}:${line}`, fix);
   }
   for (const each of allowed) if (!seen.has(each)) report("map", each, "This import is gone. Remove it from `wrongImports` in standard.json.");
   if (!oldCode.length)
@@ -640,10 +676,13 @@ const LOOSE = {
   rules: ["globalDate"],
   data: ["globalDate"],
   views: ["globalDate"],
-  pages: ["asyncFunction", "newPromise", "cryptoRandomUUID", "globalConsole", "globalDate", "globalFetch", "globalFetchInEffect", "globalRandom", "globalTimers", "schemaSync", "strictEffectProvide", "missingConcurrencyOption"],
+  // A browser may get a page without Effect.
+  pages: ["asyncFunction", "extendsNativeError", "newPromise", "cryptoRandomUUID", "globalConsole", "globalDate", "globalFetch", "globalFetchInEffect", "globalRandom", "globalTimers", "schemaSync", "strictEffectProvide", "missingConcurrencyOption"],
   script: HOLD.product,
   tests: HOLD.product,
 };
+/** What a rule in `plain` may have: it gives promises, and its errors are classes of JavaScript. */
+const PLAIN_RULE = ["asyncFunction", "newPromise", "extendsNativeError"];
 /** The shared packages wrap these for the products, so they use them. */
 const WRAPPED = ["asyncFunction", "cryptoRandomUUID", "cryptoRandomUUIDInEffect", "effectFnOpportunity", "extendsNativeError", "globalConsole", "globalConsoleInEffect", "globalFetch", "globalFetchInEffect", "globalTimers", "globalTimersInEffect", "leakingRequirements", "newPromise", "preferSchemaTaggedError", "strictEffectProvide"];
 const severities = (rules, level) => Object.fromEntries(rules.map((rule) => [rule, level]));
@@ -652,16 +691,36 @@ const globs = (path) => (path.endsWith("/") ? `${path}**/*` : path);
 const effectSettings = () => {
   const overrides = [];
   const loosen = (include, rules, allowed) => include.length && overrides.push({ include, options: { ...(rules.length && { diagnosticSeverity: severities(rules, "off") }), ...(allowed && { allowedUnstableApis: allowed }) } });
-  const of = (...kinds) => map.filter((line) => kinds.includes(line.kind)).map((line) => globs(line.path));
-  for (const [kind, rules] of Object.entries(LOOSE)) if (!["script", "tests"].includes(kind)) loosen(of(kind), rules, { start: STARTS, runtime: STARTS, pages: ON_PAGES }[kind]);
+  const allowed = { start: STARTS, runtime: STARTS, pages: ON_PAGES, script: IN_TESTS, tests: IN_TESTS };
+  // The last entry counts, and the closest line has to. So a line inside one of another kind comes after it, and says what is different.
+  const around = (line) => byLength.find((each) => each !== line && each.path !== line.path && under(each.path, line.path));
+  const isInside = (line) => (around(line)?.kind ?? line.kind) !== line.kind;
+  for (const [kind, rules] of Object.entries(LOOSE)) loosen(map.filter((line) => line.kind === kind && !isInside(line)).map((line) => globs(line.path)), rules, allowed[kind]);
+  for (const line of byLength.filter(isInside).reverse()) {
+    const [here, there] = [line.kind, around(line).kind].map((kind) => ({ off: LOOSE[kind] ?? [], unstable: allowed[kind] ?? [] }));
+    const changes = { ...severities(there.off.filter((rule) => !here.off.includes(rule)), "error"), ...severities(here.off.filter((rule) => !there.off.includes(rule)), "off") };
+    const options = { ...(Object.keys(changes).length && { diagnosticSeverity: changes }), ...(here.unstable !== there.unstable && (here.unstable.length || there.unstable.length) && { allowedUnstableApis: here.unstable }) };
+    if (Object.keys(options).length) overrides.push({ include: [globs(line.path)], options });
+  }
   if (ownEdge) loosen([ownEdge], [], IN_OWN_EDGE);
+  // From the widest entry to the closest, and inside each from the widest line to the closest, because the last one counts.
+  for (const start of Object.keys(plain).sort((a, b) => a.length - b.length)) {
+    const mine = kindOfEntry(start);
+    const off = mine === "rules" ? PLAIN_RULE : HOLD.product;
+    loosen([globs(start)], off);
+    for (const line of byLength.filter((each) => each.path !== start && under(start, each.path) && !isOld(each.path)).reverse()) {
+      const on = off.filter((rule) => !LOOSE[line.kind]?.includes(rule));
+      if (line.kind !== mine) on.length && overrides.push({ include: [globs(line.path)], options: { diagnosticSeverity: severities(on, "error") } });
+      else if (around(line)?.kind !== mine) loosen([globs(line.path)], off);
+    }
+  }
   const folders = ["test", "tests", "e2e", "evals", "checks", "pilot"].map((name) => `**/${name}/**/*`);
-  loosen([...of("script", "tests"), ...folders, "**/*.test.*", "**/*.spec.*", "**/*.testing.*", "**/*.config.*", "**/generated/**/*", "**/vendor/**/*", ...(settings.skip ?? []).map(globs), ...oldCode.map(globs)], HOLD.product, IN_TESTS);
+  loosen([...folders, "**/*.test.*", "**/*.spec.*", "**/*.testing.*", "**/*.config.*", "**/generated/**/*", "**/vendor/**/*", ...(settings.skip ?? []).map(globs), ...oldCode.map(globs)], HOLD.product, IN_TESTS);
   // After the line for tests, because the last list of unstable modules counts, and their tests use the same ones.
   for (const { name, folder } of packages) if (Object.hasOwn(SHARED, name ?? "")) loosen([`${folder}**/*`], WRAPPED, [...SHARED[name], ...IN_TESTS.filter((each) => !SHARED[name].includes(each))]);
   // The name of a folder with code of the product can look like one of tests.
-  const strict = map.filter((line) => line.path.endsWith("/") && isTest(line.path) && LAYERS.includes(line.kind) && !isOld(line.path));
-  for (const { path, kind } of strict) overrides.push({ include: [globs(path)], options: { diagnosticSeverity: severities(HOLD.product.filter((rule) => !LOOSE[kind]?.includes(rule)), "error") } });
+  const strict = map.filter((line) => line.path.endsWith("/") && isTest(line.path) && LAYERS.includes(line.kind) && !isApart(line.path));
+  for (const { path, kind } of strict) overrides.push({ include: [globs(path)], options: { diagnosticSeverity: severities(HOLD.product.filter((rule) => !LOOSE[kind]?.includes(rule) && !(isPlain(path) && PLAIN_RULE.includes(rule))), "error") } });
   return { compilerOptions: { plugins: [{ name: "@effect/language-service", includeSuggestionsInTsc: false, diagnosticSeverity: severities([...HOLD.always, ...HOLD.product], "error"), allowedUnstableApis: [], overrides }] } };
 };
 const TABLE = ["<!-- map: made from standard.json by `node scripts/standard.mjs --write` -->", "<!-- /map -->"];
@@ -669,6 +728,8 @@ const table = () => {
   const kinds = [...new Set(map.map(({ kind }) => kind))];
   const rows = map.map(({ path, kind, holds }) => `| \`${path}\` | ${kind} | ${holds.replaceAll("|", "\\|")} |`);
   const uses = kinds.filter((kind) => PLACES[kind]).map((kind) => `| ${kind} | ${PLACES[kind].says} | ${PLACES[kind].uses?.join(", ") ?? (kind === "index" ? "what it shows" : "everything")} |`);
+  const apart = Object.entries(plain).map(([path, why]) => `| \`${path}\` | ${String(why).replaceAll("|", "\\|")} |`);
+  if (apart.length) rows.push("", "| Stays without Effect | Why |", "| --- | --- |", ...apart);
   return [TABLE[0], "", "| Path | Kind | Holds |", "| --- | --- | --- |", ...rows, "", "| Kind | What it is | May import |", "| --- | --- | --- |", ...uses, "", TABLE[1]].join("\n");
 };
 const flat = (text) => text.replace(/-{3,}/g, "---").replace(/[ \t]+/g, " ").replace(/\n\s*\n/g, "\n").trim();
@@ -762,16 +823,16 @@ if (process.argv.includes("--prove") || (judge === root && !problems.length && c
   /** One folder for each line of the map with code that has moved to Effect. A new file beside files with lines of their own has no line, and all rules hold. */
   const moved = new Map();
   if (usesEffect && settings.map)
-    for (const path of code.filter((each) => /\.tsx?$/.test(each) && LAYERS.includes(kindOf(each)) && !isOld(each) && Object.keys(usesOf(packageOf(each) ?? {})).includes("effect"))) {
+    for (const path of code.filter((each) => /\.tsx?$/.test(each) && LAYERS.includes(kindOf(each)) && !isApart(each) && Object.keys(usesOf(packageOf(each) ?? {})).includes("effect"))) {
       const planted = join(dirname(path), "planted-by-standard.ts");
       const line = byLength.find((each) => under(each.path, planted));
-      if (!isOld(planted) && (!line || LAYERS.includes(kindOf(planted)))) moved.set(line?.path ?? dirname(path), { folder: dirname(path), kind: line?.kind });
+      if (!isApart(planted) && (!line || LAYERS.includes(kindOf(planted)))) moved.set(line?.path ?? dirname(path), { folder: dirname(path), kind: line?.kind });
     }
   for (const { path, kind } of map.filter((line) => PLACES[line.kind]?.uses)) {
     const file = path.endsWith("/") ? `${path}planted-by-standard.ts` : path;
-    const texts = PATTERNS.filter(({ kinds, shared }) => kinds.includes(kind) && (shared || !isShared(path)));
-    for (const { what, planted } of texts) if (!isOld(file) && !habits(file, kindOf(file), (({ bare, spoken }) => ({ bare, spoken, imports: importsIn({ bare, spoken }) }))(strip(WORK + planted))).length) problems.push(["proof", path, `The standard does not notice "${what}" here. Tell the owner of agent-kit.`]);
-    const wrong = !hasOwnChecker && map.find((line) => line.kind === "services" || line.kind === "start" || line.kind === "actions");
+    const texts = patternsFor(file, kind);
+    for (const { what, planted } of texts) if (!isApart(file) && !habits(file, kindOf(file), (({ bare, spoken }) => ({ bare, spoken, imports: importsIn({ bare, spoken }) }))(strip(WORK + planted))).length) problems.push(["proof", path, `The standard does not notice "${what}" here. Tell the owner of agent-kit.`]);
+    const wrong = !hasOwnChecker && map.find((line) => ["services", "actions"].includes(line.kind) || (line.kind === "start" && !isOld(file)));
     if (wrong && !PLACES[kind].uses.includes(wrong.kind)) {
       const target = code.find((each) => under(wrong.path, each) && kindOf(each) === wrong.kind);
       const text = strip(`import { planted } from "./${posix.relative(posix.dirname(file), target ?? file)}";\n`);
@@ -785,7 +846,7 @@ if (process.argv.includes("--prove") || (judge === root && !problems.length && c
     );
     if (by === "typecheck")
       left.push(...[...moved].flatMap(([part, { folder, kind }], at) => {
-        const off = [...(LOOSE[kind] ?? []), ...(isShared(join(folder, "x")) ? ["unstableApiUsage", ...WRAPPED] : [])];
+        const off = [...(LOOSE[kind] ?? []), ...(isPlain(join(folder, "planted-by-standard.ts")) ? PLAIN_RULE : []), ...(isShared(join(folder, "x")) ? ["unstableApiUsage", ...WRAPPED] : [])];
         return EFFECT_MISTAKES.filter(([rule]) => !off.includes(rule)).map(([rule, text, what], index) => ({ by, part, what, code: text, line: true, says: new RegExp(`\\(${rule}(InEffect)?\\)`), path: join(folder, `planted-effect-${at}-${index}.ts`) }));
       }));
     const all = left.length;
