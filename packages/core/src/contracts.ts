@@ -303,7 +303,7 @@ export type Condition =
       gte?: Scalar | undefined;
       lt?: Scalar | undefined;
       lte?: Scalar | undefined;
-      in?: Scalar[] | undefined;
+      in?: readonly Scalar[] | undefined;
     };
 
 /**
@@ -365,7 +365,7 @@ export interface DataService {
   get(ctx: DataContext, collection: string, id: string): Answer<Document>;
   query(ctx: DataContext, collection: string, query: Query): Answer<Page>;
   /** All or nothing, in order. Returns the documents after the write; null for deletes. */
-  write(ctx: DataContext, writes: Write[]): Answer<(Document | null)[]>;
+  write(ctx: DataContext, writes: readonly Write[]): Answer<(Document | null)[]>;
   /** A number that changes on every write to the collection. Pages poll it cheaply. */
   revision(ctx: DataContext, collection: string): Answer<number>;
   stats(ctx: DataContext): Answer<CollectionStats[]>;

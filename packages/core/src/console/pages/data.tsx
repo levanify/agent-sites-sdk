@@ -1,5 +1,6 @@
 import type { Origin } from "@agent-sites/format";
-import type { Document } from "../../contracts.ts";
+import { Effect } from "effect";
+import { Data, type Document, Sites } from "../../contracts.ts";
 import { refuse } from "../../errors.ts";
 import { htmlPage } from "../layout.tsx";
 import { capital, count, type PageHandler, unknownForm, When, who } from "./shared.tsx";
@@ -17,16 +18,16 @@ const ORIGINS: Record<Origin, string> = {
 };
 
 /** `/sites/{id}/data/{collection}`: newest first, read only. */
-export const dataPage =
-  (id: string, collection: string): PageHandler =>
-  async ({ services, user, viewer, url, now }, form) => {
-    if (form) throw unknownForm();
-    const site = await services.sites.get(user, id, "editor");
-    const { manifest } = await services.sites.readVersion(site);
+export const dataPage = (id: string, collection: string): PageHandler =>
+  Effect.fn("console.data")(function* ({ user, viewer, url, now }, form) {
+    if (form) return yield* unknownForm();
+    const sites = yield* Sites;
+    const site = yield* sites.get(user, id, "editor");
+    const { manifest } = yield* sites.readVersion(site);
     if (!Object.hasOwn(manifest.collections, collection))
-      throw refuse("not_found", `The newest version of ${site.name} has no such data.`);
+      return yield* refuse("not_found", `The newest version of ${site.name} has no such data.`);
     const cursor = url.searchParams.get("cursor") ?? undefined;
-    const page = await services.data.query(
+    const page = yield* (yield* Data).query(
       { siteId: site.id, manifest, actor: user, membership: site.role },
       collection,
       { orderBy: "createdAt", direction: "desc", limit: PAGE_SIZE, cursor },
@@ -102,7 +103,7 @@ export const dataPage =
         </>
       ),
     });
-  };
+  });
 
 /** An entry someone edited can still hold words a visitor or another server put in before. */
 function originOf({ by, outside }: Document): string {

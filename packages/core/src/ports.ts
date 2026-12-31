@@ -58,6 +58,13 @@ export class Blobs extends Context.Service<
 /** What stopped a request before there was an answer. `code` is the system's name for it. */
 export class NoAnswer extends Data.TaggedError("NoAnswer")<{ readonly code: string | null }> {}
 
+/** From the error of a cloud's own `fetch`, or from what caused it. */
+export function noAnswer(error: unknown): NoAnswer {
+  for (let each = error; each instanceof Error; each = each.cause)
+    if ("code" in each && typeof each.code === "string") return new NoAnswer({ code: each.code });
+  return new NoAnswer({ code: null });
+}
+
 /** Sends one outbound request without following redirects. Node checks DNS and pins the address. */
 export class Outbound extends Context.Service<
   Outbound,

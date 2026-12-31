@@ -1,16 +1,21 @@
+import { Effect } from "effect";
+import { Sites, Sources, Transfer } from "../../contracts.ts";
 import { refuse } from "../../errors.ts";
 import { done, redirect, text, unknownForm, type Visit } from "./shared.tsx";
 
 const isVersion = (value: number | undefined): value is number =>
   value !== undefined && Number.isInteger(value) && value > 0;
 
-export async function change(visit: Visit, id: string, form: FormData): Promise<Response> {
-  const { services, user, config } = visit;
-  const { sites, sources, transfer } = services;
+export const change = Effect.fnUntraced(function* (visit: Visit, id: string, form: FormData) {
+  const { user, config } = visit;
+  const sites = yield* Sites;
+  const sources = yield* Sources;
+  /** A field that has to be filled in. `what` is how a person would call it. */
+  const field = (name: string, what: string) => Effect.fromResult(text(form, name, what));
   const here = `/sites/${id}`;
   switch (form.get("do")) {
     case "approve-agent": {
-      await sites.approvePublication(
+      yield* sites.approvePublication(
         user,
         id,
         Number(form.get("version")),
@@ -24,58 +29,58 @@ export async function change(visit: Visit, id: string, form: FormData): Promise<
         Number(form.get(name) ?? Number.NaN),
       );
       if (!isVersion(version) || !isVersion(draft) || !(live === 0 || isVersion(live)))
-        throw unknownForm();
+        return yield* unknownForm();
       // As the page showed them: a colleague may have saved or published since.
-      await sites.publish(user, id, version, { draft, live: live || null });
+      yield* sites.publish(user, id, version, { draft, live: live || null });
       return done(here, "published");
     }
     case "open":
-      await sites.share(user, id, { principal: "everyone", role: "viewer" });
+      yield* sites.share(user, id, { principal: "everyone", role: "viewer" });
       return done(here, "opened");
     case "close":
-      await sites.unshare(user, id, "everyone");
+      yield* sites.unshare(user, id, "everyone");
       return done(here, "closed");
     case "allow-host":
-      await sites.setHostApproval(user, id, text(form, "host", "the host"), true);
+      yield* sites.setHostApproval(user, id, yield* field("host", "the host"), true);
       return done(here, "allowed");
     case "remove-host":
-      await sites.setHostApproval(user, id, text(form, "host", "the host"), false);
+      yield* sites.setHostApproval(user, id, yield* field("host", "the host"), false);
       return done(here, "blocked");
     case "refresh": {
-      const status = await sources.refresh(user, id, text(form, "source", "the source"));
+      const status = yield* sources.refresh(user, id, yield* field("source", "the source"));
       return done(here, status.state === "ok" ? "refreshed" : "refresh-failed");
     }
     case "secret":
-      await sources.setSecret(user, id, {
-        name: text(form, "name", "the name of the secret"),
-        host: text(form, "host", "the host it is for"),
-        value: text(form, "value", "the value of the secret"),
+      yield* sources.setSecret(user, id, {
+        name: yield* field("name", "the name of the secret"),
+        host: yield* field("host", "the host it is for"),
+        value: yield* field("value", "the value of the secret"),
       });
       return done(here, "secret");
     case "delete-secret":
-      await sources.deleteSecret(user, id, text(form, "name", "the name of the secret"));
+      yield* sources.deleteSecret(user, id, yield* field("name", "the name of the secret"));
       return done(here, "secret-deleted");
     case "rename": {
-      const renamed = await sites.rename(user, id, {
-        name: text(form, "name", "a name"),
+      const renamed = yield* sites.rename(user, id, {
+        name: yield* field("name", "a name"),
         // Editors get no address field; only the owner may change it.
-        ...(form.has("slug") && { slug: text(form, "slug", "an address") }),
+        ...(form.has("slug") && { slug: yield* field("slug", "an address") }),
       });
       // `here` may be the old address.
       return done(`/sites/${renamed.id}`, "renamed");
     }
     case "trash":
-      await sites.trash(user, id);
+      yield* sites.trash(user, id);
       return done("/trash", "trashed");
     case "download": {
-      const { url } = await transfer.createDownload(user, id, {
+      const { url } = yield* (yield* Transfer).createDownload(user, id, {
         includeData: form.get("data") === "yes",
       });
       if (new URL(url).origin !== config.appOrigin)
-        throw refuse("upstream", "The download link was not for this server.");
+        return yield* refuse("upstream", "The download link was not for this server.");
       return redirect(url);
     }
     default:
-      throw unknownForm();
+      return yield* unknownForm();
   }
-}
+});

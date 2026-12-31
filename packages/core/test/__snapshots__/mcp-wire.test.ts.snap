@@ -166,22 +166,17 @@ exports[`a list in place of arguments 1`] = `
 {
   "allow": null,
   "body": {
-    "error": {
-      "code": -32602,
-      "message": "Invalid tools/call request: [
-  {
-    "expected": "record",
-    "code": "invalid_type",
-    "path": [
-      "params",
-      "arguments"
-    ],
-    "message": "Invalid input: expected record, received array"
-  }
-]",
-    },
     "id": 1,
     "jsonrpc": "2.0",
+    "result": {
+      "content": [
+        {
+          "text": "Input validation error: Invalid arguments for tool list_sites: Invalid input: expected object, received array",
+          "type": "text",
+        },
+      ],
+      "isError": true,
+    },
   },
   "status": 200,
   "type": "application/json",
@@ -357,13 +352,7 @@ exports[`a message of 2026 5`] = `
   "body": {
     "error": {
       "code": -32020,
-      "data": {
-        "mismatch": {
-          "body": "the body carries params.name="get_site" but the required Mcp-Name header is absent",
-          "header": "(missing)",
-        },
-      },
-      "message": "Bad Request: the request headers and body disagree: the body carries params.name="get_site" but the required Mcp-Name header is absent",
+      "message": "Bad Request: the request headers and body disagree: the Mcp-Name header",
     },
     "id": 1,
     "jsonrpc": "2.0",
@@ -408,9 +397,6 @@ exports[`a page that is not there 1`] = `
   "body": {
     "error": {
       "code": -32602,
-      "data": {
-        "uri": "ui://agent-sites/none",
-      },
       "message": "Resource not found: ui://agent-sites/none",
     },
     "id": 1,
@@ -478,17 +464,7 @@ exports[`a tool without a name 1`] = `
   "body": {
     "error": {
       "code": -32602,
-      "message": "Invalid tools/call request: [
-  {
-    "expected": "string",
-    "code": "invalid_type",
-    "path": [
-      "params",
-      "name"
-    ],
-    "message": "Invalid input: expected string, received undefined"
-  }
-]",
+      "message": "Invalid tools/call request: params.name must be a string",
     },
     "id": 1,
     "jsonrpc": "2.0",
@@ -557,7 +533,7 @@ exports[`an unknown tool 1`] = `
   "body": {
     "error": {
       "code": -32602,
-      "message": "Tool erase_everything not found",
+      "message": "There is no such tool.",
     },
     "id": 1,
     "jsonrpc": "2.0",

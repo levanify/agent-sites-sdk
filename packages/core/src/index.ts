@@ -1,16 +1,21 @@
 export type { People } from "@agent-access/client";
 export * from "./config.ts";
 export * from "./contracts.ts";
+export { migrate } from "./db/schema.ts";
 export { GuardFailed } from "./db/sql.ts";
-export { type ErrorCode, expected, refuse, type SiteError } from "./errors.ts";
-export type { SqlResult, SqlValue, Statement } from "./ports.ts";
+export { type ErrorCode, refuse, type SiteError } from "./errors.ts";
+export { handle, platformLayer, tick } from "./platform.ts";
 export {
-  type Blobs,
+  Blobs,
   type Config,
-  createPlatform,
-  migrate,
-  type Outbound,
-  type Platform,
-  type Ports,
+  Control,
+  NoAnswer,
+  noAnswer,
+  Outbound,
+  Settings,
+  SiteData,
   type Sql,
-} from "./promises.ts";
+  type SqlResult,
+  type SqlValue,
+  type Statement,
+} from "./ports.ts";

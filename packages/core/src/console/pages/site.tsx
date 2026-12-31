@@ -1,4 +1,5 @@
 import { describeAccess, type Manifest } from "@agent-sites/format";
+import { Effect } from "effect";
 import type { Child } from "hono/jsx";
 import { atLeast } from "../../actors.ts";
 import type { SiteWithRole } from "../../contracts.ts";
@@ -21,11 +22,10 @@ import { Activity, Versions } from "./site-history.tsx";
 import { declaredHosts, load, missingSecrets, type Props } from "./site-loaded.ts";
 import { Hosts, Sources } from "./site-outside.tsx";
 
-export const sitePage =
-  (id: string): PageHandler =>
-  async (visit, form) => {
-    if (form) return change(visit, id, form);
-    const page = await load(visit, id);
+export const sitePage = (id: string): PageHandler =>
+  Effect.fn("console.site")(function* (visit, form) {
+    if (form) return yield* change(visit, id, form);
+    const page = yield* load(visit, id);
     const { site } = page;
     const editor = atLeast(site.role, "editor");
     const props = { page, visit };
@@ -68,7 +68,7 @@ export const sitePage =
         </>
       ),
     });
-  };
+  });
 
 const Audience = ({ site, visit }: { site: SiteWithRole; visit: Visit }) => (
   <span data-audience>{openTo(site, visit)}</span>

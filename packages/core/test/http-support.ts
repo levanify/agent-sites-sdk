@@ -95,7 +95,7 @@ export async function testApp(config: Config = httpsConfig) {
           .map(([, doc]) => ({ ...doc, mine: doc.authorId === actorId(ctx) }));
         return { documents: found, nextCursor: null, total: found.length };
       },
-      write: async (ctx: DataContext, writes: Write[]) => {
+      write: async (ctx: DataContext, writes: readonly Write[]) => {
         contexts.push(ctx);
         await limitStrangers(ports, ctx, writes.length);
         revision++;

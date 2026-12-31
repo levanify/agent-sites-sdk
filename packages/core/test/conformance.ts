@@ -11,6 +11,7 @@ import { compareWithReference } from "./data-reference.ts";
 import { testConfig } from "./support.ts";
 
 export { journey } from "./journey.ts";
+export { blobsOf, migrate, open, type Ports, type Sql, sqlOf } from "./promises.ts";
 
 import {
   all,

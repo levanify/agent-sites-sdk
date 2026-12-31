@@ -1,14 +1,21 @@
+import { Effect } from "effect";
+import { Sites, Transfer } from "../../contracts.ts";
 import { refuse } from "../../errors.ts";
 import { siteOrigin } from "../../http/respond.ts";
 import { Field, htmlPage } from "../layout.tsx";
 import { Act, done, Flash, type PageHandler, text, When } from "./shared.tsx";
 
-export const trashPage: PageHandler = async ({ services, user, viewer, url, now }, form) => {
+export const trashPage: PageHandler = Effect.fn("console.trash")(function* (
+  { user, viewer, url, now },
+  form,
+) {
+  const service = yield* Sites;
   if (form) {
-    const site = await services.sites.restore(user, text(form, "site", "the site"));
+    const id = yield* Effect.fromResult(text(form, "site", "the site"));
+    const site = yield* service.restore(user, id);
     return done(`/sites/${site.id}`, "restored");
   }
-  const sites = await services.sites.listTrash(user);
+  const sites = yield* service.listTrash(user);
   return htmlPage({
     title: "Trash",
     user: viewer,
@@ -42,24 +49,24 @@ export const trashPage: PageHandler = async ({ services, user, viewer, url, now 
       </>
     ),
   });
-};
+});
 
-export const importPage: PageHandler = async ({ services, user, viewer }, form) => {
+export const importPage: PageHandler = Effect.fn("console.import")(function* (
+  { user, viewer },
+  form,
+) {
   if (form) {
     const archive = form.get("archive");
     if (!(archive instanceof File) || !archive.size)
-      throw refuse("invalid", "Choose the .tar.gz file of the site, then try again.");
+      return yield* refuse("invalid", "Choose the .tar.gz file of the site, then try again.");
     const name = form.get("name");
     const organization = form.get("organization");
-    const site = await services.transfer.importSite(
-      user,
-      new Uint8Array(await archive.arrayBuffer()),
-      {
-        ...(typeof name === "string" && name.trim() && { name: name.trim() }),
-        // Empty is the choice "Only me", and missing means that there was nothing to choose.
-        ...(typeof organization === "string" && { organization: organization || null }),
-      },
-    );
+    const bytes = yield* Effect.promise(() => archive.arrayBuffer());
+    const site = yield* (yield* Transfer).importSite(user, new Uint8Array(bytes), {
+      ...(typeof name === "string" && name.trim() && { name: name.trim() }),
+      // Empty is the choice "Only me", and missing means that there was nothing to choose.
+      ...(typeof organization === "string" && { organization: organization || null }),
+    });
     return done(`/sites/${site.id}`, "imported");
   }
   const { organizations } = user.identity;
@@ -113,7 +120,7 @@ export const importPage: PageHandler = async ({ services, user, viewer }, form) 
       </>
     ),
   });
-};
+});
 
 /** `/` for somebody who is not signed in. */
 export const doorPage = () =>
@@ -133,8 +140,13 @@ export const doorPage = () =>
   });
 
 /** What visitors sent with the report link on a site. */
-export const reportsPage: PageHandler = async ({ services, config, user, viewer, now }) => {
-  const reports = await services.sites.reports(user);
+export const reportsPage: PageHandler = Effect.fn("console.reports")(function* ({
+  config,
+  user,
+  viewer,
+  now,
+}) {
+  const reports = yield* (yield* Sites).reports(user);
   return htmlPage({
     title: "Reports",
     user: viewer,
@@ -167,4 +179,4 @@ export const reportsPage: PageHandler = async ({ services, config, user, viewer,
       </>
     ),
   });
-};
+});

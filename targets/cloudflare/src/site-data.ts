@@ -8,6 +8,7 @@ import {
   type Statement,
 } from "@agent-sites/core";
 import type { DurableObjectNamespace, DurableObjectState } from "@cloudflare/workers-types";
+import { Effect } from "effect";
 import { isGuardFailure } from "./d1.ts";
 
 type Reply = { results: SqlResult[] } | "guard failed";
@@ -16,12 +17,8 @@ type Reply = { results: SqlResult[] } | "guard failed";
 export class SiteData extends DurableObject<unknown> {
   constructor(ctx: DurableObjectState, env: unknown) {
     super(ctx, env);
-    ctx.blockConcurrencyWhile(() =>
-      migrate(
-        replyToSql((s) => this.batch(s)),
-        "site_data",
-      ),
-    );
+    const own = replyToSql((statements) => Effect.sync(() => this.batch(statements)));
+    ctx.blockConcurrencyWhile(() => Effect.runPromise(migrate(own, "site_data")));
   }
 
   /** An error loses its class on the way back to the Worker, so a failed guard is a value. */
@@ -46,16 +43,17 @@ export class SiteData extends DurableObject<unknown> {
 }
 
 export const siteSql = (namespace: DurableObjectNamespace<SiteData>, siteId: string): Sql =>
-  replyToSql(async (statements) => {
-    const stub = namespace.get(namespace.idFromName(siteId));
-    return (await stub.batch(statements)) as Reply;
-  });
+  replyToSql((statements) =>
+    Effect.promise(async () => {
+      const stub = namespace.get(namespace.idFromName(siteId));
+      return (await stub.batch(statements)) as Reply;
+    }),
+  );
 
-const replyToSql = (send: (statements: Statement[]) => Reply | Promise<Reply>): Sql => ({
+const replyToSql = (send: (statements: Statement[]) => Effect.Effect<Reply>): Sql => ({
   dialect: "sqlite",
-  async batch(statements) {
-    const reply = await send(statements);
-    if (reply === "guard failed") throw new GuardFailed();
-    return reply.results;
-  },
+  batch: (statements) =>
+    Effect.flatMap(send(statements), (reply) =>
+      reply === "guard failed" ? Effect.fail(new GuardFailed()) : Effect.succeed(reply.results),
+    ),
 });

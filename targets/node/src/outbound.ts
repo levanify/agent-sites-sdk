@@ -9,7 +9,8 @@ import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import { type Outbound, refuse } from "@agent-sites/core";
+import { type NoAnswer, noAnswer, type Outbound, refuse } from "@agent-sites/core";
+import { Effect, Result } from "effect";
 
 /** IPv4 ranges that are not public, from the IANA special-purpose registry. */
 const PRIVATE_IPV4: [string, number][] = [
@@ -56,40 +57,40 @@ export function isPublicAddress(address: string): boolean {
   return version === 6 && globalIpv6.check(address, "ipv6") && !refused.check(address, "ipv6");
 }
 
-export function createOutbound(options: { allowPrivateHostsForTests?: string[] } = {}): Outbound {
-  return async (request) => {
+export const createOutbound = (
+  options: { allowPrivateHostsForTests?: string[] } = {},
+): Outbound["Service"] => ({
+  send: Effect.fn("Outbound.send")(function* (request) {
     const url = new URL(request.url);
     if (url.protocol !== "https:" || request.method !== "GET")
-      throw refuse("upstream", "Only GET requests to https:// addresses are allowed.");
+      return yield* refuse("upstream", "Only GET requests to https:// addresses are allowed.");
     const host = url.hostname.replace(/^\[|\]$/g, "");
-    const addresses = await dns.lookup(host, { all: true });
+    const addresses = yield* Effect.tryPromise({
+      try: () => dns.lookup(host, { all: true }),
+      catch: noAnswer,
+    });
     if (
       !options.allowPrivateHostsForTests?.includes(host) &&
       !addresses.every(({ address }) => isPublicAddress(address))
     )
-      throw refuse(
+      return yield* refuse(
         "upstream",
         `${host} leads to a private or reserved network address, which sources cannot fetch from.`,
       );
-    return send(request, url, host, addresses);
-  };
-}
+    return yield* send(request, url, host, addresses);
+  }),
+});
 
-function send(
-  request: Request,
-  url: URL,
-  host: string,
-  addresses: LookupAddress[],
-): Promise<Response> {
-  const headers = new Headers(request.headers);
-  headers.delete("host");
-  headers.set("accept-encoding", "gzip, br");
-  const lookup: LookupFunction = (_host, { all }, callback) => {
-    const [first] = addresses as [LookupAddress];
-    if (all) callback(null, addresses);
-    else callback(null, first.address, first.family);
-  };
-  return new Promise((resolve, reject) => {
+const send = (request: Request, url: URL, host: string, addresses: LookupAddress[]) =>
+  Effect.callback<Response, NoAnswer>((resume, signal) => {
+    const headers = new Headers(request.headers);
+    headers.delete("host");
+    headers.set("accept-encoding", "gzip, br");
+    const lookup: LookupFunction = (_host, { all }, callback) => {
+      const [first] = addresses as [LookupAddress];
+      if (all) callback(null, addresses);
+      else callback(null, first.address, first.family);
+    };
     httpsRequest(
       {
         host,
@@ -100,21 +101,18 @@ function send(
         lookup,
         // Never a pooled connection, which might have been opened without the check above.
         agent: false,
-        signal: request.signal,
+        // The one of the request lasts until its sender has read the body.
+        signal: AbortSignal.any([signal, request.signal]),
       },
       (message) => {
-        try {
-          resolve(toResponse(message));
-        } catch (error) {
-          message.destroy();
-          reject(error);
-        }
+        const response = Result.try({ try: () => toResponse(message), catch: noAnswer });
+        if (Result.isFailure(response)) message.destroy();
+        resume(Effect.fromResult(response));
       },
     )
-      .on("error", reject)
+      .on("error", (error) => resume(Effect.fail(noAnswer(error))))
       .end();
   });
-}
 
 function toResponse(message: IncomingMessage): Response {
   const headers = new Headers();

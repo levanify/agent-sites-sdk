@@ -167,13 +167,13 @@ importers:
 packages:
 
   '@agent-access/client@file:vendor/agent-access-client-0.5.0.tgz':
-    resolution: {integrity: sha512-W+PSPI2WyjagHgT6mA8oPTQn07EEUB3dQVRs+5LVaFMQvCrSvaFDglY0uA7PD6+wPRnDBEVVaA83qcwrEXqBqA==, tarball: file:vendor/agent-access-client-0.5.0.tgz}
+    resolution: {integrity: sha512-oPhqZTOruylhqN6aEkqp4uhW2U/cIToSK35hhFeL8B3Vs7KrGjVKICxwBfSACpJSWguA8npyho3GH/E0GyF0cw==, tarball: file:vendor/agent-access-client-0.5.0.tgz}
     version: 0.5.0
     peerDependencies:
       effect: 4.2.3
 
   '@agent-kit/product@file:vendor/agent-kit-product-0.2.0.tgz':
-    resolution: {integrity: sha512-lJ0u0WMjkSh57qF2aeU6BjW3/dYmkQvu6Ybz0kdS74+53GvXBVuR3s684bU60k+6+zkAeklPBTZIJTDpCvYtiA==, tarball: file:vendor/agent-kit-product-0.2.0.tgz}
+    resolution: {integrity: sha512-WWSwQqouQlAlGNeKK5IkRryxH6NEzZ0m5cxpU914yAEur59253+6J78CKKjluc0at3zMM6kLkTUuYKhS8niYlQ==, tarball: file:vendor/agent-kit-product-0.2.0.tgz}
     version: 0.2.0
     peerDependencies:
       '@effect/platform-node': 4.2.3

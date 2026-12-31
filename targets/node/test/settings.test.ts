@@ -1,8 +1,24 @@
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { People } from "@agent-access/client/effect";
+import type { Env } from "@agent-sites/core";
+import { Effect, Redacted } from "effect";
 import { afterAll, expect, test } from "vitest";
-import { readSettings } from "../src/settings.ts";
+import * as settings from "../src/settings.ts";
+
+/** As the server reads them, with who the people are, and what is secret as text. */
+const readSettings = (env: Env) =>
+  Effect.gen(function* () {
+    const { config, people, madeOwnerKey, ...rest } = yield* settings.readSettings(env);
+    const { kind } = yield* Effect.provide(People, people);
+    return {
+      ...rest,
+      config: { ...config, masterKey: Redacted.value(config.masterKey) },
+      madeOwnerKey: madeOwnerKey && Redacted.value(madeOwnerKey),
+      people: { kind },
+    };
+  }).pipe(Effect.runSync);
 
 const DATA_DIR = await mkdtemp(join(tmpdir(), "agent-sites-settings-"));
 afterAll(() => rm(DATA_DIR, { recursive: true }));
@@ -31,7 +47,7 @@ test("with nothing set it runs on localhost, and keeps the keys it makes", async
     people: { kind: "me" },
     config: { appOrigin: "http://localhost:8787", sitesHost: "localhost:8787" },
   });
-  expect(first.databaseUrl).toBeUndefined();
+  expect(first.databaseUrl).toBeNull();
   const { config, madeOwnerKey } = readSettings({ DATA_DIR });
   expect({ config, madeOwnerKey }).toEqual({
     config: first.config,

@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import {
   GuardFailed,
   type Sql,
@@ -6,6 +5,7 @@ import {
   type SqlValue,
   type Statement,
 } from "@agent-sites/core";
+import { Data, Effect, Random, Redacted } from "effect";
 import pg from "pg";
 
 const { builtins } = pg.types;
@@ -21,53 +21,85 @@ const types = {
     parsers[oid] ?? pg.types.getTypeParser(oid, format),
 } as pg.CustomTypesConfig;
 
+/** Why a batch did not go through, as the driver says it. */
+class NotDone extends Data.TaggedError("NotDone")<{ readonly cause: unknown }> {}
+const ask = <A>(work: () => Promise<A>) =>
+  Effect.tryPromise({ try: work, catch: (cause) => new NotDone({ cause }) });
+
 /** `max` is how many connections may be open at once. */
-export function openPostgres(connectionString: string, max = 5): Sql & { close(): Promise<void> } {
+export const openPostgres = (url: Redacted.Redacted, max = 5) =>
+  Effect.map(
+    Effect.acquireRelease(
+      Effect.sync(() => connect(Redacted.value(url), max)),
+      (pool) => Effect.promise(() => pool.end()),
+    ),
+    postgresSql,
+  );
+
+function connect(connectionString: string, max: number): pg.Pool {
   const pool = new pg.Pool({ connectionString, types, max, connectionTimeoutMillis: 10_000 });
   // A connection that drops, busy or idle, is replaced on the next query; unhandled, its error event
   // would end the process. A busy one also fails its query, which is where that is dealt with.
   pool.on("error", (error) => console.error(`Postgres connection lost: ${error.message}`));
   pool.on("connect", (client) => client.on("error", () => {}));
+  return pool;
+}
+
+function postgresSql(pool: pg.Pool): Sql {
+  const run = (
+    queries: pg.QueryConfig[],
+    attempt: number,
+  ): Effect.Effect<SqlResult[], GuardFailed> =>
+    // A batch that has begun goes on to its COMMIT or ROLLBACK, whoever stops waiting for it.
+    Effect.uninterruptible(runBatch(pool, queries)).pipe(
+      Effect.catchTag("NotDone", ({ cause }) => {
+        if (isGuardFailure(cause)) return Effect.fail(new GuardFailed());
+        if (attempt >= attemptsFor(cause)) return Effect.die(cause);
+        return Effect.gen(function* () {
+          yield* Effect.sleep((yield* Random.next) * Math.min(10 * 2 ** attempt, 500));
+          return yield* run(queries, attempt + 1);
+        });
+      }),
+    );
   return {
     dialect: "postgres",
-    async batch(statements) {
-      const queries = statements.map(toPostgres);
-      for (let attempt = 1; ; attempt++) {
-        try {
-          return await runBatch(pool, queries);
-        } catch (error) {
-          if (isGuardFailure(error)) throw new GuardFailed();
-          if (attempt >= attemptsFor(error)) throw error;
-          await sleep(Math.random() * Math.min(10 * 2 ** attempt, 500));
-        }
-      }
-    },
-    close: () => pool.end(),
+    batch: (statements) => Effect.suspend(() => run(statements.map(toPostgres), 1)),
   };
 }
 
-async function runBatch(pool: pg.Pool, queries: pg.QueryConfig[]): Promise<SqlResult[]> {
-  const client = await pool.connect();
-  let broken: Error | undefined;
-  try {
-    await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
-    const results: SqlResult[] = [];
-    for (const query of queries) {
-      const { rows, command, rowCount } = await client.query(query);
-      const isWrite = command === "INSERT" || command === "UPDATE" || command === "DELETE";
-      results.push({ rows, changes: isWrite ? (rowCount ?? 0) : 0 });
-    }
-    await client.query("COMMIT");
+const runBatch = Effect.fnUntraced(function* (pool: pg.Pool, queries: pg.QueryConfig[]) {
+  const client = yield* ask(() => pool.connect());
+  const work = Effect.gen(function* () {
+    yield* ask(() => client.query("BEGIN ISOLATION LEVEL SERIALIZABLE"));
+    const results = yield* Effect.forEach(
+      queries,
+      (query) =>
+        Effect.map(
+          ask(() => client.query(query)),
+          resultOf,
+        ),
+      { concurrency: 1 },
+    );
+    yield* ask(() => client.query("COMMIT"));
     return results;
-  } catch (error) {
-    await client.query("ROLLBACK").catch((failure: Error) => {
-      broken = failure;
-    });
-    throw error;
-  } finally {
-    client.release(broken);
-  }
-}
+  });
+  const undo = Effect.match(
+    ask(() => client.query("ROLLBACK")),
+    {
+      onSuccess: () => client.release(),
+      // Not given to anybody else.
+      onFailure: () => client.release(true),
+    },
+  );
+  const results = yield* Effect.tapCause(work, () => undo);
+  client.release();
+  return results;
+});
+
+const resultOf = ({ rows, command, rowCount }: pg.QueryResult): SqlResult => {
+  const isWrite = command === "INSERT" || command === "UPDATE" || command === "DELETE";
+  return { rows, changes: isWrite ? (rowCount ?? 0) : 0 };
+};
 
 /**
  * `?` becomes `$1::type`, except inside quotes. Postgres guesses the type of a bare parameter from

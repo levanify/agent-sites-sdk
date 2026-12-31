@@ -1,70 +1,65 @@
-/** Who somebody is. What they may do here is decided in `sites/access.ts`. */
+/** Who somebody is, from Agent Access. What they may do here is decided in `sites/access.ts`. */
+import type { Identity, Item, Principal, Role, Rules } from "@agent-access/client";
 import {
+  type AccessFailure,
+  type AgentIdentity,
   answerSharing,
-  type People as Client,
-  type Identity,
-  type Principal,
-  type Share,
+  type Connecting,
+  type Done,
+  People as Known,
+  type PeopleShape,
+  type Respond,
   type SharedItem,
-} from "@agent-access/client";
+} from "@agent-access/client/effect";
 import { Context, Effect, Layer } from "effect";
-import { attempt, type SiteError } from "./errors.ts";
+import { isErrorCode, refuse, type SiteError } from "./errors.ts";
 
-type Asked<Method> = Method extends (...input: infer Input) => Promise<infer Answer>
-  ? (...input: Input) => Effect.Effect<Answer, SiteError>
-  : never;
-type AskedOf<Name extends keyof Client> = { readonly [Each in Name]: Asked<Client[Each]> };
+type Asked<A> = Effect.Effect<A, SiteError>;
 
-/** An item as the share dialog sees it, with what this project does when somebody uses the dialog. */
-export interface Shareable extends Omit<SharedItem, "list" | "put" | "remove"> {
-  list: Effect.Effect<Share[]>;
-  put(share: Share): Effect.Effect<void, SiteError>;
-  remove(principal: Principal): Effect.Effect<void, SiteError>;
-}
-
-export interface PeopleService
-  extends Pick<Client, "kind" | "ask" | "record">,
-    AskedOf<"handle" | "who" | "agent" | "identity" | "roleOf" | "connecting" | "rules"> {
+export interface PeopleService extends Pick<PeopleShape, "kind" | "ask" | "handle"> {
+  who(request: Request): Asked<Identity | null>;
+  agent(request: Request): Effect.Effect<AgentIdentity, SiteError | Respond>;
+  identity(person: string): Asked<Identity | null>;
+  roleOf(item: Item, identity: Identity | null): Asked<Role | null>;
+  connecting(by: Identity): Asked<Connecting>;
+  rules(organization: string): Asked<Rules>;
+  /** Tells Agent Access what an agent did. */
+  record(agent: AgentIdentity, done: Done): Effect.Effect<void>;
   /** The name of a person, group or organization, as people see it. */
-  nameOf(principal: Principal): Effect.Effect<string | undefined, SiteError>;
+  nameOf(principal: Principal): Asked<string | undefined>;
   /** Answers what the share dialog asks. */
-  sharing(request: Request, by: Identity, item: Shareable): Effect.Effect<Response, SiteError>;
-  /** When everything that was recorded has been sent or given up. */
-  readonly recorded: Effect.Effect<void>;
+  sharing(request: Request, by: Identity, item: SharedItem<SiteError>): Asked<Response>;
 }
+
+/** With the codes that this project has. Agent Access knows some more. */
+const told = <A, E, R>(asked: Effect.Effect<A, E | AccessFailure, R>) =>
+  Effect.catchTags(asked as Effect.Effect<A, AccessFailure, R>, {
+    AccessRefused: ({ code, message }) =>
+      Effect.fail(refuse(isErrorCode(code) ? code : "forbidden", message)),
+    AccessUnreachable: ({ message }) => Effect.fail(refuse("upstream", message)),
+  }) as Effect.Effect<A, Exclude<E, AccessFailure> | SiteError, R>;
 
 export class People extends Context.Service<People, PeopleService>()("@agent-sites/core/People") {
-  static readonly from = (people: Client) =>
-    Layer.succeed(
-      People,
+  static readonly layer = Layer.effect(
+    People,
+    Effect.map(Known, (known) =>
       People.of({
-        kind: people.kind,
-        ask: (request) => people.ask(request),
-        record: (agent, done) => people.record(agent, done),
-        handle: (request) => attempt(() => people.handle(request)),
-        who: (request) => attempt(() => people.who(request)),
-        agent: (request) => attempt(() => people.agent(request)),
-        identity: (person) => attempt(() => people.identity(person)),
-        roleOf: (item, identity) => attempt(() => people.roleOf(item, identity)),
-        connecting: (by) => attempt(() => people.connecting(by)),
-        rules: (organization) => attempt(() => people.rules(organization)),
+        kind: known.kind,
+        ask: known.ask,
+        handle: known.handle,
+        who: (request) => told(known.who(request)),
+        agent: (request) => told(known.agent(request)),
+        identity: (person) => told(known.identity(person)),
+        roleOf: (item, identity) => told(known.roleOf(item, identity)),
+        connecting: (by) => told(known.connecting(by)),
+        rules: (organization) => told(known.rules(organization)),
+        record: known.record,
         nameOf: (principal) =>
-          Effect.map(
-            attempt(() => people.call("describe", { principals: [principal] })),
-            ([listed]) => listed?.name,
+          told(known.call("describe", { principals: [principal] })).pipe(
+            Effect.map(([listed]) => listed?.name),
           ),
-        sharing: Effect.fn("People.sharing")(function* (request, by, item) {
-          const run = Effect.runPromiseWith(yield* Effect.context<never>());
-          return yield* attempt(() =>
-            answerSharing(people, request, by, {
-              ...item,
-              list: () => run(item.list),
-              put: (share) => run(item.put(share)),
-              remove: (principal) => run(item.remove(principal)),
-            }),
-          );
-        }),
-        recorded: Effect.promise(() => people.recorded()),
+        sharing: (request, by, item) => told(answerSharing(known, request, by, item)),
       }),
-    );
+    ),
+  );
 }

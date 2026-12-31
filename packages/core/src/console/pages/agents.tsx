@@ -1,4 +1,4 @@
-import type { Connecting } from "@agent-access/client";
+import type { Connecting } from "@agent-access/client/effect";
 import type { Child } from "hono/jsx";
 import { Copy } from "../layout.tsx";
 

@@ -1,11 +1,16 @@
+import { Effect } from "effect";
+import { People } from "../../people.ts";
 import { Copy, htmlPage } from "../layout.tsx";
 import { AgentInstructions } from "./agents.tsx";
 import { type PageHandler, Section, unknownForm } from "./shared.tsx";
 
 /** How to connect an agent. Which ones are connected, and keys, are Agent Access's. */
-export const connectPage: PageHandler = async ({ people, user, viewer, config }, form) => {
-  if (form) throw unknownForm();
-  const connecting = await people.connecting(user.identity);
+export const connectPage: PageHandler = Effect.fn("console.connect")(function* (
+  { user, viewer, config },
+  form,
+) {
+  if (form) return yield* unknownForm();
+  const connecting = yield* (yield* People).connecting(user.identity);
   const { address, page, key } = connecting;
   return htmlPage({
     title: "Agents",
@@ -53,4 +58,4 @@ export const connectPage: PageHandler = async ({ people, user, viewer, config },
       </>
     ),
   });
-};
+});

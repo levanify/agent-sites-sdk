@@ -1,10 +1,16 @@
 /** Small pieces every route shares: pages, JSON, errors, redirects, cookies and body limits. */
+import type { Respond } from "@agent-access/client/effect";
+import type { Refusal } from "@agent-kit/product/effect";
+import { type Cause, Effect, Result } from "effect";
 import { html } from "hono/html";
-import { expected, refuse } from "../errors.ts";
+import { isSiteError, refuse, type SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
-import type { Config } from "../promises.ts";
+import type { Config } from "../ports.ts";
 
-export function siteOrigin(config: Config, slug: string, draft: boolean): string {
+/** What an answer needs of the settings. */
+export type Origins = Pick<Config, "appOrigin" | "sitesHost">;
+
+export function siteOrigin(config: Origins, slug: string, draft: boolean): string {
   const { protocol } = new URL(config.appOrigin);
   return new URL(`${protocol}//${slug}${draft ? "--draft" : ""}.${config.sitesHost}`).origin;
 }
@@ -55,9 +61,9 @@ export interface PageContent {
   formTarget?: string;
 }
 
-export async function page(content: PageContent): Promise<Response> {
+export function page(content: PageContent): Response {
   const { status, title, text, link, form, formTarget } = content;
-  const body = await html`<!doctype html>
+  const body = html`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -126,36 +132,53 @@ const TITLES: Record<number, string> = {
   429: "Too often",
 };
 
-/** What the caller sees when a handler throws: JSON for programs, a page for people. */
-export async function failure(request: Request, error: unknown, api: boolean): Promise<Response> {
-  const known = expected(error);
-  if (known) {
-    const { status, code, message, details } = known;
-    const wait = details.retryAfterSeconds;
-    const headers: Record<string, string> = wait ? { "retry-after": String(wait) } : {};
-    if (api) return json({ error: { ...details, code, message } }, status, headers);
-    return page({ status, title: TITLES[status] ?? "That did not work", text: message });
-  }
+/** What the caller sees of a failure: JSON for programs, a page for people. */
+function refused(refusal: Refusal, api: boolean): Response {
+  const { status, code, message } = refusal;
+  const details = isSiteError(refusal) ? refusal.details : {};
+  if (!api) return page({ status, title: TITLES[status] ?? "That did not work", text: message });
+  const wait = details.retryAfterSeconds;
+  const headers: Record<string, string> = wait ? { "retry-after": String(wait) } : {};
+  return json({ error: { ...details, code, message } }, status, headers);
+}
+
+/** What the caller sees of a mistake of ours, and what the log has of it. */
+const broken = Effect.fnUntraced(function* (
+  request: Request,
+  cause: Cause.Cause<never>,
+  api: boolean,
+) {
   const reference = newId("err");
-  // Long path segments are tokens. Only the stack is logged, because database drivers hang row
-  // values on the error object.
+  // Long path segments are tokens.
   const path = new URL(request.url).pathname.replace(/[^/]{30,}/g, "[hidden]");
-  const detail = error instanceof Error ? (error.stack ?? error.message) : typeof error;
-  console.error(`${reference} ${request.method} ${path}\n${detail}`);
+  yield* Effect.logError(`${reference} ${request.method} ${path}`, cause);
   const message = `Something went wrong on the server. Try again, or give the server's owner this reference: ${reference}`;
   if (api) return json({ error: { code: "internal", message, reference } }, 500);
   return page({ status: 500, title: "Something went wrong", text: message });
-}
+});
+
+/** Always an answer, whatever the work ended with. */
+export const answered = <R>(
+  work: Effect.Effect<Response, Refusal | Respond, R>,
+  request: Request,
+  api: boolean,
+): Effect.Effect<Response, never, R> =>
+  work.pipe(
+    Effect.catch((error) =>
+      Effect.succeed("response" in error ? error.response : refused(error, api)),
+    ),
+    Effect.catchCause((cause) => broken(request, cause, api)),
+  );
 
 /** The same request with a body that fails as soon as more than `maxBytes` have been read. */
-export function limitBody(request: Request, maxBytes: number): Request {
-  if (!request.body) return request;
+export function limitBody(request: Request, maxBytes: number): Result.Result<Request, SiteError> {
+  if (!request.body) return Result.succeed(request);
   const tooLarge = () =>
     refuse(
       "limit",
       `The request body is larger than ${Math.floor(maxBytes / 1_048_576)} MB. Send less at a time.`,
     );
-  if (Number(request.headers.get("content-length")) > maxBytes) throw tooLarge();
+  if (Number(request.headers.get("content-length")) > maxBytes) return Result.fail(tooLarge());
   let seen = 0;
   const body = request.body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
@@ -174,18 +197,34 @@ export function limitBody(request: Request, maxBytes: number): Request {
     redirect: "manual",
     duplex: "half",
   };
-  return new Request(request.url, init);
+  return Result.succeed(new Request(request.url, init));
 }
 
+/** Reads a body that `limitBody` may have limited. */
+export const readBody = <A>(read: () => Promise<A>): Effect.Effect<A, SiteError> =>
+  Effect.tryPromise({ try: read, catch: (error) => error }).pipe(
+    Effect.catch((error) => (isSiteError(error) ? Effect.fail(error) : Effect.die(error))),
+  );
+
+export const bytesOf = (request: Request) =>
+  Effect.map(
+    readBody(() => request.arrayBuffer()),
+    (bytes) => new Uint8Array(bytes),
+  );
+
 /** Browsers always send Origin with a POST. A missing one is not a page of ours. */
-export function requireSameOrigin(request: Request, origin: string): void {
+export function requireSameOrigin(
+  request: Request,
+  origin: string,
+): Result.Result<void, SiteError> {
   const site = request.headers.get("sec-fetch-site");
-  if (request.headers.get("origin") !== origin || (site !== null && site !== "same-origin"))
-    throw refuse("forbidden", "This request must come from a page on the same site.");
+  return request.headers.get("origin") !== origin || (site !== null && site !== "same-origin")
+    ? Result.fail(refuse("forbidden", "This request must come from a page on the same site."))
+    : Result.void;
 }
 
 /** `__Host-` makes browsers refuse the cookie if a sibling site tries to set it. Needs https. */
-export const cookieName = (config: Config, name: string) =>
+export const cookieName = (config: Origins, name: string) =>
   config.appOrigin.startsWith("https:") ? `__Host-${name}` : name;
 
 export function readCookie(request: Request, name: string): string | null {
@@ -197,7 +236,7 @@ export function readCookie(request: Request, name: string): string | null {
 }
 
 /** Without `maxAge` the cookie ends with the browser session. */
-export function setCookie(config: Config, name: string, value: string, maxAge?: number): string {
+export function setCookie(config: Origins, name: string, value: string, maxAge?: number): string {
   return [
     `${cookieName(config, name)}=${value}`,
     "Path=/",

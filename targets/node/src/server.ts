@@ -1,112 +1,114 @@
 import { mkdirSync } from "node:fs";
-import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { type Blobs, createPlatform, migrate, type Sql } from "@agent-sites/core";
+import {
+  Blobs,
+  Control,
+  handle,
+  migrate,
+  Outbound,
+  Settings as PlatformSettings,
+  platformLayer,
+  SiteData,
+  type Sql,
+  tick,
+} from "@agent-sites/core";
+import { Deferred, Effect, Fiber, Layer } from "effect";
 import { fileBlobs } from "./blobs/files.ts";
-import { createHttpServer } from "./http.ts";
+import { serveHttp } from "./http.ts";
 import { createOutbound } from "./outbound.ts";
 import type { Settings } from "./settings.ts";
 import { openSqlite } from "./sqlite.ts";
 
 const TICK_MS = 60_000;
-/** The other half of a request may never come, and Docker kills a container ten seconds after asking it to stop. */
-const PATIENCE_MS = 3_000;
 
-export interface RunningServer {
-  port: number;
-  /** Stop accepting, let running requests, the tick and deferred work finish, close the database. */
-  close(): Promise<void>;
-}
-
-export async function startServer(settings: Settings): Promise<RunningServer> {
+/**
+ * Runs until its scope closes. Then it takes no new requests, lets those under way and the tick
+ * finish, sends what agents did, and closes the database.
+ */
+export const startServer = Effect.fn("startServer")(function* (settings: Settings) {
   mkdirSync(settings.dataDir, { recursive: true });
-  const db = await openDatabase(settings);
-  await migrateAll(db);
+  const services = yield* Layer.build(serverLayer(settings));
+  const start = Effect.gen(function* () {
+    yield* keepTicking;
+    return yield* serveHttp(handle, {
+      ...{ port: settings.port, trustProxy: settings.trustProxy },
+      scheme: settings.config.appOrigin.startsWith("https:") ? "https:" : "http:",
+    });
+  });
+  return yield* Effect.provide(start, services);
+});
 
-  const deferred = new Set<Promise<unknown>>();
-  const platform = createPlatform(
-    {
-      control: db,
-      siteData: () => db,
-      blobs: await openBlobs(settings),
-      outbound: createOutbound(),
-      now: () => new Date(),
-      defer(work) {
-        const tracked = work
-          .catch((error) => console.error("Background work failed:", error))
-          .finally(() => deferred.delete(tracked));
-        deferred.add(tracked);
-      },
-    },
-    settings.config,
-    settings.people,
+/** Everything that requests and the tick need. */
+const serverLayer = (settings: Settings) =>
+  platformLayer.pipe(
+    Layer.provideMerge(Layer.succeed(PlatformSettings, settings.config)),
+    Layer.provideMerge(settings.people),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        databaseLayer(settings),
+        Layer.effect(Blobs, openBlobs(settings)),
+        Layer.succeed(Outbound, createOutbound()),
+      ),
+    ),
   );
 
-  // The next tick is set only when this one is done, so they never overlap.
-  let timer: NodeJS.Timeout;
-  let ticking = Promise.resolve();
-  let closing = false;
-  const scheduleTick = (delay: number) => {
-    timer = setTimeout(() => {
-      ticking = platform
-        .tick()
-        .catch((error) => console.error("Scheduled refresh failed:", error))
-        .then(() => {
-          if (!closing) scheduleTick(TICK_MS);
-        });
-    }, delay);
-  };
-
-  const server = createHttpServer(platform.fetch, {
-    scheme: new URL(settings.config.appOrigin).protocol as "http:" | "https:",
-    trustProxy: settings.trustProxy,
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(settings.port, resolve);
-  });
-  scheduleTick(1_000);
-
-  return {
-    port: (server.address() as AddressInfo).port,
-    async close() {
-      closing = true;
-      clearTimeout(timer);
-      // Otherwise a connection that has just been answered stays open for minutes, and so do we.
-      server.keepAliveTimeout = 1;
-      const late = setTimeout(() => server.closeAllConnections(), PATIENCE_MS);
-      await new Promise((resolve) => server.close(resolve));
-      clearTimeout(late);
-      await Promise.all([ticking, settings.people.recorded()]);
-      await Promise.all(deferred);
-      await db.close();
-    },
-  };
-}
+/** The next tick is set only when this one is done, so they never overlap. */
+const keepTicking = Effect.gen(function* () {
+  const stopping = yield* Deferred.make<void>();
+  /** True when the server stops first. */
+  const pause = (delay: number) =>
+    Effect.raceFirst(
+      Effect.as(Effect.sleep(delay), false),
+      Effect.as(Deferred.await(stopping), true),
+    );
+  const running = yield* Effect.forkScoped(
+    Effect.gen(function* () {
+      let isStopping = yield* pause(1_000);
+      while (!isStopping) {
+        yield* Effect.catchCause(tick, (cause) =>
+          Effect.logError("Scheduled refresh failed:", cause),
+        );
+        isStopping = yield* pause(TICK_MS);
+      }
+    }),
+  );
+  yield* Effect.addFinalizer(() =>
+    Effect.andThen(Deferred.succeed(stopping, undefined), Fiber.await(running)),
+  );
+});
 
 /** Sites and documents share one database here. Safe to run from several servers at once. */
-export async function migrateAll(db: Sql): Promise<void> {
-  await migrate(db, "control");
-  await migrate(db, "site_data");
-}
+export const migrateAll = (db: Sql) =>
+  Effect.andThen(migrate(db, "control"), migrate(db, "site_data"));
 
-type Database = Sql & { close(): void | Promise<void> };
+const databaseLayer = (settings: Settings) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const db = yield* openDatabase(settings);
+      yield* migrateAll(db);
+      return Layer.merge(Layer.succeed(Control, db), Layer.succeed(SiteData, { of: () => db }));
+    }),
+  );
 
 // Loaded when used: most servers need neither the Azure SDK nor a Postgres client.
-async function openDatabase({ databaseUrl, databasePool, dataDir }: Settings): Promise<Database> {
-  if (!databaseUrl) return openSqlite(join(dataDir, "agent-sites.db"));
-  return (await import("./postgres.ts")).openPostgres(databaseUrl, databasePool);
-}
+const openDatabase = Effect.fnUntraced(function* (settings: Settings) {
+  const { databaseUrl, databasePool, dataDir } = settings;
+  if (!databaseUrl) return yield* openSqlite(join(dataDir, "agent-sites.db"));
+  const { openPostgres } = yield* Effect.promise(() => import("./postgres.ts"));
+  return yield* openPostgres(databaseUrl, databasePool);
+});
 
-async function openBlobs({ blobs, dataDir }: Settings): Promise<Blobs> {
+const openBlobs = Effect.fnUntraced(function* ({ blobs, dataDir }: Settings) {
   switch (blobs.kind) {
     case "files":
       return fileBlobs(join(dataDir, "blobs"));
     case "s3": {
-      const { awsCredentials, s3Blobs } = await import("./blobs/s3.ts");
-      return s3Blobs({ ...blobs, credentials: awsCredentials(process.env) });
+      const { awsCredentials, s3Blobs } = yield* Effect.promise(() => import("./blobs/s3.ts"));
+      return s3Blobs(blobs, yield* awsCredentials(blobs.account));
     }
-    case "azure":
-      return (await import("./blobs/azure.ts")).azureBlobs(blobs.account, blobs.container);
+    case "azure": {
+      const { azureBlobs } = yield* Effect.promise(() => import("./blobs/azure.ts"));
+      return yield* azureBlobs(blobs.account, blobs.container);
+    }
   }
-}
+});

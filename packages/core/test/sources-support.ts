@@ -37,7 +37,7 @@ export const URL_A = "https://api.example.com/data";
 export let ports: TestPorts;
 export let context: Context;
 export let manifests: Record<string, Manifest>;
-export let writes: Write[][];
+export let writes: (readonly Write[])[];
 export let requests: Request[];
 /** What outside services answer. */
 export const network: { respond: Outbound } = { respond: async () => json({ ok: true }) };

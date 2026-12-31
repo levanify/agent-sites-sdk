@@ -1,16 +1,21 @@
 import { LIMITS } from "@agent-sites/format";
+import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { roleIn } from "../src/actors.ts";
 import { refuse } from "../src/errors.ts";
+import { readBody } from "../src/http/respond.ts";
 import { Browser, httpsConfig, post, type TestApp, testApp } from "./http-support.ts";
 import { jsonOf } from "./support.ts";
 
-vi.mock("../src/mcp/index.ts", () => ({ handleMcp: async () => new Response("mcp") }));
+vi.mock("../src/mcp/index.ts", () => ({ handleMcp: () => Effect.sync(() => new Response("mcp")) }));
 vi.mock("../src/console/index.tsx", () => ({
-  handleConsole: async (_: unknown, request: Request) => {
-    if (request.method === "POST") return new Response(String((await request.text()).length));
-    return new Response("console");
-  },
+  handleConsole: (request: Request) =>
+    request.method === "POST"
+      ? Effect.map(
+          readBody(() => request.text()),
+          (body) => new Response(String(body.length)),
+        )
+      : Effect.sync(() => new Response("console")),
 }));
 
 const APP = httpsConfig.appOrigin;

@@ -1,33 +1,34 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Blobs, Ports, Sql } from "@agent-sites/core";
-import type { Harness } from "@agent-sites/core/testing";
+import type { Blobs, Sql as Driver } from "@agent-sites/core";
+import { blobsOf, type Harness, open, type Ports, sqlOf } from "@agent-sites/core/testing";
 import { AwsClient } from "aws4fetch";
+import { Effect } from "effect";
 import { test } from "vitest";
 import { migrateAll } from "../src/server.ts";
 import { openSqlite } from "../src/sqlite.ts";
 
 /** The Node ports, without a network. */
-export const portsFrom = (db: Sql, blobs: Blobs): Ports => ({
-  control: db,
-  siteData: () => db,
-  blobs,
+export const portsFrom = (db: Driver, blobs: Blobs["Service"]): Ports => ({
+  control: sqlOf(db),
+  siteData: () => sqlOf(db),
+  blobs: blobsOf(blobs),
   outbound: async () => new Response("no network in tests", { status: 502 }),
   now: () => new Date(),
   defer: (work) => void work,
 });
 
-export async function sqliteHarness(blobs: Blobs): Promise<Harness> {
+export async function sqliteHarness(blobs: Blobs["Service"]): Promise<Harness> {
   const folder = await mkdtemp(join(tmpdir(), "agent-sites-"));
-  const open = (name: string) => openSqlite(join(folder, name));
-  const [db, first, second] = [open("data.db"), open("new.db"), open("new.db")];
-  await migrateAll(db);
+  const file = (name: string) => open(openSqlite(join(folder, name)));
+  const [db, first, second] = [await file("data.db"), await file("new.db"), await file("new.db")];
+  await Effect.runPromise(migrateAll(db.value));
   return {
-    ports: portsFrom(db, blobs),
-    emptyDatabase: async () => [first, second],
+    ports: portsFrom(db.value, blobs),
+    emptyDatabase: async () => [sqlOf(first.value), sqlOf(second.value)],
     async close() {
-      for (const each of [db, first, second]) each.close();
+      for (const each of [db, first, second]) await each.close();
       await rm(folder, { recursive: true });
     },
   };

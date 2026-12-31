@@ -10,9 +10,19 @@ export const logDefect = (what: string, cause: Cause.Cause<unknown>) => {
   return Effect.logError(`${what}: ${error instanceof Error ? error.name : typeof error}`);
 };
 
+/** Where it went wrong. Never the error itself: drivers hang the values of a row on theirs. */
+const stacks = (cause: Cause.Cause<unknown>) =>
+  cause.reasons.flatMap((reason) => {
+    if (Cause.isInterruptReason(reason)) return [];
+    const error = Cause.isFailReason(reason) ? reason.error : reason.defect;
+    return [error instanceof Error ? error.stack : typeof error];
+  });
+
 /** Plain lines, as whoever runs the server has always read them. */
 export const logs = Logger.layer([
   Logger.withConsoleError(
-    Logger.make(({ message }) => (Array.isArray(message) ? message.join(" ") : String(message))),
+    Logger.make(({ message, cause }) =>
+      [...(Array.isArray(message) ? message : [message]), ...stacks(cause)].join(" "),
+    ),
   ),
 ]);

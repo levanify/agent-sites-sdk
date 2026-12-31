@@ -56,7 +56,7 @@ interface Touched {
 export const writeDocuments = Effect.fnUntraced(function* (
   db: Sql,
   ctx: DataContext,
-  input: Write[],
+  input: readonly Write[],
 ): Effect.fn.Return<(Document | null)[], SiteError> {
   yield* requireScope(ctx.actor, "write");
   const writes = yield* Effect.fromResult(checkWrites(input));
@@ -111,7 +111,7 @@ const keyOf = (write: { collection: string; id: string }) => `${write.collection
 type CheckedWrite = Write & { id: string; json: string };
 
 /** Everything that can be said without looking at the site or its database. */
-function checkWrites(writes: Write[]): Result.Result<CheckedWrite[], SiteError> {
+function checkWrites(writes: readonly Write[]): Result.Result<CheckedWrite[], SiteError> {
   if (writes.length > LIMITS.writesPerBatch)
     return Result.fail(
       refuse(

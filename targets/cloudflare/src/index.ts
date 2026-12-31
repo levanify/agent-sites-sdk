@@ -1,48 +1,66 @@
 import { env, waitUntil } from "cloudflare:workers";
 import {
   ConfigError,
-  connectPeople,
-  createPlatform,
+  Control,
   type Env,
+  handle,
   migrate,
+  peopleLayer,
+  platformLayer,
+  providerOf,
   readConfig,
+  Settings,
+  tick,
 } from "@agent-sites/core";
-import { type Bindings, createPorts } from "./ports.ts";
+import { Cause, ConfigProvider, type Context, Effect, Layer, Scope } from "effect";
+import { type Bindings, portsLayer } from "./ports.ts";
 
 export { SiteData } from "./site-data.ts";
 
-const ports = createPorts(env as unknown as Bindings);
-let platform: ReturnType<typeof createPlatform> | undefined;
+/** Everything, from the settings of this Worker. */
+const layer = Layer.unwrap(
+  Effect.map(readConfig({ production: false }), (config) =>
+    platformLayer.pipe(
+      Layer.provideMerge(Layer.succeed(Settings, config)),
+      Layer.provideMerge(peopleLayer(config, { waitUntil })),
+      Layer.provideMerge(portsLayer(env as unknown as Bindings)),
+    ),
+  ),
+).pipe(Layer.provide(ConfigProvider.layer(providerOf(env as unknown as Env))));
+/** Nobody tells a Worker that it ends, so this is never closed. */
+const scope = Scope.makeUnsafe();
+let services: Context.Context<Layer.Success<typeof layer>> | undefined;
 
 /**
- * Once per isolate. A flag and not a shared promise: a request must not wait on work that belongs
+ * Once per isolate. A flag and not something shared: a request must not wait on work that belongs
  * to another request, which may be cancelled. Two at once are harmless.
  */
-async function ready() {
-  if (platform) return platform;
-  const settings = env as unknown as Env;
-  const config = readConfig(settings, { production: false });
-  const people = connectPeople(settings, config, { waitUntil });
-  await migrate(ports.control, "control");
-  platform ??= createPlatform(ports, config, people);
-  return platform;
-}
+const ready = Effect.gen(function* () {
+  if (services) return services;
+  const made = yield* Layer.buildWithScope(layer, scope);
+  yield* migrate(yield* Effect.provide(Control, made), "control");
+  services ??= made;
+  return services;
+});
 
 export default {
-  async fetch(request: Request): Promise<Response> {
-    try {
-      return await (await ready()).fetch(fromClient(request));
-    } catch (error) {
-      console.error(error);
-      const text =
-        error instanceof ConfigError ? `Not set up yet. ${error.message}` : "Something went wrong";
-      return new Response(`${text}\n`, { status: 500 });
-    }
-  },
-  async scheduled() {
-    await (await ready()).tick();
-  },
+  fetch: (request: Request): Promise<Response> =>
+    Effect.runPromise(
+      ready.pipe(
+        Effect.flatMap((all) => Effect.provide(handle(fromClient(request)), all)),
+        Effect.catchCause((cause) => Effect.sync(() => notReady(Cause.squash(cause)))),
+      ),
+    ),
+  scheduled: (): Promise<void> =>
+    Effect.runPromise(Effect.flatMap(ready, (all) => Effect.provide(tick, all))),
 };
+
+function notReady(error: unknown): Response {
+  console.error(error);
+  const text =
+    error instanceof ConfigError ? `Not set up yet. ${error.message}` : "Something went wrong";
+  return new Response(`${text}\n`, { status: 500 });
+}
 
 /** One address we can vouch for, whatever the client claimed. The Node server does the same. */
 function fromClient(incoming: Request): Request {

@@ -11,14 +11,7 @@
           "default": "start",
           "description": "Which part to read.",
           "type": "string",
-          "enum": [
-            "start",
-            "format",
-            "client",
-            "data",
-            "sources",
-            "design"
-          ]
+          "enum": ["start", "format", "client", "data", "sources", "design"]
         }
       },
       "additionalProperties": false
@@ -29,23 +22,13 @@
       "properties": {
         "topic": {
           "type": "string",
-          "enum": [
-            "start",
-            "format",
-            "client",
-            "data",
-            "sources",
-            "design"
-          ]
+          "enum": ["start", "format", "client", "data", "sources", "design"]
         },
         "markdown": {
           "type": "string"
         }
       },
-      "required": [
-        "topic",
-        "markdown"
-      ],
+      "required": ["topic", "markdown"],
       "additionalProperties": false
     },
     "annotations": {
@@ -99,20 +82,12 @@
               },
               "role": {
                 "type": "string",
-                "enum": [
-                  "owner",
-                  "editor",
-                  "viewer"
-                ],
+                "enum": ["owner", "editor", "viewer"],
                 "description": "What this person may do on the site."
               },
               "visibility": {
                 "type": "string",
-                "enum": [
-                  "private",
-                  "organization",
-                  "public"
-                ]
+                "enum": ["private", "organization", "public"]
               },
               "url": {
                 "type": "string",
@@ -128,10 +103,7 @@
               },
               "live_version": {
                 "description": "Version visitors see; null if never published.",
-                "type": [
-                  "number",
-                  "null"
-                ]
+                "type": ["number", "null"]
               },
               "last_change": {
                 "anyOf": [
@@ -145,10 +117,7 @@
                         "type": "string"
                       }
                     },
-                    "required": [
-                      "by",
-                      "at"
-                    ],
+                    "required": ["by", "at"],
                     "additionalProperties": false
                   },
                   {
@@ -174,9 +143,7 @@
           }
         }
       },
-      "required": [
-        "sites"
-      ],
+      "required": ["sites"],
       "additionalProperties": false
     },
     "annotations": {
@@ -210,9 +177,7 @@
           "description": "The site: its id (\"site_...\"), its slug (\"china-trip\"), or any URL of it."
         }
       },
-      "required": [
-        "site"
-      ],
+      "required": ["site"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -230,20 +195,12 @@
         },
         "role": {
           "type": "string",
-          "enum": [
-            "owner",
-            "editor",
-            "viewer"
-          ],
+          "enum": ["owner", "editor", "viewer"],
           "description": "What this person may do on the site."
         },
         "visibility": {
           "type": "string",
-          "enum": [
-            "private",
-            "organization",
-            "public"
-          ]
+          "enum": ["private", "organization", "public"]
         },
         "url": {
           "type": "string",
@@ -259,10 +216,7 @@
         },
         "live_version": {
           "description": "Version visitors see; null if never published.",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": ["number", "null"]
         },
         "last_change": {
           "anyOf": [
@@ -276,10 +230,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "by",
-                "at"
-              ],
+              "required": ["by", "at"],
               "additionalProperties": false
             },
             {
@@ -303,10 +254,7 @@
                 "type": "number"
               }
             },
-            "required": [
-              "path",
-              "size"
-            ],
+            "required": ["path", "size"],
             "additionalProperties": false
           },
           "description": "Files of the newest version you may see, at most 500."
@@ -336,11 +284,7 @@
                 "type": "boolean"
               }
             },
-            "required": [
-              "collection",
-              "documents",
-              "undeclared"
-            ],
+            "required": ["collection", "documents", "undeclared"],
             "additionalProperties": false
           },
           "description": "How many documents you may read. undeclared: still stored but no longer in site.json."
@@ -354,10 +298,7 @@
                 "type": "string"
               },
               "schedule": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": ["string", "null"]
               },
               "state": {
                 "type": "string"
@@ -366,26 +307,13 @@
                 "type": "string"
               },
               "last_run_at": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": ["string", "null"]
               },
               "next_run_at": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": ["string", "null"]
               }
             },
-            "required": [
-              "name",
-              "schedule",
-              "state",
-              "message",
-              "last_run_at",
-              "next_run_at"
-            ],
+            "required": ["name", "schedule", "state", "message", "last_run_at", "next_run_at"],
             "additionalProperties": false
           }
         },
@@ -416,13 +344,7 @@
                 "type": "boolean"
               }
             },
-            "required": [
-              "number",
-              "message",
-              "by",
-              "created_at",
-              "live"
-            ],
+            "required": ["number", "message", "by", "created_at", "live"],
             "additionalProperties": false
           }
         },
@@ -500,31 +422,20 @@
               "encoding": {
                 "description": "\"base64\" for a small binary file. Default \"text\".",
                 "type": "string",
-                "enum": [
-                  "text",
-                  "base64"
-                ]
+                "enum": ["text", "base64"]
               }
             },
-            "required": [
-              "path",
-              "content"
-            ],
+            "required": ["path", "content"],
             "additionalProperties": false
           }
         },
         "starter": {
           "description": "\"blank\": one empty page. \"tracker\": a working shared list to adapt. Default \"blank\" when there are no files.",
           "type": "string",
-          "enum": [
-            "blank",
-            "tracker"
-          ]
+          "enum": ["blank", "tracker"]
         }
       },
-      "required": [
-        "name"
-      ],
+      "required": ["name"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -542,20 +453,12 @@
         },
         "role": {
           "type": "string",
-          "enum": [
-            "owner",
-            "editor",
-            "viewer"
-          ],
+          "enum": ["owner", "editor", "viewer"],
           "description": "What this person may do on the site."
         },
         "visibility": {
           "type": "string",
-          "enum": [
-            "private",
-            "organization",
-            "public"
-          ]
+          "enum": ["private", "organization", "public"]
         },
         "url": {
           "type": "string",
@@ -571,10 +474,7 @@
         },
         "live_version": {
           "description": "Version visitors see; null if never published.",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": ["number", "null"]
         },
         "last_change": {
           "anyOf": [
@@ -588,10 +488,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "by",
-                "at"
-              ],
+              "required": ["by", "at"],
               "additionalProperties": false
             },
             {
@@ -668,9 +565,7 @@
           ]
         }
       },
-      "required": [
-        "site"
-      ],
+      "required": ["site"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -685,11 +580,7 @@
         },
         "visibility": {
           "type": "string",
-          "enum": [
-            "private",
-            "organization",
-            "public"
-          ]
+          "enum": ["private", "organization", "public"]
         },
         "who_can_open": {
           "type": "string"
@@ -742,11 +633,7 @@
         "scope": "publish",
         "actionVersion": 2,
         "retry": "reconcile",
-        "requires": [
-          "version",
-          "expected_draft",
-          "expected_live"
-        ]
+        "requires": ["version", "expected_draft", "expected_live"]
       }
     }
   },
@@ -773,10 +660,7 @@
           "default": "merge",
           "description": "merge: add and overwrite files, keep the others. replace: the folder becomes the whole site, and it must contain site.json.",
           "type": "string",
-          "enum": [
-            "merge",
-            "replace"
-          ]
+          "enum": ["merge", "replace"]
         },
         "message": {
           "type": "string",
@@ -784,11 +668,7 @@
           "description": "What changed and why, in one line."
         }
       },
-      "required": [
-        "site",
-        "base_version",
-        "message"
-      ],
+      "required": ["site", "base_version", "message"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -805,11 +685,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "url",
-        "expires_at",
-        "command"
-      ],
+      "required": ["url", "expires_at", "command"],
       "additionalProperties": false
     },
     "annotations": {
@@ -851,9 +727,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "site"
-      ],
+      "required": ["site"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -870,11 +744,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "url",
-        "expires_at",
-        "command"
-      ],
+      "required": ["url", "expires_at", "command"],
       "additionalProperties": false
     },
     "annotations": {
@@ -905,9 +775,7 @@
           "description": "The site: its id (\"site_...\"), its slug (\"china-trip\"), or any URL of it."
         }
       },
-      "required": [
-        "site"
-      ],
+      "required": ["site"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -921,10 +789,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "id",
-        "restore_url"
-      ],
+      "required": ["id", "restore_url"],
       "additionalProperties": false
     },
     "annotations": {
@@ -989,9 +854,7 @@
           "maximum": 9007199254740991
         }
       },
-      "required": [
-        "site"
-      ],
+      "required": ["site"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -1022,13 +885,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "path",
-              "start_line",
-              "end_line",
-              "total_lines",
-              "content"
-            ],
+            "required": ["path", "start_line", "end_line", "total_lines", "content"],
             "additionalProperties": false
           }
         },
@@ -1044,27 +901,16 @@
                 "type": "number"
               }
             },
-            "required": [
-              "path",
-              "size"
-            ],
+            "required": ["path", "size"],
             "additionalProperties": false
           }
         },
         "next_offset": {
           "description": "Pass as offset to go on. Null at the end.",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": ["number", "null"]
         }
       },
-      "required": [
-        "version",
-        "files",
-        "binary",
-        "next_offset"
-      ],
+      "required": ["version", "files", "binary", "next_offset"],
       "additionalProperties": false
     },
     "annotations": {
@@ -1123,10 +969,7 @@
               "encoding": {
                 "description": "\"base64\" for a small binary file. Default \"text\".",
                 "type": "string",
-                "enum": [
-                  "text",
-                  "base64"
-                ]
+                "enum": ["text", "base64"]
               },
               "edits": {
                 "description": "Replace parts of an existing text file, in order. Best for small changes.",
@@ -1144,10 +987,7 @@
                       "description": "What to put in its place. Empty removes it."
                     }
                   },
-                  "required": [
-                    "old_text",
-                    "new_text"
-                  ],
+                  "required": ["old_text", "new_text"],
                   "additionalProperties": false
                 }
               },
@@ -1157,20 +997,13 @@
                 "const": true
               }
             },
-            "required": [
-              "path"
-            ],
+            "required": ["path"],
             "additionalProperties": false
           },
           "description": "One entry per file."
         }
       },
-      "required": [
-        "site",
-        "base_version",
-        "message",
-        "changes"
-      ],
+      "required": ["site", "base_version", "message", "changes"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -1184,10 +1017,7 @@
           "type": "string"
         },
         "live_version": {
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": ["number", "null"]
         },
         "paths": {
           "type": "array",
@@ -1197,12 +1027,7 @@
           "description": "Files changed or deleted."
         }
       },
-      "required": [
-        "version",
-        "draft_url",
-        "live_version",
-        "paths"
-      ],
+      "required": ["version", "draft_url", "live_version", "paths"],
       "additionalProperties": false
     },
     "annotations": {
@@ -1245,74 +1070,34 @@
           "additionalProperties": {
             "anyOf": [
               {
-                "type": [
-                  "string",
-                  "number",
-                  "boolean",
-                  "null"
-                ]
+                "type": ["string", "number", "boolean", "null"]
               },
               {
                 "type": "object",
                 "properties": {
                   "eq": {
-                    "type": [
-                      "string",
-                      "number",
-                      "boolean",
-                      "null"
-                    ]
+                    "type": ["string", "number", "boolean", "null"]
                   },
                   "ne": {
-                    "type": [
-                      "string",
-                      "number",
-                      "boolean",
-                      "null"
-                    ]
+                    "type": ["string", "number", "boolean", "null"]
                   },
                   "gt": {
-                    "type": [
-                      "string",
-                      "number",
-                      "boolean",
-                      "null"
-                    ]
+                    "type": ["string", "number", "boolean", "null"]
                   },
                   "gte": {
-                    "type": [
-                      "string",
-                      "number",
-                      "boolean",
-                      "null"
-                    ]
+                    "type": ["string", "number", "boolean", "null"]
                   },
                   "lt": {
-                    "type": [
-                      "string",
-                      "number",
-                      "boolean",
-                      "null"
-                    ]
+                    "type": ["string", "number", "boolean", "null"]
                   },
                   "lte": {
-                    "type": [
-                      "string",
-                      "number",
-                      "boolean",
-                      "null"
-                    ]
+                    "type": ["string", "number", "boolean", "null"]
                   },
                   "in": {
                     "maxItems": 20,
                     "type": "array",
                     "items": {
-                      "type": [
-                        "string",
-                        "number",
-                        "boolean",
-                        "null"
-                      ]
+                      "type": ["string", "number", "boolean", "null"]
                     }
                   }
                 },
@@ -1328,10 +1113,7 @@
         "direction": {
           "description": "Default asc.",
           "type": "string",
-          "enum": [
-            "asc",
-            "desc"
-          ]
+          "enum": ["asc", "desc"]
         },
         "limit": {
           "description": "Documents per page. Default 50. Fewer come back when they are large.",
@@ -1344,10 +1126,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "site",
-        "collection"
-      ],
+      "required": ["site", "collection"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -1400,13 +1179,7 @@
               },
               "origin": {
                 "type": "string",
-                "enum": [
-                  "member",
-                  "agent",
-                  "visitor",
-                  "source",
-                  "import"
-                ],
+                "enum": ["member", "agent", "visitor", "source", "import"],
                 "description": "What kind of writer that was. Not a sign that the content can be trusted."
               },
               "created_at": {
@@ -1432,10 +1205,7 @@
         },
         "warning": {
           "description": "How to treat untrusted_documents.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "untrusted_documents": {
           "type": "array",
@@ -1476,13 +1246,7 @@
               },
               "origin": {
                 "type": "string",
-                "enum": [
-                  "member",
-                  "agent",
-                  "visitor",
-                  "source",
-                  "import"
-                ],
+                "enum": ["member", "agent", "visitor", "source", "import"],
                 "description": "What kind of writer that was. Not a sign that the content can be trusted."
               },
               "created_at": {
@@ -1507,10 +1271,7 @@
         },
         "next_cursor": {
           "description": "Pass as cursor for more. Null at the end.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "required": [
@@ -1560,13 +1321,7 @@
             "properties": {
               "op": {
                 "type": "string",
-                "enum": [
-                  "create",
-                  "update",
-                  "replace",
-                  "upsert",
-                  "delete"
-                ],
+                "enum": ["create", "update", "replace", "upsert", "delete"],
                 "description": "create: new document. update: merge these top-level fields into it. replace: swap all its data. upsert: create it, or swap all its data if it is there. delete: remove it for good."
               },
               "collection": {
@@ -1592,19 +1347,13 @@
                 "maximum": 9007199254740991
               }
             },
-            "required": [
-              "op",
-              "collection"
-            ],
+            "required": ["op", "collection"],
             "additionalProperties": false
           },
           "description": "1 to 100 writes."
         }
       },
-      "required": [
-        "site",
-        "writes"
-      ],
+      "required": ["site", "writes"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -1627,25 +1376,15 @@
               },
               "rev": {
                 "description": "Null after a delete.",
-                "type": [
-                  "number",
-                  "null"
-                ]
+                "type": ["number", "null"]
               }
             },
-            "required": [
-              "op",
-              "collection",
-              "id",
-              "rev"
-            ],
+            "required": ["op", "collection", "id", "rev"],
             "additionalProperties": false
           }
         }
       },
-      "required": [
-        "written"
-      ],
+      "required": ["written"],
       "additionalProperties": false
     },
     "annotations": {
@@ -1680,10 +1419,7 @@
           "description": "Name of the source in site.json, for example \"weather\"."
         }
       },
-      "required": [
-        "site",
-        "source"
-      ],
+      "required": ["site", "source"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -1695,36 +1431,19 @@
         },
         "state": {
           "type": "string",
-          "enum": [
-            "never_run",
-            "ok",
-            "failed",
-            "waiting"
-          ]
+          "enum": ["never_run", "ok", "failed", "waiting"]
         },
         "message": {
           "type": "string"
         },
         "last_run_at": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "next_run_at": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
-      "required": [
-        "source",
-        "state",
-        "message",
-        "last_run_at",
-        "next_run_at"
-      ],
+      "required": ["source", "state", "message", "last_run_at", "next_run_at"],
       "additionalProperties": false
     },
     "annotations": {
@@ -1768,9 +1487,7 @@
           "pattern": "^\\/.*"
         }
       },
-      "required": [
-        "site"
-      ],
+      "required": ["site"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -1791,12 +1508,7 @@
           "description": "Where the person can open this version."
         }
       },
-      "required": [
-        "site_id",
-        "version",
-        "page",
-        "address"
-      ],
+      "required": ["site_id", "version", "page", "address"],
       "additionalProperties": false
     },
     "annotations": {
@@ -1809,9 +1521,7 @@
     "_meta": {
       "ui": {
         "resourceUri": "ui://agent-sites/preview-c9f91b503ba3.html",
-        "visibility": [
-          "model"
-        ]
+        "visibility": ["model"]
       },
       "kit": {
         "v": 1,
@@ -1846,9 +1556,7 @@
           "pattern": "^\\/_sites\\/.*"
         }
       },
-      "required": [
-        "site"
-      ],
+      "required": ["site"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -1876,17 +1584,12 @@
                 "type": "string"
               }
             },
-            "required": [
-              "type"
-            ],
+            "required": ["type"],
             "additionalProperties": false
           }
         },
         "fallback": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "too_large": {
           "type": "array",
@@ -1913,9 +1616,7 @@
     "_meta": {
       "ui": {
         "resourceUri": "ui://agent-sites/preview-c9f91b503ba3.html",
-        "visibility": [
-          "app"
-        ]
+        "visibility": ["app"]
       },
       "kit": {
         "v": 1,

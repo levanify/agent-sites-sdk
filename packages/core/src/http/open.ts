@@ -1,41 +1,39 @@
 /** `{app}/open/{siteId}`: hands a console sign-in to a site, which cannot see the console's cookie. */
 
+import { Effect } from "effect";
 import { asUser, atLeast, roleIn } from "../actors.ts";
-import type { Site, UserActor } from "../contracts.ts";
-import type { Context } from "../promises.ts";
-import { isPublic } from "../promises.ts";
+import { Sessions, type Site, Sites, type UserActor } from "../contracts.ts";
+import { People } from "../people.ts";
+import { Settings } from "../ports.ts";
+import { isPublic } from "../sites/access.ts";
 import { page, redirect, requireSameOrigin, returnPath, siteOrigin } from "./respond.ts";
 
 /** Who may open the pages of a site. The draft is for those who make it. */
-export async function canOpen(
-  { people }: Pick<Context, "people">,
+export const canOpen = Effect.fnUntraced(function* (
   site: Site,
   draft: boolean,
   user: UserActor | null,
-): Promise<boolean> {
+) {
   const role = user && roleIn(site, user);
   if (draft) return atLeast(role, "editor");
-  return role !== null || isPublic(people, site);
-}
+  return role !== null || (yield* isPublic(yield* People, site));
+});
 
 /** The address too where there is one, because names are not unique. */
 export const nameOf = ({ name, identity }: UserActor) =>
   identity.person.email ? `${name} (${identity.person.email})` : name;
 
-export async function handleOpen(
-  context: Context,
-  request: Request,
-  siteId: string,
-): Promise<Response> {
+export const handleOpen = Effect.fn("http.open")(function* (request: Request, siteId: string) {
   const url = new URL(request.url);
-  const { config, people, services } = context;
-  const identity = await people.who(request);
+  const config = yield* Settings;
+  const people = yield* People;
+  const identity = yield* people.who(request);
   if (!identity) return people.ask(request);
   const user = asUser(identity);
 
-  const site = await services.sites.unchecked.find(siteId);
+  const site = yield* (yield* Sites).unchecked.find(siteId);
   const draft = url.searchParams.get("draft") === "1";
-  if (!site || !(await canOpen(context, site, draft, user)))
+  if (!site || !(yield* canOpen(site, draft, user)))
     return page({
       status: 404,
       title: "You cannot open this site",
@@ -49,7 +47,8 @@ export async function handleOpen(
   if (!state) return redirect(`${origin}/_sites/signin?return=${returnTo}`);
 
   // Any public page can send its visitors here. Ask before telling a stranger's page who they are.
-  if (request.method === "POST") requireSameOrigin(request, new URL(config.appOrigin).origin);
+  if (request.method === "POST")
+    yield* Effect.fromResult(requireSameOrigin(request, new URL(config.appOrigin).origin));
   else if (!roleIn(site, user))
     return page({
       status: 200,
@@ -59,8 +58,8 @@ export async function handleOpen(
       formTarget: origin,
     });
 
-  const code = await services.sessions.createCode(user, site.id);
+  const code = yield* (yield* Sessions).createCode(user, site.id);
   return redirect(
     `${origin}/_sites/session?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}&return=${returnTo}`,
   );
-}
+});

@@ -1,15 +1,18 @@
 /** `/_sites/data`: documents for the page's own scripts. The data service applies the rules. */
+import { explain, int, oneOf, reading, record } from "@agent-kit/product/effect/schema";
 import { LIMITS, type Manifest } from "@agent-sites/format";
-import { z } from "zod";
-import type { Actor, DataContext, Document } from "../contracts.ts";
-import { refuse } from "../errors.ts";
-import { newToken } from "../ids.ts";
+import { Effect, Redacted, Result, Schema } from "effect";
+import { type Actor, Data, type DataContext, type Document } from "../contracts.ts";
+import { withinLimits } from "../data/limits.ts";
+import { refuse, type SiteError } from "../errors.ts";
+import { hashToken, newToken } from "../ids.ts";
 import { networkOf } from "../network.ts";
-import { type DataService, hashToken, withinLimits } from "../promises.ts";
+import { Settings, SiteData } from "../ports.ts";
 import {
   cookieName,
   json,
   methodNotAllowed,
+  readBody,
   readCookie,
   requireSameOrigin,
   setCookie,
@@ -22,68 +25,71 @@ const VISITOR_COOKIE_SECONDS = 365 * 24 * 60 * 60;
 /** A minute. Reports have their own counts, so a flood of page writes cannot silence them. */
 const REPORTS = { address: 5, site: 20 };
 
-const Scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
-const QueryInput = z.strictObject({
-  where: z
-    .record(
-      z.string(),
-      z.union([
+const Scalar = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean, Schema.Null]);
+const QueryInput = Schema.Struct({
+  where: Schema.optional(
+    record(
+      Schema.String,
+      Schema.Union([
         Scalar,
-        z.strictObject({
-          eq: Scalar.optional(),
-          ne: Scalar.optional(),
-          gt: Scalar.optional(),
-          gte: Scalar.optional(),
-          lt: Scalar.optional(),
-          lte: Scalar.optional(),
-          in: z.array(Scalar).optional(),
+        Schema.Struct({
+          eq: Schema.optional(Scalar),
+          ne: Schema.optional(Scalar),
+          gt: Schema.optional(Scalar),
+          gte: Schema.optional(Scalar),
+          lt: Schema.optional(Scalar),
+          lte: Schema.optional(Scalar),
+          in: Schema.optional(Schema.Array(Scalar)),
         }),
       ]),
-    )
-    .optional(),
-  orderBy: z.string().optional(),
-  direction: z.enum(["asc", "desc"]).optional(),
-  limit: z.int().positive().optional(),
-  cursor: z.string().optional(),
+    ),
+  ),
+  orderBy: Schema.optional(Schema.String),
+  direction: Schema.optional(Schema.Literals(["asc", "desc"])),
+  limit: Schema.optional(int.check(Schema.isGreaterThan(0))),
+  cursor: Schema.optional(Schema.String),
 });
 
-const data = z.record(z.string(), z.unknown());
-const target = { collection: z.string(), id: z.string() };
-const rev = z.int().optional();
-const WritesInput = z.strictObject({
-  writes: z
-    .array(
-      z.discriminatedUnion("op", [
-        z.strictObject({ op: z.literal("create"), ...target, id: z.string().optional(), data }),
-        z.strictObject({ op: z.literal("update"), ...target, data, rev }),
-        z.strictObject({ op: z.literal("replace"), ...target, data, rev }),
-        z.strictObject({ op: z.literal("upsert"), ...target, data }),
-        z.strictObject({ op: z.literal("delete"), ...target, rev }),
-      ]),
-    )
-    .min(1)
-    .max(LIMITS.writesPerBatch),
+const data = record(Schema.String, Schema.Unknown);
+const target = { collection: Schema.String, id: Schema.String };
+const rev = Schema.optional(int);
+const WritesInput = Schema.Struct({
+  writes: Schema.Array(
+    oneOf("op", [
+      Schema.Struct({
+        op: Schema.Literal("create"),
+        ...{ ...target, id: Schema.optional(Schema.String), data },
+      }),
+      Schema.Struct({ op: Schema.Literal("update"), ...target, data, rev }),
+      Schema.Struct({ op: Schema.Literal("replace"), ...target, data, rev }),
+      Schema.Struct({ op: Schema.Literal("upsert"), ...target, data }),
+      Schema.Struct({ op: Schema.Literal("delete"), ...target, rev }),
+    ]),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(LIMITS.writesPerBatch)),
 });
 
-function parse<T>(schema: z.ZodType<T>, text: string, what: string): T {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    throw refuse("invalid", `${what} is not valid JSON.`);
-  }
-  const result = schema.safeParse(value);
-  if (result.success) return result.data;
-  const issue = result.error.issues[0] as z.core.$ZodIssue;
-  throw refuse(
-    "invalid",
-    `${what}${issue.path.length ? ` at ${issue.path.join(".")}` : ""}: ${issue.message}`,
+const parseJson = (text: string, what: string): Result.Result<unknown, SiteError> =>
+  Result.try({
+    try: () => JSON.parse(text) as unknown,
+    catch: () => refuse("invalid", `${what} is not valid JSON.`),
+  });
+
+function parse<S extends Schema.Decoder<unknown>>(
+  schema: S,
+  text: string,
+  what: string,
+): Result.Result<S["Type"], SiteError> {
+  return Result.flatMap(parseJson(text, what), (value) =>
+    Result.mapError(Schema.decodeUnknownResult(schema, reading)(value), (error) => {
+      const [first] = explain(error);
+      const where = first?.path.length ? ` at ${first.path.join(".")}` : "";
+      return refuse("invalid", `${what}${where}: ${first?.message}`);
+    }),
   );
 }
 
-export async function handleData(visit: Visit, manifest: Manifest): Promise<Response> {
+export const handleData = Effect.fn("http.data")(function* (visit: Visit, manifest: Manifest) {
   const { request, url, site, role, user } = visit;
-  const service = visit.context.services.data;
   const context = (actor: Actor): DataContext => ({
     siteId: site.id,
     manifest,
@@ -93,42 +99,43 @@ export async function handleData(visit: Visit, manifest: Manifest): Promise<Resp
 
   if (url.pathname === "/_sites/data") {
     if (request.method !== "POST") return methodNotAllowed("POST");
-    return write(visit, context);
+    return yield* write(visit, context);
   }
   if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET", "HEAD");
 
-  const ctx = context(user ?? (await visitor(visit)).actor);
-  return json(await readData(service, ctx, url));
-}
-export async function readData(service: DataService, ctx: DataContext, url: URL) {
-  const [collection, id, ...rest] = url.pathname
-    .slice("/_sites/data/".length)
-    .split("/")
-    .map(decode);
-  if (!collection || id === "" || rest.length)
-    throw refuse("not_found", "Use /_sites/data/{collection} or /_sites/data/{collection}/{id}.");
-  if (id !== undefined) return forPage(ctx.membership, await service.get(ctx, collection, id));
-  if (url.searchParams.has("revision"))
-    return { revision: await service.revision(ctx, collection) };
-  const result = await service.query(
-    ctx,
-    collection,
-    parse(QueryInput, url.searchParams.get("q") ?? "{}", "The query"),
-  );
-  return { ...result, documents: result.documents.map((found) => forPage(ctx.membership, found)) };
-}
+  return json(yield* readData(context(user ?? (yield* visitor(visit)).actor), url));
+});
 
-async function write(visit: Visit, context: (actor: Actor) => DataContext): Promise<Response> {
+export const readData = Effect.fnUntraced(function* (ctx: DataContext, url: URL) {
+  const service = yield* Data;
+  const [collection, id, ...rest] = yield* Effect.fromResult(
+    Result.all(url.pathname.slice("/_sites/data/".length).split("/").map(decode)),
+  );
+  if (!collection || id === "" || rest.length)
+    return yield* refuse(
+      "not_found",
+      "Use /_sites/data/{collection} or /_sites/data/{collection}/{id}.",
+    );
+  if (id !== undefined) return forPage(ctx.membership, yield* service.get(ctx, collection, id));
+  if (url.searchParams.has("revision"))
+    return { revision: yield* service.revision(ctx, collection) };
+  const query = parse(QueryInput, url.searchParams.get("q") ?? "{}", "The query");
+  const result = yield* service.query(ctx, collection, yield* Effect.fromResult(query));
+  return { ...result, documents: result.documents.map((found) => forPage(ctx.membership, found)) };
+});
+
+const write = Effect.fnUntraced(function* (visit: Visit, context: (actor: Actor) => DataContext) {
   const { request, origin, user } = visit;
   // A JSON body and a matching Origin: no other origin can send both without asking us first.
-  requireSameOrigin(request, origin);
+  yield* Effect.fromResult(requireSameOrigin(request, origin));
   if (!/^application\/json\s*(;|$)/i.test(request.headers.get("content-type") ?? ""))
-    throw refuse("invalid", "Send the writes with Content-Type: application/json.");
-  const { writes } = parse(WritesInput, await request.text(), "The request body");
+    return yield* refuse("invalid", "Send the writes with Content-Type: application/json.");
+  const text = yield* readBody(() => request.text());
+  const { writes } = yield* Effect.fromResult(parse(WritesInput, text, "The request body"));
 
-  const { actor, newCookie } = user ? { actor: user } : await visitor(visit);
-  const documents = await visit.context.services.data.write(
-    { ...context(actor), address: await addressKey(visit) },
+  const { actor, newCookie } = user ? { actor: user, newCookie: undefined } : yield* visitor(visit);
+  const documents = yield* (yield* Data).write(
+    { ...context(actor), address: yield* addressKey(visit) },
     writes,
   );
   return json(
@@ -136,25 +143,23 @@ async function write(visit: Visit, context: (actor: Actor) => DataContext): Prom
     200,
     newCookie
       ? {
-          "set-cookie": setCookie(visit.context.config, VISITOR, newCookie, VISITOR_COOKIE_SECONDS),
+          "set-cookie": setCookie(yield* Settings, VISITOR, newCookie, VISITOR_COOKIE_SECONDS),
         }
       : {},
   );
-}
+});
 
 /**
  * The cookie is what proves "I created this", so only its hash is stored with documents, where
  * editors, agents and exports can see it.
  */
-async function visitor(
-  visit: Visit,
-): Promise<{ actor: Extract<Actor, { kind: "visitor" }>; newCookie?: string }> {
-  const cookie = readCookie(visit.request, cookieName(visit.context.config, VISITOR));
+const visitor = Effect.fnUntraced(function* ({ request }: Visit) {
+  const cookie = readCookie(request, cookieName(yield* Settings, VISITOR));
   const known = cookie && /^visitor_[0-9a-z]{40}$/.test(cookie) ? cookie : null;
   const token = known ?? newToken("visitor");
-  const visitorId = (await hashToken(token)).slice(0, 32);
-  return { actor: { kind: "visitor", visitorId }, ...(!known && { newCookie: token }) };
-}
+  const visitorId = (yield* hashToken(token)).slice(0, 32);
+  return { actor: { kind: "visitor", visitorId } as const, newCookie: known ? undefined : token };
+});
 
 /** Pages learn what kind of writer it was, and a name only if the site is shared with the reader. */
 const forPage = (role: DataContext["membership"], document: Document) => ({
@@ -167,31 +172,28 @@ const forPage = (role: DataContext["membership"], document: Document) => ({
   mine: document.mine,
 });
 
-function decode(segment: string): string {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    throw refuse("invalid", "The address is not correctly encoded.");
-  }
-}
+const decode = (segment: string): Result.Result<string, SiteError> =>
+  Result.try({
+    try: () => decodeURIComponent(segment),
+    catch: () => refuse("invalid", "The address is not correctly encoded."),
+  });
 
-export async function mayReport(visit: Visit): Promise<boolean> {
-  const bucket = `report-address:${await addressKey(visit)}`;
+export const mayReport = Effect.fnUntraced(function* (visit: Visit) {
+  const db = (yield* SiteData).of(visit.site.id);
+  const bucket = `report-address:${yield* addressKey(visit)}`;
+  const once = (counted: { bucket: string; max: number }) =>
+    withinLimits(db, visit.site.id, [{ ...counted, add: 1 }]);
   return (
-    (await withinLimits(visit.context.ports, visit.site.id, [
-      { bucket, max: REPORTS.address, add: 1 },
-    ])) &&
-    (await withinLimits(visit.context.ports, visit.site.id, [
-      { bucket: "report-site", max: REPORTS.site, add: 1 },
-    ]))
+    (yield* once({ bucket, max: REPORTS.address })) &&
+    (yield* once({ bucket: "report-site", max: REPORTS.site }))
   );
-}
+});
 
 /**
  * Stands for the sender's address in the database. Keyed, because plain hashes of addresses are
  * reversed by trying them all, and different on each site.
  */
-function addressKey({ context, request, site }: Visit): Promise<string> {
-  const network = networkOf(request);
-  return hashToken(`agent-sites address\n${context.config.masterKey}\n${site.id}\n${network}`);
-}
+const addressKey = Effect.fnUntraced(function* ({ request, site }: Visit) {
+  const key = Redacted.value((yield* Settings).masterKey);
+  return yield* hashToken(`agent-sites address\n${key}\n${site.id}\n${networkOf(request)}`);
+});

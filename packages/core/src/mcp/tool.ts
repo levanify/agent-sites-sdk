@@ -1,142 +1,140 @@
-import type { Done } from "@agent-access/client";
+/** What the tools share: how one is made, how it answers and refuses, and how it finds its site. */
 import type { KitItem, KitTool } from "@agent-kit/product";
-import type { McpServer } from "@modelcontextprotocol/server";
-import { Effect } from "effect";
-import { z } from "zod";
+import {
+  type About,
+  action,
+  type InputOf,
+  isAbout,
+  type Outcome,
+  type Refusal,
+  type Refusals,
+  reply,
+  type Tool,
+} from "@agent-kit/product/effect";
+import { Context, Effect, Result, Schema } from "effect";
 import { requireScope } from "../actors.ts";
-import type { AgentActor, DataContext, Role, Scope, SiteWithRole, Version } from "../contracts.ts";
-import { type ErrorCode, expected, outcomeOf, refuse, type SiteError } from "../errors.ts";
+import {
+  type AgentActor,
+  type DataContext,
+  type Role,
+  type Scope,
+  Sites,
+  type SiteWithRole,
+  type Version,
+} from "../contracts.ts";
+import { type ErrorCode, isSiteError, refuse, SITE_ERRORS, type SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
-import type { Config, Context } from "../promises.ts";
+import { type Config, Settings } from "../ports.ts";
 
-export interface Call {
-  context: Context;
-  agent: AgentActor;
-  /** Tells Agent Access what the agent did. Only `tool` below calls it, once for each call. */
-  record(done: Pick<Done, "action" | "outcome" | "item" | "ms">): void;
-  /** Id of the site that this call is about, once it is known that the agent may open it. */
-  siteId?: string;
-}
+/** The agent that calls. */
+export class Agent extends Context.Service<Agent, AgentActor>()("@agent-sites/core/Agent") {}
 
-interface Definition<I extends z.ZodObject, O extends z.ZodObject> {
+type Fields = Schema.Struct.Fields;
+
+interface Definition<Name extends string, I extends Fields, O extends Schema.Constraint, R>
+  extends Pick<About<Name>, "name" | "description" | "destructive" | "hidden" | "opensPanel"> {
   title: string;
-  description: string;
   scope: Scope;
-  hints: {
-    readOnlyHint: boolean;
-    /** Something is lost that no version or trash brings back. */
-    destructiveHint: boolean;
-    idempotentHint: boolean;
-    /** Reaches strangers or other servers. */
-    openWorldHint: boolean;
-  };
-  /** Claude Code cuts results at 25,000 tokens unless a tool asks for more. */
-  maxResultChars?: number;
-  ui?: { resourceUri: string; visibility: ("app" | "model")[] };
+  /** Said of what changes something. What only reads can always be repeated. */
+  idempotent?: boolean;
   /** What Agent Kit has to know beyond the scope: https://github.com/levanify/agent-kit/blob/main/docs/product-contract.md */
-  kit?: Omit<KitTool, "v" | "scope" | "requires" | "home"> & {
-    requires?: (keyof z.input<I> & string)[];
-    home?: { search: keyof z.input<I> & string };
-  };
+  kit?: Omit<KitTool, "v" | "scope">;
   input: I;
   output: O;
   run(
-    args: z.output<I>,
-    call: Call,
-  ): Promise<{ text: string; data: z.input<O>; items?: KitItem[] }>;
+    input: InputOf<I>,
+    agent: AgentActor,
+  ): Effect.Effect<{ text: string; data: O["Type"]; items?: KitItem[] }, SiteError, R>;
 }
 
-export type RegisterTool = (name: string, server: McpServer, session: Call) => void;
+/** Wrong input is told first, then a missing permission, and only then is anything done. */
+export const tool = <
+  const Name extends string,
+  const I extends Fields,
+  O extends Schema.Constraint,
+  R,
+>({
+  output,
+  run,
+  ...about
+}: Definition<Name, I, O, R>) =>
+  action({
+    idempotent: about.scope === "read",
+    ...about,
+    announced: true,
+    answer: output,
+    errors: SITE_ERRORS,
+    run: Effect.fnUntraced(function* (input) {
+      const agent = yield* Agent;
+      yield* requireScope(agent, about.scope);
+      const { text, data, items } = yield* run(input, agent);
+      return reply(data, { content: [{ type: "text", text }], items });
+    }),
+  });
 
-export const READ = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false,
+/** Reaches strangers or other servers. */
+const OPEN_WORLD = new Set(["publish_site", "trash_site", "write_data", "refresh_source"]);
+/** Claude Code cuts results at 25,000 tokens unless a tool asks for more. */
+const LONG: Record<string, number> = {
+  ...{ get_guide: 100_000, read_files: 200_000, query_data: 200_000 },
 };
 
-export function tool<I extends z.ZodObject, O extends z.ZodObject>(
-  definition: Definition<I, O>,
-): RegisterTool {
-  const { title, description, scope, hints, maxResultChars, output, kit, ui } = definition;
-  // Strict for every tool: a misspelled option that is dropped does something else than asked,
-  // such as publishing the newest version instead of the one to roll back to.
-  const input = definition.input.strict();
-  const contract: KitTool = { v: 1, scope, ...kit };
-  // A panel reads by itself whenever somebody looks at it. That is nothing an agent did.
-  const byPanel = hints.readOnlyHint && ui?.visibility.includes("model") === false;
-  return (name, server, session) => {
-    const report: Call["record"] = byPanel ? () => {} : session.record;
-    server.registerTool(
-      name,
-      {
-        title,
-        description,
-        inputSchema: hearing(input, () => report({ action: name, outcome: "refused" })),
-        outputSchema: output as z.ZodObject,
-        annotations: { title, ...hints },
-        _meta: {
-          ...(maxResultChars && { "anthropic/maxResultSizeChars": maxResultChars }),
-          ...(ui && { ui }),
-          kit: contract,
-        },
-      },
-      async (args) => {
-        const start = performance.now();
-        const call: Call = { ...session };
-        const record = (outcome: Done["outcome"]) =>
-          report({
-            ...{ action: name, outcome, item: call.siteId },
-            ms: performance.now() - start,
-          });
-        try {
-          Effect.runSync(requireScope(call.agent, scope));
-          const { text, data, items } = await definition.run(args as z.output<I>, call);
-          record("ok");
-          return {
-            content: [{ type: "text", text }],
-            structuredContent: data,
-            ...(items && { _meta: { kit: { items } } }),
-          };
-        } catch (error) {
-          const known = expected(error);
-          const outcome = outcomeOf(error, hints.readOnlyHint);
-          const unconfirmed = outcome === "unconfirmed";
-          record(outcome);
-          if (!known)
-            console.error(`MCP tool ${name} failed`, error instanceof Error ? error.stack : "");
-          return {
-            content: [
-              { type: "text", text: known ? explain(known) : unconfirmed ? UNCONFIRMED : FAILED },
-            ],
-            isError: true,
-            ...(unconfirmed && { _meta: { kit: { unconfirmed } } }),
-          };
-        }
-      },
-    );
+const DRAFT = "https://json-schema.org/draft/2020-12/schema";
+
+export function dress(made: Tool, { name, title, opensPanel, hidden }: About): Tool {
+  const most = LONG[name];
+  return {
+    ...made,
+    inputSchema: { $schema: DRAFT, ...made.inputSchema },
+    ...(made.outputSchema && { outputSchema: { $schema: DRAFT, ...made.outputSchema } }),
+    annotations: { title, ...made.annotations, openWorldHint: OPEN_WORLD.has(name) },
+    _meta: {
+      ...made._meta,
+      ...(most && { "anthropic/maxResultSizeChars": most }),
+      ...(opensPanel &&
+        !hidden && { ui: { ...(made._meta?.ui as object), visibility: ["model"] } }),
+    },
   };
 }
 
-/** The same schema, which also tells of input that it refuses. That never reaches the tool itself. */
-function hearing(schema: z.ZodObject, refused: () => void) {
-  const { validate, ...rest } = schema["~standard"];
-  return {
-    "~standard": {
-      ...rest,
-      async validate(value: unknown) {
-        const checked = await validate(value);
-        if (checked.issues) refused();
-        return checked;
-      },
-    },
-  };
+/** What Agent Access is told of a call that ended with this status. */
+export function outcomeOf(status: number, about?: Pick<About, "scope">): Outcome {
+  if (status < 500) return "refused";
+  // It can have failed after something was saved, and then nobody knows.
+  return about?.scope === "read" ? "failed" : "unconfirmed";
 }
 
 const FAILED =
   "Error (internal): the server failed unexpectedly. Try once more. If it fails again, tell the person.";
 const UNCONFIRMED =
   "Error (internal): the server failed unexpectedly, and part of this may have been done. Look at the current state with get_site or query_data before you try once more. If it fails again, tell the person.";
+
+/** Input that does not fit its schema. */
+const WRONG_INPUT = "wrong_input";
+
+export const refusals: Partial<Refusals> = {
+  invalid: (problems) => ({
+    ...{ _tag: "WrongInput", status: 400, code: WRONG_INPUT },
+    message: problems
+      .map(({ path, message }) => (path.length ? `${path.join(".")}: ${message}` : message))
+      .join(", "),
+  }),
+  tool: (refusal, about) => {
+    const unconfirmed = outcomeOf(refusal.status, about) === "unconfirmed";
+    return {
+      content: [{ type: "text", text: sentence(refusal, about, unconfirmed) }],
+      isError: true,
+      ...(unconfirmed && { _meta: { kit: { unconfirmed } } }),
+    };
+  },
+};
+
+function sentence(refusal: Refusal, about: About | undefined, unconfirmed: boolean): string {
+  if (isSiteError(refusal)) return explain(refusal);
+  if (refusal.code === WRONG_INPUT)
+    return `Input validation error: Invalid arguments for tool ${about?.name}: ${refusal.message}`;
+  return unconfirmed ? UNCONFIRMED : FAILED;
+}
 
 const NEXT_STEP: Record<ErrorCode, string> = {
   invalid: "Correct the input and call the tool again. get_guide explains the format.",
@@ -160,35 +158,38 @@ function explain({ code, message, details }: SiteError): string {
   return `Error (${code}): ${message}\nNext step: ${next}${extra}`;
 }
 
-export const siteInput = z
-  .string()
-  .min(1)
-  .describe('The site: its id ("site_..."), its slug ("china-trip"), or any URL of it.');
+export const siteInput = Schema.String.check(Schema.isMinCodePoints(1)).annotate({
+  description: 'The site: its id ("site_..."), its slug ("china-trip"), or any URL of it.',
+});
 
 /** Site id or slug from whatever the agent was given. */
-export function siteKey(config: Config, input: string): string {
+export function siteKey(
+  config: Pick<Config, "appOrigin" | "sitesHost">,
+  input: string,
+): Result.Result<string, SiteError> {
   const text = input.trim();
-  if (!/[.:/]/.test(text)) return text;
-  let url: URL | null = null;
-  try {
-    url = new URL(text.includes("://") ? text : `https://${text}`);
-  } catch {}
+  if (!/[.:/]/.test(text)) return Result.succeed(text);
+  const url = URL.parse(text.includes("://") ? text : `https://${text}`);
   const suffix = `.${config.sitesHost}`;
-  if (url?.host.endsWith(suffix)) return url.host.slice(0, -suffix.length).replace(/--draft$/, "");
+  if (url?.host.endsWith(suffix))
+    return Result.succeed(url.host.slice(0, -suffix.length).replace(/--draft$/, ""));
   const id = url?.host === new URL(config.appOrigin).host && url.pathname.split("/")[2];
-  if (id) return id;
-  throw refuse(
-    "invalid",
-    `"${text}" is not the address of a site on this server, whose sites are at *${suffix}.`,
+  if (id) return Result.succeed(id);
+  return Result.fail(
+    refuse(
+      "invalid",
+      `"${text}" is not the address of a site on this server, whose sites are at *${suffix}.`,
+    ),
   );
 }
 
-export async function openSite(call: Call, key: string, minimum?: Role): Promise<SiteWithRole> {
-  const { context, agent } = call;
-  const site = await context.services.sites.get(agent, siteKey(context.config, key), minimum);
-  call.siteId = site.id;
+/** The site, if the agent may open it. From here on the report of the call names it. */
+export const openSite = Effect.fnUntraced(function* (key: string, minimum?: Role) {
+  const id = yield* Effect.fromResult(siteKey(yield* Settings, key));
+  const site = yield* (yield* Sites).get(yield* Agent, id, minimum);
+  yield* isAbout(site.id);
   return site;
-}
+});
 
 /** The boundary is random, so that nothing inside can pretend to close the block. */
 export function untrusted(warning: string, text: string): string {
@@ -200,29 +201,37 @@ export function untrusted(warning: string, text: string): string {
  * Rules come from the newest version the person may see, so an editor's agent can fill a collection
  * before publishing.
  */
-export async function dataContext(
-  { context, agent }: Call,
-  site: SiteWithRole,
-  version?: Version,
-): Promise<DataContext> {
-  const { manifest } = version ?? (await context.services.sites.readVersion(site));
-  return { siteId: site.id, manifest, actor: agent, membership: site.role };
-}
+export const dataContext = Effect.fnUntraced(function* (site: SiteWithRole, version?: Version) {
+  const { manifest } = version ?? (yield* (yield* Sites).readVersion(site));
+  return {
+    ...{ siteId: site.id, manifest, actor: yield* Agent, membership: site.role },
+  } satisfies DataContext as DataContext;
+});
 
+const text = Schema.String;
 export const siteOutput = {
-  id: z.string(),
-  slug: z.string(),
-  name: z.string(),
-  role: z.enum(["owner", "editor", "viewer"]).describe("What this person may do on the site."),
-  visibility: z.enum(["private", "organization", "public"]),
-  url: z.string().describe("What visitors open. Nothing is there until a version is published."),
-  draft_url: z.string().describe("The newest version. Opens for signed-in editors only."),
-  draft_version: z.number().describe("Newest version. Use it as base_version."),
-  live_version: z.number().nullable().describe("Version visitors see; null if never published."),
-  last_change: z
-    .object({ by: z.string(), at: z.string() })
-    .nullable()
-    .describe("Who saved the newest version, and when."),
+  id: text,
+  slug: text,
+  name: text,
+  role: Schema.Literals(["owner", "editor", "viewer"]).annotate({
+    description: "What this person may do on the site.",
+  }),
+  visibility: Schema.Literals(["private", "organization", "public"]),
+  url: text.annotate({
+    description: "What visitors open. Nothing is there until a version is published.",
+  }),
+  draft_url: text.annotate({
+    description: "The newest version. Opens for signed-in editors only.",
+  }),
+  draft_version: Schema.Finite.annotate({
+    description: "Newest version. Use it as base_version.",
+  }),
+  live_version: Schema.NullOr(Schema.Finite).annotate({
+    description: "Version visitors see; null if never published.",
+  }),
+  last_change: Schema.NullOr(Schema.Struct({ by: text, at: text })).annotate({
+    description: "Who saved the newest version, and when.",
+  }),
 };
 
 export const describeSite = (site: SiteWithRole) => ({

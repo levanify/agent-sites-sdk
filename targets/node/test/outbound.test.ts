@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getCACertificates, setDefaultCACertificates, type TLSSocket } from "node:tls";
 import { brotliCompressSync, gzipSync } from "node:zlib";
+import { Effect } from "effect";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { createOutbound, isPublicAddress } from "../src/outbound.ts";
 
@@ -17,7 +18,8 @@ let port: number;
 let handle: (request: IncomingMessage, response: ServerResponse) => void;
 let connections = 0;
 
-const outbound = createOutbound({ allowPrivateHostsForTests: ["source.test", "wrong.test"] });
+const { send } = createOutbound({ allowPrivateHostsForTests: ["source.test", "wrong.test"] });
+const outbound = (request: Request) => Effect.runPromise(send(request));
 const resolveTo = (...addresses: string[]) =>
   vi
     .spyOn(dns, "lookup")

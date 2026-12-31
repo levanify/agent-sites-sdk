@@ -29,8 +29,15 @@ export const makeSecrets = Effect.gen(function* () {
   const control = yield* Control;
   const config = yield* Settings;
   const sites = yield* Sites;
-  const encryptionKey = yield* Effect.cached(
-    Effect.promise(() => deriveKey(Redacted.value(config.masterKey))),
+  let derived: CryptoKey | undefined;
+  /** Not shared while it is made: on Cloudflare a request must not wait for the work of another. */
+  const encryptionKey = Effect.suspend(() =>
+    derived
+      ? Effect.succeed(derived)
+      : Effect.promise(async () => {
+          derived = await deriveKey(Redacted.value(config.masterKey));
+          return derived;
+        }),
   );
 
   const ownedSite = Effect.fnUntraced(function* (actor: Actor, siteId: string) {
