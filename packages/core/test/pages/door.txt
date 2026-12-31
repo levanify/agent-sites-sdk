@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Sign in | Agent Sites</title><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%202v20%22%20stroke%3D%22%2375877f%22%20stroke-width%3D%222.5%22%2F%3E%3Crect%20x%3D%222%22%20y%3D%224%22%20width%3D%2220%22%20height%3D%229%22%20rx%3D%222%22%20fill%3D%22%230b5d45%22%2F%3E%3C%2Fsvg%3E"/><style nonce="N">[styles.ts]</style></head><body><a class="skip" href="#content">Skip to content</a><header class="top"><div><a class="brand" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20"></path><rect x="2" y="4" width="20" height="9" rx="2"></rect></svg>Agent Sites</a></div></header><main id="content" class="narrow"><div class="stack"><h1>Sites your agents build</h1><p>Your agent makes the site, and you decide who can open it.</p><a class="button main" href="/access/signin?return=/">Sign in</a></div></main><dialog aria-labelledby="confirm-text"><form method="dialog"><p id="confirm-text"></p><div class="row"><button type="submit" value="yes" class="main">Continue</button><button type="submit" value="no">Cancel</button></div></form></dialog><script nonce="N">
+for (const button of document.querySelectorAll("[data-copy]")) {
+  button.hidden = false;
+  button.addEventListener("click", async () => {
+    const source = button.parentElement.querySelector("pre");
+    try {
+      await navigator.clipboard.writeText(source.textContent);
+      button.textContent = "Copied";
+    } catch {
+      getSelection().selectAllChildren(source);
+      button.textContent = "Selected";
+    }
+    button.ariaLabel = null;
+    setTimeout(() => { button.textContent = "Copy"; button.ariaLabel = button.dataset.copy; }, 2000);
+  });
+}
+const dialog = document.querySelector("dialog");
+let waiting;
+document.addEventListener("submit", (event) => {
+  const text = event.submitter?.dataset.confirm;
+  if (!text || waiting === event.submitter) return;
+  event.preventDefault();
+  waiting = event.submitter;
+  dialog.querySelector("p").textContent = text;
+  dialog.querySelector("[value=yes]").textContent = waiting.textContent;
+  dialog.returnValue = "";
+  dialog.showModal();
+});
+dialog.addEventListener("close", () => {
+  if (dialog.returnValue === "yes") waiting.form.requestSubmit(waiting);
+  waiting = undefined;
+});
+// The page says who can open the site, and the share dialog has just changed that.
+document.addEventListener("change", async (event) => {
+  if (event.target.localName !== "agent-share") return;
+  const answer = await fetch(location.href);
+  const fresh = new DOMParser().parseFromString(await answer.text(), "text/html").querySelectorAll("[data-audience]");
+  if (!fresh.length) return location.reload();
+  document.querySelectorAll("[data-audience]").forEach((old, i) => old.replaceWith(fresh[i]));
+});
+</script></body></html>

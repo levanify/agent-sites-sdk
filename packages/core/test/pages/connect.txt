@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Agents | Agent Sites</title><link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%202v20%22%20stroke%3D%22%2375877f%22%20stroke-width%3D%222.5%22%2F%3E%3Crect%20x%3D%222%22%20y%3D%224%22%20width%3D%2220%22%20height%3D%229%22%20rx%3D%222%22%20fill%3D%22%230b5d45%22%2F%3E%3C%2Fsvg%3E"/><style nonce="N">[styles.ts]</style></head><body><a class="skip" href="#content">Skip to content</a><header class="top"><div><a class="brand" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20"></path><rect x="2" y="4" width="20" height="9" rx="2"></rect></svg>Agent Sites</a><nav class="nav" aria-label="Main"><a href="/">Sites</a><a href="/connect" aria-current="page">Agents</a><a href="/reports">Reports</a><a href="/trash">Trash</a></nav><form class="account" method="post" action="/access/signout"><small class="name" title="ann@example.com">ann</small><button type="submit" class="text">Sign out</button></form></div></header><main id="content"><div class="stack prose"><h1>Connect an agent</h1><p>Every agent connects to the same address and works on the same sites. It can do what you allow and never more than you can do yourself.</p><div class="copy"><pre class="code">http://localhost:8787/mcp</pre><button type="button" data-copy="Copy the address of this server" hidden="" aria-label="Copy the address of this server">Copy</button></div></div><section class="section" id="agents" aria-labelledby="agents-title"><h2 id="agents-title">How to connect</h2><div class="stack"><div class="agents"><details name="agent"><summary><strong>Claude</strong><small>Web, desktop and phone</small></summary><div class="inside stack"><p class="notice">Claude cannot reach this server yet. It connects from the internet, and localhost:8787 is only visible on this machine or network. Put the server on a public https address first.</p><ol class="steps"><li><div class="stack"><p>In Claude&#39;s settings, open Connectors and choose to add a custom connector.</p></div></li><li><div class="stack"><p>Paste this address.</p><div class="copy"><pre class="code">http://localhost:8787/mcp</pre><button type="button" data-copy="Copy the address for Claude" hidden="" aria-label="Copy the address for Claude">Copy</button></div></div></li><li><div class="stack"><p>Your browser opens. Sign in and choose what the agent may do.</p></div></li><li><div class="stack"><small>Works on every plan; the free plan allows one custom connector. On Team and Enterprise an owner has to add it.</small></div></li></ol></div></details><details name="agent"><summary><strong>Claude Code</strong><small>Terminal and editor</small></summary><div class="inside stack"><ol class="steps"><li><div class="stack"><p>Run this in a terminal.</p><div class="copy"><pre class="code">claude mcp add --transport http agent-sites http://localhost:8787/mcp</pre><button type="button" data-copy="Copy the Claude Code command" hidden="" aria-label="Copy the Claude Code command">Copy</button></div><small>This adds it to the current folder only. Put <code>--scope user</code> after <code>add</code> to have it everywhere.</small></div></li><li><div class="stack"><p>Start Claude Code, type <code>/mcp</code> and choose agent-sites. Your browser opens. Sign in and choose what the agent may do.</p></div></li></ol></div></details><details name="agent"><summary><strong>Codex</strong><small>App, terminal and editor</small></summary><div class="inside stack"><ol class="steps"><li><div class="stack"><p>Run this in a terminal.</p><div class="copy"><pre class="code">codex mcp add agent-sites --url http://localhost:8787/mcp</pre><button type="button" data-copy="Copy the Codex command" hidden="" aria-label="Copy the Codex command">Copy</button></div></div></li><li><div class="stack"><p>Then sign in.</p><div class="copy"><pre class="code">codex mcp login agent-sites</pre><button type="button" data-copy="Copy the Codex sign-in command" hidden="" aria-label="Copy the Codex sign-in command">Copy</button></div></div></li><li><div class="stack"><p>Your browser opens. Sign in and choose what the agent may do.</p></div></li></ol></div></details><details name="agent"><summary><strong>Antigravity</strong><small>App, terminal and editor</small></summary><div class="inside stack"><ol class="steps"><li><div class="stack"><p>Add this to <code>~/.gemini/config/mcp_config.json</code>. If the file already lists servers, add only the agent-sites entry.</p><div class="copy"><pre class="code">{
+  &quot;mcpServers&quot;: {
+    &quot;agent-sites&quot;: {
+      &quot;serverUrl&quot;: &quot;http://localhost:8787/mcp&quot;
+    }
+  }
+}</pre><button type="button" data-copy="Copy the Antigravity settings" hidden="" aria-label="Copy the Antigravity settings">Copy</button></div></div></li><li><div class="stack"><p>Restart Antigravity. Your browser opens. Sign in and choose what the agent may do.</p></div></li></ol></div></details><details name="agent"><summary><strong>Grok Build</strong><small>Formerly Cursor</small></summary><div class="inside stack"><ol class="steps"><li><div class="stack"><p>Add this to <code>.cursor/mcp.json</code> in your project, or in your home folder to have it everywhere.</p><div class="copy"><pre class="code">{
+  &quot;mcpServers&quot;: {
+    &quot;agent-sites&quot;: {
+      &quot;url&quot;: &quot;http://localhost:8787/mcp&quot;
+    }
+  }
+}</pre><button type="button" data-copy="Copy the Grok Build settings" hidden="" aria-label="Copy the Grok Build settings">Copy</button></div></div></li><li><div class="stack"><p>Open the MCP settings and connect agent-sites. Your browser opens. Sign in and choose what the agent may do.</p></div></li></ol></div></details><details name="agent"><summary><strong>VS Code</strong><small>GitHub Copilot</small></summary><div class="inside stack"><ol class="steps"><li><div class="stack"><p>Add this to <code>.vscode/mcp.json</code> in your project.</p><div class="copy"><pre class="code">{
+  &quot;servers&quot;: {
+    &quot;agent-sites&quot;: {
+      &quot;type&quot;: &quot;http&quot;,
+      &quot;url&quot;: &quot;http://localhost:8787/mcp&quot;
+    }
+  }
+}</pre><button type="button" data-copy="Copy the VS Code settings" hidden="" aria-label="Copy the VS Code settings">Copy</button></div></div></li><li><div class="stack"><p>Start the server from that file. Your browser opens. Sign in and choose what the agent may do.</p></div></li></ol></div></details><details name="agent"><summary><strong>ChatGPT</strong><small>Business and Enterprise only</small></summary><div class="inside stack"><p class="notice">ChatGPT cannot reach this server yet. It connects from the internet, and localhost:8787 is only visible on this machine or network. Put the server on a public https address first.</p><ol class="steps"><li><div class="stack"><p>You need a Business, Enterprise or Edu workspace: other plans cannot add their own server. On Business, an admin or owner has to do it.</p></div></li><li><div class="stack"><p>In the workspace settings, create a custom MCP server with this address and OAuth.</p><div class="copy"><pre class="code">http://localhost:8787/mcp</pre><button type="button" data-copy="Copy the address for ChatGPT" hidden="" aria-label="Copy the address for ChatGPT">Copy</button></div></div></li><li><div class="stack"><p>Your browser opens. Sign in and choose what the agent may do.</p></div></li></ol></div></details><details name="agent"><summary><strong>Manus</strong><small>Web</small></summary><div class="inside stack"><p class="notice">Manus cannot reach this server yet. It connects from the internet, and localhost:8787 is only visible on this machine or network. Put the server on a public https address first.</p><ol class="steps"><li><div class="stack"><p>Add a custom connector by MCP server URL, with this address.</p><div class="copy"><pre class="code">http://localhost:8787/mcp</pre><button type="button" data-copy="Copy the address for Manus" hidden="" aria-label="Copy the address for Manus">Copy</button></div></div></li><li><div class="stack"><p>Your browser opens. Sign in and choose what the agent may do.</p></div></li></ol></div></details></div></div></section><section class="section" id="connections" aria-labelledby="connections-title"><h2 id="connections-title">Your agents</h2><div class="stack"><p class="prose">See what each of them may do, and disconnect it. For the command line and for scripts, which cannot sign in through a browser, make a key there.</p><a class="button" href="https://access.example.com/agents">Open your agents</a></div></section></main><dialog aria-labelledby="confirm-text"><form method="dialog"><p id="confirm-text"></p><div class="row"><button type="submit" value="yes" class="main">Continue</button><button type="submit" value="no">Cancel</button></div></form></dialog><script nonce="N">
+for (const button of document.querySelectorAll("[data-copy]")) {
+  button.hidden = false;
+  button.addEventListener("click", async () => {
+    const source = button.parentElement.querySelector("pre");
+    try {
+      await navigator.clipboard.writeText(source.textContent);
+      button.textContent = "Copied";
+    } catch {
+      getSelection().selectAllChildren(source);
+      button.textContent = "Selected";
+    }
+    button.ariaLabel = null;
+    setTimeout(() => { button.textContent = "Copy"; button.ariaLabel = button.dataset.copy; }, 2000);
+  });
+}
+const dialog = document.querySelector("dialog");
+let waiting;
+document.addEventListener("submit", (event) => {
+  const text = event.submitter?.dataset.confirm;
+  if (!text || waiting === event.submitter) return;
+  event.preventDefault();
+  waiting = event.submitter;
+  dialog.querySelector("p").textContent = text;
+  dialog.querySelector("[value=yes]").textContent = waiting.textContent;
+  dialog.returnValue = "";
+  dialog.showModal();
+});
+dialog.addEventListener("close", () => {
+  if (dialog.returnValue === "yes") waiting.form.requestSubmit(waiting);
+  waiting = undefined;
+});
+// The page says who can open the site, and the share dialog has just changed that.
+document.addEventListener("change", async (event) => {
+  if (event.target.localName !== "agent-share") return;
+  const answer = await fetch(location.href);
+  const fresh = new DOMParser().parseFromString(await answer.text(), "text/html").querySelectorAll("[data-audience]");
+  if (!fresh.length) return location.reload();
+  document.querySelectorAll("[data-audience]").forEach((old, i) => old.replaceWith(fresh[i]));
+});
+</script></body></html>
