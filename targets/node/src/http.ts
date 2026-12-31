@@ -122,6 +122,9 @@ function toRequest(
   );
 
   const hasBody = method !== "GET" && method !== "HEAD";
+  // Marks the body as being read. Otherwise Node reads and drops the rest of it, however long it is,
+  // when we answer before anybody has begun.
+  if (hasBody) incoming.read(0);
   return new Request(url, {
     method,
     headers,
