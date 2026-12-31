@@ -5,12 +5,11 @@
 import type { Panel } from "@agent-kit/product/effect";
 import { int, record, startsWith, withDefault } from "@agent-kit/product/effect/schema";
 import { CLIENT_JS } from "@agent-sites/client";
-import { MANIFEST_PATH } from "@agent-sites/format";
+import { findFile, MANIFEST_PATH, typeOf } from "@agent-sites/format";
 import { Effect, Schema } from "effect";
 import { Sites, type SiteWithRole, type Version } from "../../contracts.ts";
 import { refuse } from "../../errors.ts";
-import { findFile, typeOf } from "../../http/files.ts";
-import { readData } from "../../http/site-data.ts";
+import { readData } from "../../page-data.ts";
 import { PREVIEW_HTML, PREVIEW_URI } from "../preview/generated/view.ts";
 import type { PreviewFiles } from "../preview/shared.ts";
 import { Agent, dataContext, openSite, siteInput, tool, untrusted } from "../tool.ts";
@@ -138,7 +137,11 @@ export const previewTools = {
     run: Effect.fnUntraced(function* ({ site: ref, version: number, page }) {
       const site = yield* openSite(ref);
       const version = yield* (yield* Sites).readVersion(site, number);
-      const found = findFile(version, URL.parse(page, site.url)?.pathname ?? page);
+      const found = findFile(
+        version.files,
+        URL.parse(page, site.url)?.pathname ?? page,
+        version.manifest.fallback,
+      );
       if (!found || !typeOf(found.path)?.startsWith("text/html"))
         return yield* refuse("not_found", `Version ${version.number} has no page at ${page}.`);
       const live = version.number === site.liveVersion;

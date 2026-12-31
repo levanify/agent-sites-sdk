@@ -5,10 +5,10 @@ import { attribute, requirePerson, requireScope } from "../actors.ts";
 import type { Actor, Role, SitesService } from "../contracts.ts";
 import { guard, guarded, run, sql } from "../db/sql.ts";
 import { refuse } from "../errors.ts";
-import { People } from "../people.ts";
-import { Control, Settings, type Statement } from "../ports.ts";
+import { Control, consoleUrl, Settings, type Statement } from "../ports.ts";
 import { nowText } from "../time.ts";
-import { consoleUrl, SiteAccess } from "./access.ts";
+import { People } from "../who.ts";
+import { SiteAccess } from "./access.ts";
 import { logged } from "./activity.ts";
 import { Versions } from "./versions.ts";
 
@@ -26,7 +26,9 @@ export const makeShares = Effect.gen(function* () {
     role: Role | null,
     statement: (siteId: string, at: string) => Statement,
   ) {
-    yield* requirePerson(actor, "change who a site is shared with", consoleUrl(config, siteId));
+    yield* Effect.fromResult(
+      requirePerson(actor, "change who a site is shared with", consoleUrl(config, siteId)),
+    );
     const site = yield* access.open(actor, siteId, "owner");
     const name = yield* people.nameOf(principal);
     const at = yield* nowText;
@@ -54,7 +56,7 @@ export const makeShares = Effect.gen(function* () {
       if (principal === "everyone") {
         if (role !== "viewer")
           return yield* refuse("invalid", "Everyone on the internet can only be viewer.");
-        yield* requireScope(actor, "read");
+        yield* Effect.fromResult(requireScope(actor, "read"));
         const { organization } = yield* access.open(actor, siteId);
         if (!organization || !(yield* people.rules(organization)).sharePublicly)
           return yield* refuse(
@@ -85,7 +87,9 @@ export const makeShares = Effect.gen(function* () {
 
     setHostApproval: Effect.fn("Sites.setHostApproval")(function* (actor, siteId, host, approved) {
       const what = "approve an outside host";
-      const person = yield* requirePerson(actor, what, consoleUrl(config, siteId));
+      const person = yield* Effect.fromResult(
+        requirePerson(actor, what, consoleUrl(config, siteId)),
+      );
       const site = yield* access.open(person, siteId, "owner");
       if (approved) {
         const found = yield* Effect.forEach(

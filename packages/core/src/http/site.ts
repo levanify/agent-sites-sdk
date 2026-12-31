@@ -1,7 +1,7 @@
 /** Everything on `{slug}.{sitesHost}` and `{slug}--draft.{sitesHost}`. Site files are untrusted. */
 import { CLIENT_JS } from "@agent-sites/client";
+import { findFile } from "@agent-sites/format";
 import { Effect } from "effect";
-import { atLeast, roleIn } from "../actors.ts";
 import {
   type Role,
   Sessions,
@@ -11,11 +11,10 @@ import {
   type Version,
 } from "../contracts.ts";
 import { newId, newToken } from "../ids.ts";
-import { People } from "../people.ts";
 import { Settings } from "../ports.ts";
-import { isPublic } from "../sites/access.ts";
-import { fileResponse, findFile } from "./files.ts";
-import { canOpen, nameOf } from "./open.ts";
+import { atLeast } from "../who.ts";
+import { fileResponse } from "./files.ts";
+import { nameOf } from "./open.ts";
 import { notFoundPage, page } from "./page.tsx";
 import {
   answered,
@@ -32,7 +31,7 @@ import {
   setCookie,
   siteOrigin,
 } from "./respond.ts";
-import { handleData, mayReport } from "./site-data.ts";
+import { addressKey, handleData } from "./site-data.ts";
 
 const SESSION = "site_session";
 const SIGN_IN_STATE = "site_signin";
@@ -50,13 +49,13 @@ interface Arrival {
   site: Site | null;
   draft: boolean;
   user: UserActor | null;
-  /** Null for visitors, and for signed-in people it is not shared with. */
-  role: Role | null;
 }
 
 /** An arrival that may see the site. */
 export interface Visit extends Arrival {
   site: Site;
+  /** Null for visitors, and for signed-in people it is not shared with. */
+  role: Role | null;
   /** Everybody on the internet may see it. */
   open: boolean;
 }
@@ -110,9 +109,8 @@ const route = Effect.fnUntraced(function* (incoming: Request, slug: string, draf
   const site = yield* sites.unchecked.find(slug);
   const token = readCookie(request, cookieName(config, SESSION));
   const user = site && token ? yield* (yield* Sessions).user(site.id, token) : null;
-  const role = site && user && roleIn(site, user);
   const origin = siteOrigin(config, slug, draft);
-  const arrival: Arrival = { config, request, url, origin, slug, site, draft, user, role };
+  const arrival: Arrival = { config, request, url, origin, slug, site, draft, user };
 
   // These work without access: they are how someone gets it, or gives it up.
   switch (url.pathname) {
@@ -126,8 +124,11 @@ const route = Effect.fnUntraced(function* (incoming: Request, slug: string, draf
       return request.method === "POST" ? yield* signOut(arrival, token) : methodNotAllowed("POST");
   }
 
-  if (!site || !(yield* canOpen(site, draft, user))) return refuse(arrival);
-  const visit: Visit = { ...arrival, site, open: !draft && (yield* isPublic(yield* People, site)) };
+  const opening = site && (yield* sites.unchecked.opening(site, draft, user));
+  if (!site || !opening?.mayOpen) return refuse(arrival);
+  const { role } = opening;
+  const open = !draft && (yield* sites.unchecked.isPublic(site));
+  const visit: Visit = { ...arrival, site, role, open };
 
   if (url.pathname === "/_sites/report" && visit.open) return yield* report(visit);
 
@@ -158,7 +159,7 @@ const route = Effect.fnUntraced(function* (incoming: Request, slug: string, draf
 const serveFile = Effect.fnUntraced(function* (visit: Visit, version: Version) {
   const { request, site, open, url } = visit;
   const sites = yield* Sites;
-  const file = findFile(version, url.pathname);
+  const file = findFile(version.files, url.pathname, version.manifest.fallback);
   if (!file) return notFoundPage();
   if (file.isFolder && !url.pathname.endsWith("/"))
     return new Response(null, {
@@ -294,12 +295,12 @@ const report = Effect.fnUntraced(function* (visit: Visit) {
   yield* Effect.fromResult(requireSameOrigin(request, origin));
   const form = yield* readBody(() => request.text());
   const reason = new URLSearchParams(form).get("reason")?.trim().slice(0, 500);
-  if (reason && (yield* mayReport(visit)))
-    yield* (yield* Sites).unchecked.record(
+  if (reason)
+    yield* (yield* Sites).unchecked.report(
       site.id,
       user ?? { kind: "visitor", visitorId: newId("reporter") },
-      "reported",
       { reason, path },
+      yield* addressKey(visit),
     );
   return page({
     status: 200,

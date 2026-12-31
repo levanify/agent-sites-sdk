@@ -66,7 +66,7 @@ export const tool = <
     errors: SITE_ERRORS,
     run: Effect.fnUntraced(function* (input) {
       const agent = yield* Agent;
-      yield* requireScope(agent, about.scope);
+      yield* Effect.fromResult(requireScope(agent, about.scope));
       const { text, data, items } = yield* run(input, agent);
       return reply(data, { content: [{ type: "text", text }], items });
     }),

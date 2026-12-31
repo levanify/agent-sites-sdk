@@ -3,7 +3,7 @@
  * JSON-RPC messages. The site itself runs in a frame inside, which can reach only this script.
  */
 import { toolName } from "@agent-kit/product/panel";
-import { findPath } from "../../http/paths.ts";
+import { findPath } from "@agent-sites/format/paths";
 import { buildPage } from "./page.ts";
 import type { FromFrame, PreviewFiles, ToFrame } from "./shared.ts";
 

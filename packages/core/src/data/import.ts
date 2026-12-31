@@ -27,7 +27,7 @@ export const importDocuments = Effect.fnUntraced(function* (
   collection: string,
   documents: Stream.Stream<ArchivedDocument, SiteError>,
 ) {
-  yield* requireScope(ctx.actor, "write");
+  yield* Effect.fromResult(requireScope(ctx.actor, "write"));
   if (ctx.membership !== "owner" && ctx.actor.kind !== "system")
     return yield* refuse("forbidden", "Only the site's owner can import data. Ask them to do it.");
   if (!ID.test(collection))

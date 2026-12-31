@@ -2,14 +2,13 @@
 import { type Outcome, traceOf } from "@agent-access/client/effect";
 import { LIMITS } from "@agent-sites/format";
 import { Clock, Effect, Exit, Option } from "effect";
-import { asAgent, asUser } from "../actors.ts";
 import { handleConsole } from "../console/index.tsx";
 import { ROLES, Sites, Transfer } from "../contracts.ts";
 import { refuse } from "../errors.ts";
 import { handleMcp, outcomeOf } from "../mcp/index.ts";
-import { People } from "../people.ts";
-import { Settings } from "../ports.ts";
-import { consoleUrl } from "../sites/access.ts";
+import { consoleUrl, Settings } from "../ports.ts";
+
+import { asAgent, asUser, People } from "../who.ts";
 import { handleOpen } from "./open.ts";
 import { notFoundPage } from "./page.tsx";
 import { answered, bytesOf, json, limitBody, methodNotAllowed } from "./respond.ts";

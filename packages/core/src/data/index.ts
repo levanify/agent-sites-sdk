@@ -22,7 +22,7 @@ const make = Effect.gen(function* () {
 
   const service: DataService = {
     get: Effect.fn("Data.get")(function* (ctx, collection, id) {
-      yield* requireScope(ctx.actor, "read");
+      yield* Effect.fromResult(requireScope(ctx.actor, "read"));
       const row =
         ID.test(id) && ID.test(collection)
           ? yield* first<DocumentRow>(
@@ -73,7 +73,7 @@ const make = Effect.gen(function* () {
 
     /** Counts what the reader may see, so it tells no more than a query would. */
     stats: Effect.fn("Data.stats")(function* (ctx) {
-      yield* requireScope(ctx.actor, "read");
+      yield* Effect.fromResult(requireScope(ctx.actor, "read"));
       const rows = yield* all<{ collection: string; documents: number; own: number }>(
         dbOf(ctx),
         sql`SELECT collection, COUNT(*) AS documents,
@@ -99,7 +99,7 @@ const make = Effect.gen(function* () {
     exportAll: (ctx, collection) =>
       Stream.unwrap(
         Effect.gen(function* () {
-          yield* requireScope(ctx.actor, "read");
+          yield* Effect.fromResult(requireScope(ctx.actor, "read"));
           if (!isEditor(ctx))
             return yield* refuse(
               "forbidden",
@@ -147,7 +147,7 @@ const idOf = (ctx: DataContext) => attribute(ctx.actor, ctx.membership).id;
 
 /** Fails unless the reader may see at least their own documents in the collection. */
 const checkReadable = Effect.fnUntraced(function* (ctx: DataContext, collection: string) {
-  yield* requireScope(ctx.actor, "read");
+  yield* Effect.fromResult(requireScope(ctx.actor, "read"));
   if (!isDeclared(ctx, collection) && !(isEditor(ctx) && ID.test(collection)))
     return yield* undeclared(collection);
   const { read } = rulesOf(ctx, collection);

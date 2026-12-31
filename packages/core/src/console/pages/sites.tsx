@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { Sites, type SiteWithRole } from "../../contracts.ts";
-import { People } from "../../people.ts";
+import { People } from "../../who.ts";
 import { Copy, htmlPage } from "../layout.tsx";
 import { AgentInstructions } from "./agents.tsx";
 import { Flash, openTo, type PageHandler, Plate, type Visit, When, who } from "./shared.tsx";

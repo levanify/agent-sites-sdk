@@ -1,13 +1,12 @@
 /** Codes and sessions that let a person who signed in at the console open one site as themselves. */
 import { Effect, Layer } from "effect";
-import { asUser } from "./actors.ts";
 import { Sessions } from "./contracts.ts";
 import { first, run, sql } from "./db/sql.ts";
 import { hashToken, newToken } from "./ids.ts";
-import { People } from "./people.ts";
 import { Control } from "./ports.ts";
 import { keep, recall } from "./standing.ts";
 import { now, nowText } from "./time.ts";
+import { asUser, People } from "./who.ts";
 
 const SECOND = 1000;
 const LASTS = { code: 60 * SECOND, session: 7 * 24 * 60 * 60 * SECOND } as const;

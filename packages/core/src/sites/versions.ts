@@ -7,7 +7,7 @@ import {
   secretsUsed,
 } from "@agent-sites/format";
 import { Context, Effect, Layer, Result } from "effect";
-import { atLeast, attribute, requireScope } from "../actors.ts";
+import { attribute, requireScope } from "../actors.ts";
 import type {
   Actor,
   Attribution,
@@ -20,11 +20,12 @@ import type {
 import { all, first, guard, guarded, run, sql } from "../db/sql.ts";
 import { refuse, type SiteError } from "../errors.ts";
 import { hashBytes, newId } from "../ids.ts";
-import { Blobs, Control, Settings } from "../ports.ts";
+import { Blobs, Control, consoleUrl, Settings } from "../ports.ts";
 import { find } from "../search.ts";
-import { publishSources } from "../sources/schedule.ts";
+import { publishSources } from "../sources/store.ts";
 import { now, nowText } from "../time.ts";
-import { consoleUrl, newestReadable, SiteAccess } from "./access.ts";
+import { atLeast } from "../who.ts";
+import { newestReadable, SiteAccess } from "./access.ts";
 import { logged } from "./activity.ts";
 import { checkFiles, checkMessage, readManifest } from "./check.ts";
 
@@ -146,7 +147,7 @@ const make = Effect.gen(function* () {
     siteId: string,
     baseVersion: number,
   ) {
-    yield* requireScope(actor, "write");
+    yield* Effect.fromResult(requireScope(actor, "write"));
     const site = yield* access.open(actor, siteId, "editor");
     if (site.draftVersion !== baseVersion) return yield* conflict(baseVersion, site.draftVersion);
     return site;
@@ -267,7 +268,7 @@ const make = Effect.gen(function* () {
     }),
 
     history: Effect.fn("Sites.history")(function* (actor, siteId) {
-      yield* requireScope(actor, "read");
+      yield* Effect.fromResult(requireScope(actor, "read"));
       const site = yield* access.open(actor, siteId, "editor");
       const rows = yield* all<VersionRow & { file_count: number }>(
         control,
@@ -337,7 +338,7 @@ const make = Effect.gen(function* () {
     ),
 
     publish: Effect.fn("Sites.publish")(function* (actor, siteId, number, expected) {
-      yield* requireScope(actor, "publish");
+      yield* Effect.fromResult(requireScope(actor, "publish"));
       const site = yield* access.open(actor, siteId, "editor");
       const managed = actor.kind === "agent" && actor.delegated;
       if (managed && (!expected || expected.draft !== number || expected.live === undefined))

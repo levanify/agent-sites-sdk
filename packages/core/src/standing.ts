@@ -4,7 +4,7 @@
  */
 import type { Identity } from "@agent-access/client";
 import { Effect } from "effect";
-import type { PeopleService } from "./people.ts";
+import type { PeopleService } from "./who.ts";
 
 type Kept =
   | { id: string; signedOutAt: string | null }

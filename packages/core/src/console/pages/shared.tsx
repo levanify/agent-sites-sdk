@@ -3,7 +3,7 @@ import { type Effect, Result } from "effect";
 import type { Attribution, Services, SiteWithRole, UserActor } from "../../contracts.ts";
 import { refuse, type SiteError } from "../../errors.ts";
 import type { Origins } from "../../http/respond.ts";
-import type { People, PeopleService } from "../../people.ts";
+import type { People, PeopleService } from "../../who.ts";
 import type { PageUser } from "../layout.tsx";
 
 /** What every page is given. The person is known to be signed in. */

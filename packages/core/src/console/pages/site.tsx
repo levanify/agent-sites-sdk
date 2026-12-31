@@ -1,8 +1,8 @@
 import type { Child } from "@agent-kit/product/html/jsx-runtime";
 import { describeAccess, type Manifest } from "@agent-sites/format";
 import { Effect } from "effect";
-import { atLeast } from "../../actors.ts";
 import type { SiteWithRole } from "../../contracts.ts";
+import { atLeast } from "../../who.ts";
 import { Field, htmlPage } from "../layout.tsx";
 import {
   Act,

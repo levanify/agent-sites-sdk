@@ -1,7 +1,8 @@
 import type { Access, AccessLevel } from "@agent-sites/format";
-import { atLeast, attribute } from "../actors.ts";
+import { attribute } from "../actors.ts";
 import type { CanAccess, DataContext } from "../contracts.ts";
 import { refuse } from "../errors.ts";
+import { atLeast } from "../who.ts";
 
 type Who = Pick<DataContext, "actor" | "membership">;
 

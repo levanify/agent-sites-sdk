@@ -3,65 +3,16 @@
  * folder named beside it. Services take an `Actor` and check permission themselves, so no caller
  * (console, MCP, site page, CLI) can forget to. The few methods that do not are in `sites.unchecked`.
  */
-import type { Identity, Principal, Share } from "@agent-access/client";
-import type { AccessLevel, ArchivedDocument, Manifest, Origin } from "@agent-sites/format";
+import type { Principal, Share } from "@agent-access/client";
+import type { AccessLevel, ArchivedDocument, Manifest } from "@agent-sites/format";
 import { Context, type Effect, type Stream } from "effect";
 import type { SiteError } from "./errors.ts";
+import type { Actor, AgentActor, Attribution, Role, UserActor } from "./who.ts";
+
+export * from "./who.ts";
 
 /** What a service gives back. It can refuse; whatever else goes wrong is a defect. */
 export type Answer<A> = Effect.Effect<A, SiteError>;
-
-// ---------------------------------------------------------------------------------------------
-// Who is acting
-
-/** Weakest first. */
-export const ROLES = ["viewer", "editor", "owner"] as const;
-export type Role = (typeof ROLES)[number];
-/** What a person can allow an agent, in the order it is shown. Every list of permissions comes from here. */
-export const SCOPES = ["read", "write", "publish"] as const;
-export type Scope = (typeof SCOPES)[number];
-
-/** Who somebody is comes from Agent Access. `identity` holds what lets them in, as it is right now. */
-interface Person {
-  userId: string;
-  name: string;
-  identity: Identity;
-}
-/** A person using the console or a site while signed in. */
-export interface UserActor extends Person {
-  kind: "user";
-}
-/** An agent a person allowed. It can never do more than that person. */
-export interface AgentActor extends Person {
-  kind: "agent";
-  /** Its connection, and its name for people: "Claude Code", "Codex". */
-  delegated?: boolean;
-  clientId: string;
-  clientName: string;
-  scopes: Scope[];
-  /** Where it works, and the only place it sees. Null: on what belongs to its person alone. */
-  organization: string | null;
-}
-/** Someone who opened a site without signing in. The id is random and only valid on that site. */
-export interface VisitorActor {
-  kind: "visitor";
-  visitorId: string;
-}
-/** The host itself: scheduled refreshes, imports. */
-export type SystemActor = { kind: "system" } & (
-  | { reason: "import" | "schedule" }
-  | { reason: "source" /** Its name in site.json. */; source: string }
-);
-export type Actor = UserActor | AgentActor | VisitorActor | SystemActor;
-
-/** Stored with every version, document and activity entry. */
-export interface Attribution {
-  origin: Origin;
-  /** Stable id used by the `author` rule: `user:<id>`, `visitor:<id>`, `source:<name>`, `import`. */
-  id: string;
-  /** "Long", "Long via Codex", "Visitor", "Source weather". */
-  label: string;
-}
 
 // ---------------------------------------------------------------------------------------------
 // Sites, shares, versions                                                        -> src/sites/
@@ -213,9 +164,16 @@ export interface SitesService {
   unchecked: UncheckedSites;
 }
 
+/** What somebody finds at the address of a site. */
+export interface Opening {
+  /** Null for visitors, and for people it is not shared with. */
+  role: Role | null;
+  mayOpen: boolean;
+}
+
 /**
  * These ask nobody for permission. Use them only where it is settled: the actor has just opened the
- * site with `get`, or the HTTP layer has decided with `canOpen`.
+ * site with `get`, or `opening` has said that its pages may be shown.
  */
 export interface UncheckedSites {
   /** Null when missing or trashed. */
@@ -224,12 +182,26 @@ export interface UncheckedSites {
   version(siteId: string, number: number): Answer<Version>;
   readFile(siteId: string, entry: FileEntry): Answer<Uint8Array>;
   approvedHosts(siteId: string): Answer<string[]>;
+  /** Who may open the pages of a site. The draft is for those who make it. */
+  opening(site: Site, draft: boolean, user: UserActor | null): Answer<Opening>;
+  /** Whether everybody on the internet may open its published pages. */
+  isPublic(site: Site): Answer<boolean>;
   /** Appends to the activity log. What changes a table logs in the same batch, with `logged`. */
   record<Action extends ActivityAction>(
     siteId: string,
     actor: Actor,
     action: Action,
     detail: ActivityDetails[Action],
+  ): Answer<void>;
+  /**
+   * Tells the admins what is wrong with a public site, unless too many reports came from this
+   * address or about this site.
+   */
+  report(
+    siteId: string,
+    actor: Actor,
+    said: ActivityDetails["reported"],
+    address: string,
   ): Answer<void>;
 }
 

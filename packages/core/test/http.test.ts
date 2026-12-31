@@ -334,24 +334,21 @@ describe("who sees what", () => {
     const form = { "content-type": "application/x-www-form-urlencoded" };
     const body = `reason=${"a".repeat(900)}`;
     await browser.once(url, post(body, { ...form, origin: "https://evil.example" }));
-    expect(test.recorded).toEqual([]);
+    expect(await test.reported()).toEqual([]);
     // Five from one address, twenty for the site.
     for (let i = 0; i < 30; i++)
       await new Browser(test, `203.0.113.${i % 3}`).once(
         url,
         post(body, { ...form, origin: test.origin("trip") }),
       );
-    expect(test.recorded).toHaveLength(15);
+    expect(await test.reported()).toHaveLength(15);
     for (let i = 0; i < 9; i++)
       await new Browser(test, `198.51.100.${i}`).once(
         url,
         post(body, { ...form, origin: test.origin("trip") }),
       );
-    expect(test.recorded).toHaveLength(20);
-    expect(test.recorded[0]?.slice(2)).toEqual([
-      "reported",
-      { reason: "a".repeat(500), path: "/pay" },
-    ]);
+    expect(await test.reported()).toHaveLength(20);
+    expect((await test.reported())[0]).toEqual({ reason: "a".repeat(500), path: "/pay" });
     test.addSite("mine", { visibility: "private" });
     expect((await browser.once(`${test.origin("mine")}/_sites/report`)).status).not.toBe(200);
   });

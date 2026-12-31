@@ -12,7 +12,7 @@ import {
   type Manifest,
 } from "@agent-sites/format";
 import { Cause, Effect, Layer, Option, Result, Schema, Semaphore, Stream } from "effect";
-import { asUser, requireScope } from "../actors.ts";
+import { requireScope } from "../actors.ts";
 import {
   type AgentActor,
   Data,
@@ -26,10 +26,10 @@ import {
 import { first, run, sql } from "../db/sql.ts";
 import { refuse, type SiteError } from "../errors.ts";
 import { hashBytes, hashToken, newToken } from "../ids.ts";
-import { People } from "../people.ts";
 import { Control, Settings } from "../ports.ts";
 import { keep, recall } from "../standing.ts";
 import { now, nowText } from "../time.ts";
+import { asUser, People } from "../who.ts";
 import { SiteAccess } from "./access.ts";
 import { type Archive, type ArchiveEntry, openArchive, writeArchive } from "./archive.ts";
 import { checkFiles, checkMessage, readManifest } from "./check.ts";
@@ -337,7 +337,7 @@ const make = Effect.gen(function* () {
       const link = yield* findLink<UploadInput>("upload", hash);
       const { siteId, input } = link;
       const uploader = yield* whoMade(link);
-      yield* requireScope(uploader, "write");
+      yield* Effect.fromResult(requireScope(uploader, "write"));
       yield* access.open(uploader, siteId, "editor");
       const body = yield* readBody;
       const actor = yield* whoMade(link); // They may have been removed during a slow upload.
@@ -423,7 +423,7 @@ const make = Effect.gen(function* () {
     }),
 
     importSite: Effect.fn("Transfer.importSite")(function* (actor, body, input) {
-      yield* requireScope(actor, "write");
+      yield* Effect.fromResult(requireScope(actor, "write"));
       const archive = yield* openArchive(body);
 
       // Everything that can be checked is checked before the site exists.

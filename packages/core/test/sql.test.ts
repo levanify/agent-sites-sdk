@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { GuardFailed, guard, sql } from "../src/db/sql.ts";
+import { guard, sql } from "../src/db/sql.ts";
+import { GuardFailed } from "../src/ports.ts";
 import { all } from "./promises.ts";
 import { testPorts } from "./support.ts";
 

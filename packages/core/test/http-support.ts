@@ -16,10 +16,14 @@ import {
   type Visibility,
   type Write,
 } from "../src/contracts.ts";
+import { sql } from "../src/db/sql.ts";
 import { refuse } from "../src/errors.ts";
 import {
+  all,
   type Config,
   type Context,
+  createAccess,
+  createActivity,
   createApp,
   createSessions,
   type DataService,
@@ -58,7 +62,6 @@ export async function testApp(config: Config = httpsConfig) {
   const versions = new Map<string, Version>();
   const contents = new Map<string, Uint8Array>();
   const approved = new Set<string>();
-  const recorded: unknown[][] = [];
   const documents = new Map<string, Document & { authorId: string }>();
   const contexts: DataContext[] = [];
   let revision = 0;
@@ -77,7 +80,9 @@ export async function testApp(config: Config = httpsConfig) {
         version: async (siteId, number) => found(versions.get(`${siteId} ${number}`)),
         readFile: async (_, entry) => found(contents.get(entry.hash)),
         approvedHosts: async () => [...approved],
-        record: async (...entry: unknown[]) => void recorded.push(entry),
+        opening: async (site, draft, user) => access.opening(site, draft, user),
+        isPublic: async (site) => access.isPublic(site),
+        report: async (...said) => createActivity(context).report(...said),
       }),
     }),
     data: fake<DataService>({
@@ -149,13 +154,21 @@ export async function testApp(config: Config = httpsConfig) {
   } as Services;
 
   const context: Context = { ports, config, people, services };
+  const access = createAccess(context);
   services.sessions = createSessions(context);
   const app = createApp(context);
   const { protocol } = new URL(config.appOrigin);
 
   return {
-    ...{ config, ports, people, acme, personOf, app, sites, approved, recorded, contexts },
+    ...{ config, ports, people, acme, personOf, app, sites, approved, contexts },
     services: context.services,
+    reported: async () => {
+      const rows = await all<{ detail: string }>(
+        ports.control,
+        sql`SELECT detail FROM activity WHERE action = 'reported' ORDER BY at, id`,
+      );
+      return rows.map(({ detail }) => JSON.parse(detail) as unknown);
+    },
     origin: (host: string) => `${protocol}//${host}.${config.sitesHost}`,
     /** What a console session of theirs looks like to a browser. */
     cookieOf: (name: string) => personOf(name).cookie,

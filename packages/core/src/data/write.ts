@@ -58,7 +58,7 @@ export const writeDocuments = Effect.fnUntraced(function* (
   ctx: DataContext,
   input: readonly Write[],
 ): Effect.fn.Return<(Document | null)[], SiteError> {
-  yield* requireScope(ctx.actor, "write");
+  yield* Effect.fromResult(requireScope(ctx.actor, "write"));
   const writes = yield* Effect.fromResult(checkWrites(input));
   if (writes.length === 0) return [];
   yield* limitStrangers(db, ctx, writes.length);

@@ -16,8 +16,8 @@ import {
 import { all, first, run, sql } from "../db/sql.ts";
 import { refuse, type SiteError } from "../errors.ts";
 import { logDefect } from "../log.ts";
-import { Control, Outbound, Settings, SiteData, type Statement } from "../ports.ts";
-import { consoleUrl } from "../sites/access.ts";
+import { Control, consoleUrl, Outbound, Settings, SiteData, type Statement } from "../ports.ts";
+
 import { now, nowText } from "../time.ts";
 import { containsSecret } from "./echo.ts";
 import { fetchJson } from "./fetch.ts";
@@ -197,7 +197,7 @@ const make = Effect.gen(function* () {
     ...secrets.service,
 
     refresh: Effect.fn("Sources.refresh")(function* (actor, siteId, name) {
-      yield* requireScope(actor, "write");
+      yield* Effect.fromResult(requireScope(actor, "write"));
       const site = yield* sites.get(actor, siteId, "editor");
       const manifest = yield* manifestOf(site);
       const source = manifest && sourceNamed(manifest, name);

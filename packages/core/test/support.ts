@@ -1,7 +1,7 @@
 /** In-memory ports for tests. The real drivers live in targets/. */
 import { DatabaseSync } from "node:sqlite";
-import { GuardFailed } from "../src/db/sql.ts";
 import type { SqlResult } from "../src/ports.ts";
+import { GuardFailed } from "../src/ports.ts";
 import {
   type Blobs,
   type Config,

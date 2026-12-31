@@ -3,14 +3,15 @@ import { layerFrom } from "@agent-access/client/effect";
 import { Cause, Effect, Exit, Layer } from "effect";
 import { expect, test } from "vitest";
 import { isSiteError, refuse } from "../src/errors.ts";
-import { People } from "../src/people.ts";
+import { peopleLayer } from "../src/people.ts";
+import { People } from "../src/who.ts";
 
 /** What asking who is signed in ends with, when Agent Access fails like this. */
 async function refusedWith(error: unknown) {
   const people = { identity: () => Promise.reject(error) } as Partial<Client> as Client;
   const exit = await Effect.runPromiseExit(
     Effect.flatMap(People, ({ identity }) => identity("ann")).pipe(
-      Effect.provide(Layer.provide(People.layer, layerFrom(people))),
+      Effect.provide(Layer.provide(peopleLayer, layerFrom(people))),
     ),
   );
   return Exit.isFailure(exit) ? Cause.squash(exit.cause) : null;

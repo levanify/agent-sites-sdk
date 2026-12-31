@@ -4,8 +4,9 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { DataContext, UserActor } from "../src/contracts.ts";
-import { GuardFailed, guard, sql } from "../src/db/sql.ts";
+import { guard, sql } from "../src/db/sql.ts";
 import { newId } from "../src/ids.ts";
+import { GuardFailed } from "../src/ports.ts";
 import { actor as actorOf, crowd } from "./crowd.ts";
 import { compareWithReference } from "./data-reference.ts";
 import { testConfig } from "./support.ts";

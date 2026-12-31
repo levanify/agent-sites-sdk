@@ -63,7 +63,7 @@ const make = Effect.gen(function* () {
   const versions = yield* Versions;
   const trash = yield* Trash;
   const shares = yield* makeShares;
-  const { record, ...activity } = yield* makeActivity;
+  const { record, report, ...activity } = yield* makeActivity;
 
   const insert = Effect.fnUntraced(function* (
     actor: Actor,
@@ -99,11 +99,14 @@ const make = Effect.gen(function* () {
       version: versions.version,
       readFile: versions.readFile,
       approvedHosts: versions.approvedHosts,
+      opening: access.opening,
+      isPublic: access.isPublic,
       record,
+      report,
     },
 
     list: Effect.fn("Sites.list")(function* (actor) {
-      yield* requireScope(actor, "read");
+      yield* Effect.fromResult(requireScope(actor, "read"));
       const sites = yield* access.sitesOf(actor, sql`sites.trashed_at IS NULL`);
       sites.sort((a, b) => (a.updatedAt > b.updatedAt ? -1 : 1));
       return yield* Effect.forEach(
@@ -114,12 +117,12 @@ const make = Effect.gen(function* () {
     }),
 
     get: Effect.fn("Sites.get")(function* (actor, idOrSlug, minimum) {
-      yield* requireScope(actor, "read");
+      yield* Effect.fromResult(requireScope(actor, "read"));
       return yield* access.open(actor, idOrSlug, minimum);
     }),
 
     create: Effect.fn("Sites.create")(function* (actor, input) {
-      yield* requireScope(actor, "write");
+      yield* Effect.fromResult(requireScope(actor, "write"));
       const home = yield* Effect.fromResult(homeFor(actor, input.organization));
       const name = yield* Effect.fromResult(checkName(input.name));
       if (input.slug !== undefined)
@@ -136,7 +139,7 @@ const make = Effect.gen(function* () {
     /** A new address breaks links and frees the old one for others, so it takes the owner. */
     rename: Effect.fn("Sites.rename")(function* (actor, siteId, input) {
       const moving = input.slug !== undefined;
-      yield* requireScope(actor, moving ? "publish" : "write");
+      yield* Effect.fromResult(requireScope(actor, moving ? "publish" : "write"));
       const site = yield* access.open(actor, siteId, moving ? "owner" : "editor");
       const name =
         input.name === undefined ? site.name : yield* Effect.fromResult(checkName(input.name));

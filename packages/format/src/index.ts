@@ -19,7 +19,9 @@ export {
   isArchiveJunk,
   MANIFEST_PATH,
 } from "./archive.ts";
+export { type FoundPath, findFile, findPath } from "./paths.ts";
 export { type DocumentSchema, schemaValidator } from "./schema.ts";
+export { typeOf } from "./types.ts";
 export { TooMuchWork, Work } from "./work.ts";
 
 export const FORMAT_VERSION = 1;

@@ -4,7 +4,6 @@
  */
 
 import { Context, Data, type Effect, type Redacted } from "effect";
-import type { GuardFailed } from "./db/sql.ts";
 import type { SiteError } from "./errors.ts";
 
 export type SqlValue = string | number | null;
@@ -20,6 +19,9 @@ export interface SqlResult<Row = Record<string, SqlValue>> {
   /** Rows inserted, updated or deleted. */
   changes: number;
 }
+
+/** Drivers fail with this when the CHECK on `guards` fails, whatever their database calls that. */
+export class GuardFailed extends Data.TaggedError("GuardFailed") {}
 
 /**
  * A SQL database reached through atomic batches: every statement commits or none does. There are no
@@ -80,6 +82,9 @@ export interface Config {
   /** At least 32 random bytes, base64. Encrypts secrets. */
   masterKey: Redacted.Redacted;
 }
+
+export const consoleUrl = (config: Pick<Config, "appOrigin">, siteId: string) =>
+  `${config.appOrigin}/sites/${siteId}`;
 
 export class Settings extends Context.Service<Settings, Config>()("@agent-sites/core/Settings") {}
 

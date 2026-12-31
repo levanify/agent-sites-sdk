@@ -1,11 +1,10 @@
 /** The web console: every page on the app origin that is not sign-in, MCP or a transfer. */
 import { Effect } from "effect";
-import { asUser } from "../actors.ts";
 import { refuse, type SiteError } from "../errors.ts";
 import { readBody, requireSameOrigin } from "../http/respond.ts";
-import { People } from "../people.ts";
 import { Settings } from "../ports.ts";
 import { now } from "../time.ts";
+import { asUser, People } from "../who.ts";
 import { SHARE_JS } from "./generated/share.ts";
 import { errorPage, type PageUser, SHARE_SCRIPT } from "./layout.tsx";
 import { connectPage } from "./pages/connect.tsx";

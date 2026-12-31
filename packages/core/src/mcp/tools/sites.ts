@@ -2,7 +2,6 @@ import { isAbout } from "@agent-kit/product/effect";
 import { int, withDefault } from "@agent-kit/product/effect/schema";
 import { describeAccess, MANIFEST_PATH, parseManifest } from "@agent-sites/format";
 import { Effect, Result, Schema } from "effect";
-import { atLeast } from "../../actors.ts";
 import {
   Data,
   type FileChange,
@@ -12,9 +11,10 @@ import {
   Transfer,
 } from "../../contracts.ts";
 import { refuse, type SiteError } from "../../errors.ts";
-import { Settings } from "../../ports.ts";
-import { consoleUrl, newestReadable } from "../../sites/access.ts";
+import { consoleUrl, Settings } from "../../ports.ts";
+import { newestReadable } from "../../sites/access.ts";
 import { Trash } from "../../sites/trash.ts";
+import { atLeast } from "../../who.ts";
 import { GUIDE, type GuideTopic } from "../guide.ts";
 import { minimalManifest, STARTERS } from "../starters.ts";
 import {

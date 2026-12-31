@@ -1,8 +1,8 @@
 import type { Identity } from "@agent-access/client";
 import { type Manifest, parseManifest } from "@agent-sites/format";
-import { asAgent, asUser } from "../src/actors.ts";
 import type { Actor, DataContext, Role, Scope } from "../src/contracts.ts";
 import type { Statement } from "../src/ports.ts";
+import { asAgent, asUser } from "../src/who.ts";
 import { type Context, createData, type DataService, type Sql } from "./promises.ts";
 import { type TestPorts, testConfig, testPorts } from "./support.ts";
 

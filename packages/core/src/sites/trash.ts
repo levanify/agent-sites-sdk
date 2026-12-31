@@ -114,13 +114,13 @@ const make = Effect.gen(function* () {
 
   const service: Pick<SitesService, "trash" | "restore" | "listTrash"> = {
     trash: Effect.fn("Sites.trash")(function* (actor, siteId) {
-      yield* requireScope(actor, "publish");
+      yield* Effect.fromResult(requireScope(actor, "publish"));
       const site = yield* access.open(actor, siteId, "owner");
       yield* moveToTrash(actor, site.id);
     }),
 
     restore: Effect.fn("Sites.restore")(function* (actor, siteId) {
-      yield* requireScope(actor, "publish");
+      yield* Effect.fromResult(requireScope(actor, "publish"));
       if (!(yield* trashOf(actor)).some(({ id }) => id === siteId))
         return yield* refuse("not_found", `There is no site "${siteId}" in your trash to restore.`);
       const at = yield* nowText;
@@ -132,7 +132,7 @@ const make = Effect.gen(function* () {
     }),
 
     listTrash: Effect.fn("Sites.listTrash")(function* (actor) {
-      yield* requireScope(actor, "read");
+      yield* Effect.fromResult(requireScope(actor, "read"));
       const sites = yield* trashOf(actor);
       sites.sort((a, b) => (a.updatedAt > b.updatedAt ? -1 : 1));
       return yield* Effect.forEach(sites, (site) => access.withRole(site, "owner"), {

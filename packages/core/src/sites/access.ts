@@ -1,12 +1,20 @@
 /** Finding a site and deciding what an actor may do with it. */
 import type { Principal, Share } from "@agent-access/client";
 import { Context, Effect, Layer } from "effect";
-import { atLeast, roleIn } from "../actors.ts";
-import type { Actor, Attribution, Role, Site, SiteWithRole, Visibility } from "../contracts.ts";
+import { roleIn } from "../actors.ts";
+import type {
+  Actor,
+  Attribution,
+  Role,
+  Site,
+  SiteWithRole,
+  UserActor,
+  Visibility,
+} from "../contracts.ts";
 import { chunks, run, sql } from "../db/sql.ts";
 import { refuse, type SiteError } from "../errors.ts";
-import { People, type PeopleService } from "../people.ts";
-import { type Config, Control, Settings, type SqlResult, type Statement } from "../ports.ts";
+import { Control, Settings, type SqlResult, type Statement } from "../ports.ts";
+import { atLeast, People } from "../who.ts";
 
 interface SiteRow {
   id: string;
@@ -75,13 +83,6 @@ function collect(results: SqlResult<unknown>[]): FoundSite[] {
 /** Leaves room for the other parameters of a condition. */
 const PRINCIPALS_AT_ONCE = 90;
 
-/** Whether anybody at all can open it. Asks each time what its organization allows. */
-export const isPublic = (people: Pick<PeopleService, "roleOf">, site: Site) =>
-  Effect.map(people.roleOf(site, null), (role) => role !== null);
-
-export const consoleUrl = (config: Pick<Config, "appOrigin">, siteId: string) =>
-  `${config.appOrigin}/sites/${siteId}`;
-
 /** Number of the newest version they may read. Null when there is none yet. */
 export const newestReadable = (site: SiteWithRole): number | null =>
   atLeast(site.role, "editor") ? site.draftVersion || null : site.liveVersion;
@@ -95,10 +96,23 @@ const make = Effect.gen(function* () {
   const findSites = (...where: Statement[]) =>
     Effect.map(run(control, where.flatMap(reads)), collect);
 
+  /** Whether anybody at all can open it. Asks each time what its organization allows. */
+  const isPublic = (site: Site) => Effect.map(people.roleOf(site, null), (role) => role !== null);
+
+  const opening = Effect.fn("Sites.opening")(function* (
+    site: Site,
+    draft: boolean,
+    user: UserActor | null,
+  ) {
+    const role = user && roleIn(site, user);
+    if (draft) return { role, mayOpen: atLeast(role, "editor") };
+    return { role, mayOpen: role !== null || (yield* isPublic(site)) };
+  });
+
   const visibilityOf = Effect.fnUntraced(function* (
     site: Site,
   ): Effect.fn.Return<Visibility, SiteError> {
-    if (yield* isPublic(people, site)) return "public";
+    if (yield* isPublic(site)) return "public";
     const whole = `organization:${site.organization}`;
     return site.shares.some(({ principal }) => principal === whole) ? "organization" : "private";
   });
@@ -151,7 +165,7 @@ const make = Effect.gen(function* () {
     return yield* withRole(site, role);
   });
 
-  return { find, sitesOf, withRole, open };
+  return { find, sitesOf, withRole, open, opening, isPublic };
 });
 
 export class SiteAccess extends Context.Service<SiteAccess, Effect.Success<typeof make>>()(

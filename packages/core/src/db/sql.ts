@@ -1,4 +1,4 @@
-import { Data, Effect } from "effect";
+import { Effect } from "effect";
 import type { SiteError } from "../errors.ts";
 import type { Sql, SqlResult, SqlValue, Statement } from "../ports.ts";
 
@@ -6,9 +6,6 @@ import type { Sql, SqlResult, SqlValue, Statement } from "../ports.ts";
 export function sql(strings: TemplateStringsArray, ...params: SqlValue[]): Statement {
   return { sql: strings.join("?"), params };
 }
-
-/** Drivers fail with this when the CHECK on `guards` fails, whatever their database calls that. */
-export class GuardFailed extends Data.TaggedError("GuardFailed") {}
 
 /** For a batch without a guard, where a failed one is a bug. */
 export const run = (db: Sql, statements: Statement[]): Effect.Effect<SqlResult[]> =>

@@ -2,11 +2,11 @@
 import type { Manifest } from "@agent-sites/format";
 import { afterEach, beforeEach, vi } from "vitest";
 import { manifestOf } from "../../format/test/support.ts";
-import { atLeast } from "../src/actors.ts";
 import type { Actor, DocumentData, Role, SiteWithRole, Version, Write } from "../src/contracts.ts";
 import { sql } from "../src/db/sql.ts";
 import { refuse } from "../src/errors.ts";
-import { publishSources } from "../src/sources/schedule.ts";
+import { publishSources } from "../src/sources/store.ts";
+import { atLeast } from "../src/who.ts";
 import { ann, crowd } from "./crowd.ts";
 import {
   all,

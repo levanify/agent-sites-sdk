@@ -8,8 +8,8 @@ import { attribute, requirePerson } from "../actors.ts";
 import { type Actor, Sites, type SourcesService } from "../contracts.ts";
 import { all, guard, guarded, run, sql } from "../db/sql.ts";
 import { refuse } from "../errors.ts";
-import { Control, Settings } from "../ports.ts";
-import { consoleUrl } from "../sites/access.ts";
+import { Control, consoleUrl, Settings } from "../ports.ts";
+
 import { logged } from "../sites/activity.ts";
 import { nowText } from "../time.ts";
 import { hostProblem, type SourceHeader } from "./fetch.ts";
@@ -41,7 +41,7 @@ export const makeSecrets = Effect.gen(function* () {
   );
 
   const ownedSite = Effect.fnUntraced(function* (actor: Actor, siteId: string) {
-    yield* requirePerson(actor, "manage secrets", consoleUrl(config, siteId));
+    yield* Effect.fromResult(requirePerson(actor, "manage secrets", consoleUrl(config, siteId)));
     return yield* sites.get(actor, siteId, "owner");
   });
 

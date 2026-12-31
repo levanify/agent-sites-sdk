@@ -17,17 +17,17 @@ import * as contracts from "../src/contracts.ts";
 import { dataLayer, purgeSiteData as purgeSite } from "../src/data/index.ts";
 import { limitStrangers as limit, withinLimits as within } from "../src/data/limits.ts";
 import { MIGRATIONS, migrate as migrateSteps, type Schema } from "../src/db/schema.ts";
-import { GuardFailed } from "../src/db/sql.ts";
 import { isSiteError, type SiteError } from "../src/errors.ts";
 import { handle } from "../src/http/index.ts";
 import { hashToken as hash, hashBytes as hashOf } from "../src/ids.ts";
 import { logs } from "../src/log.ts";
 import { handleMcp as mcpDoor } from "../src/mcp/index.ts";
-import { People } from "../src/people.ts";
+import { peopleLayer } from "../src/people.ts";
 import { platformLayer, tick } from "../src/platform.ts";
 import {
   Blobs as BlobsService,
   Control,
+  GuardFailed,
   NoAnswer,
   Outbound as OutboundService,
   Settings,
@@ -38,7 +38,7 @@ import {
   type Statement,
 } from "../src/ports.ts";
 import { sessionsLayer } from "../src/sessions.ts";
-import { isPublic as isPublicTo, SiteAccess } from "../src/sites/access.ts";
+import { SiteAccess } from "../src/sites/access.ts";
 import { makeActivity } from "../src/sites/activity.ts";
 import { openArchive as openTar } from "../src/sites/archive.ts";
 import { Trash } from "../src/sites/trash.ts";
@@ -242,7 +242,7 @@ const supplied = (context: Omit<Context, "services">) => {
     }),
     Layer.succeed(Settings, settled(context.config ?? { masterKey: "" })),
     // A test gives only the parts that it needs.
-    Layer.provideMerge(People.layer, layerFrom(context.people ?? ({} as Client))),
+    Layer.provideMerge(peopleLayer, layerFrom(context.people ?? ({} as Client))),
   );
 };
 type Supplied = Layer.Success<ReturnType<typeof supplied>>;
@@ -401,9 +401,11 @@ export const moveToTrash = (context: Context, actor: contracts.Actor, siteId: st
     Effect.flatMap(Trash, (trash) => trash.moveToTrash(actor, siteId)),
   );
 
-export const isPublic = (people: Client, site: contracts.Site) =>
-  Effect.runPromise(
-    isPublicTo({ roleOf: (item, by) => attempt(() => people.roleOf(item, by)) }, site),
+/** Who may open the pages of a site, as the services decide it. */
+export const createAccess = (context: Omit<Context, "services">) =>
+  promised(
+    Effect.runSync(Effect.provide(SiteAccess, Layer.provide(SiteAccess.layer, supplied(context)))),
+    (effect) => Effect.runPromise(Effect.provide(effect, supplied(context))),
   );
 
 export const mapRows = (...input: Parameters<typeof mapToRows>) =>

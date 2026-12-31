@@ -3,7 +3,7 @@ import { Effect, Layer } from "effect";
 import { Sources } from "./contracts.ts";
 import { dataLayer } from "./data/index.ts";
 import { logs } from "./log.ts";
-import { People } from "./people.ts";
+import { peopleLayer } from "./people.ts";
 import { sessionsLayer } from "./sessions.ts";
 import { SiteAccess } from "./sites/access.ts";
 import { sitesLayer } from "./sites/index.ts";
@@ -20,7 +20,7 @@ export const platformLayer = Layer.mergeAll(sourcesLayer, transferLayer, session
   Layer.provideMerge(Trash.layer),
   Layer.provideMerge(Versions.layer),
   Layer.provideMerge(SiteAccess.layer),
-  Layer.provideMerge(People.layer),
+  Layer.provideMerge(peopleLayer),
   Layer.provideMerge(logs),
 );
 

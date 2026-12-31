@@ -1,37 +1,8 @@
-import { type AgentIdentity, type Identity, roleFrom, type Share } from "@agent-access/client";
-import { Effect } from "effect";
-import {
-  type Actor,
-  type AgentActor,
-  type Attribution,
-  type Role,
-  SCOPES,
-  type Scope,
-  type UserActor,
-} from "./contracts.ts";
+/** What an actor may do. */
+import { roleFrom, type Share } from "@agent-access/client";
+import { Result } from "effect";
 import { refuse } from "./errors.ts";
-
-const RANK: Record<Role, number> = { viewer: 1, editor: 2, owner: 3 };
-
-export const atLeast = (role: Role | null, minimum: Role) =>
-  role !== null && RANK[role] >= RANK[minimum];
-
-export const asUser = (identity: Identity): UserActor => ({
-  kind: "user",
-  userId: identity.person.id,
-  name: identity.person.name,
-  identity,
-});
-
-export const asAgent = (identity: AgentIdentity): AgentActor => ({
-  ...asUser(identity),
-  kind: "agent",
-  delegated: identity.kit !== undefined,
-  clientId: identity.agent.id,
-  clientName: identity.agent.name,
-  scopes: SCOPES.filter((scope) => identity.scopes.includes(scope)),
-  organization: identity.organization,
-});
+import type { Actor, Attribution, Role, Scope } from "./who.ts";
 
 /**
  * What an actor may do with a site, by its shares. The one place that decides it. `everyone` never
@@ -83,20 +54,20 @@ export function attribute(actor: Actor, role: Role | null): Attribution {
 /** Agents need the scope as well as the role. People and the system are not scoped. */
 export const requireScope = (actor: Actor, scope: Scope) =>
   actor.kind === "agent" && !actor.scopes.includes(scope)
-    ? Effect.fail(
+    ? Result.fail(
         refuse(
           "forbidden",
           `This connection does not have the "${scope}" permission. Ask the person to connect it again and allow that.`,
           { missingScope: scope },
         ),
       )
-    : Effect.void;
+    : Result.void;
 
 /** For actions that change who can see a site or what it can reach. */
 export const requirePerson = (actor: Actor, what: string, consoleUrl: string) =>
   actor.kind === "user"
-    ? Effect.succeed(actor)
-    : Effect.fail(
+    ? Result.succeed(actor)
+    : Result.fail(
         refuse("forbidden", `Only a person can ${what}. Ask them to open ${consoleUrl}`, {
           consoleUrl,
         }),

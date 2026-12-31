@@ -9,16 +9,19 @@ import type {
   SitesService,
   UncheckedSites,
 } from "../contracts.ts";
+import { withinLimits } from "../data/limits.ts";
 import { all, chunks, run, sql } from "../db/sql.ts";
 import { refuse } from "../errors.ts";
 import { newId } from "../ids.ts";
-import { Control, type Statement } from "../ports.ts";
+import { Control, SiteData, type Statement } from "../ports.ts";
 import { nowText } from "../time.ts";
 import { SiteAccess } from "./access.ts";
 
 /** Whoever floods the reports of one site must not push the others off the admins' list. */
 const REPORTS_PER_SITE = 5;
 const REPORTS = 200;
+/** They have their own counts, so a flood of page writes cannot silence them. */
+const REPORTS_A_MINUTE = { address: 5, site: 20 };
 
 /** As a statement, so an action and its log entry commit together. */
 export function logged<Action extends ActivityAction>(
@@ -52,15 +55,25 @@ const fromRow = (row: ActivityRow) => ({
   detail: JSON.parse(row.detail) as unknown,
 });
 
-type Activity = Pick<SitesService, "activity" | "reports"> & Pick<UncheckedSites, "record">;
+type Activity = Pick<SitesService, "activity" | "reports"> &
+  Pick<UncheckedSites, "record" | "report">;
 
 export const makeActivity = Effect.gen(function* () {
   const control = yield* Control;
   const access = yield* SiteAccess;
+  const data = yield* SiteData;
+
+  const record: UncheckedSites["record"] = Effect.fn("Sites.record")(
+    function* (siteId, actor, action, detail) {
+      const site = yield* access.find(siteId);
+      const role = site && roleIn(site, actor);
+      yield* run(control, [logged(siteId, yield* nowText, attribute(actor, role), action, detail)]);
+    },
+  );
 
   const activity: Activity = {
     activity: Effect.fn("Sites.activity")(function* (actor, siteId) {
-      yield* requireScope(actor, "read");
+      yield* Effect.fromResult(requireScope(actor, "read"));
       const site = yield* access.open(actor, siteId, "editor");
       const rows = yield* all<ActivityRow>(
         control,
@@ -97,11 +110,18 @@ export const makeActivity = Effect.gen(function* () {
       }));
     }),
 
-    record: Effect.fn("Sites.record")(function* (siteId, actor, action, detail) {
-      const site = yield* access.find(siteId);
-      const role = site && roleIn(site, actor);
-      yield* run(control, [logged(siteId, yield* nowText, attribute(actor, role), action, detail)]);
+    report: Effect.fn("Sites.report")(function* (siteId, actor, said, address) {
+      const db = data.of(siteId);
+      const once = (bucket: string, max: number) =>
+        withinLimits(db, siteId, [{ bucket, max, add: 1 }]);
+      const allowed =
+        (yield* once(`report-address:${address}`, REPORTS_A_MINUTE.address)) &&
+        (yield* once("report-site", REPORTS_A_MINUTE.site));
+      if (!allowed) return;
+      yield* record(siteId, actor, "reported", said);
     }),
+
+    record,
   };
   return activity;
 });

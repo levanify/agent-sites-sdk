@@ -1,7 +1,6 @@
 /** What the page of one site shows, and what is still missing there. */
 import { type Manifest, secretsUsed } from "@agent-sites/format";
 import { Effect } from "effect";
-import { atLeast } from "../../actors.ts";
 import {
   type ActivityEntry,
   type CollectionStats,
@@ -13,6 +12,7 @@ import {
   Sources,
   type VersionSummary,
 } from "../../contracts.ts";
+import { atLeast } from "../../who.ts";
 import type { Visit } from "./shared.tsx";
 
 /** Everything the page shows, loaded for this person's role. Empty where the role may not look. */
