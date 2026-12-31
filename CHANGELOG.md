@@ -1,3 +1,12 @@
+# v0.6.0 · Fewer connections to Postgres
+
+- A server opens at most 5 connections to Postgres, no longer 10. Set `DATABASE_POOL` if it needs more.
+- The database login needs no special rights: it only has to own its database. A pooler such as PgBouncer in
+  transaction mode may stand in between. Both are now tested.
+
+Nothing changes with SQLite or on Cloudflare. The tools, the format of a site and the database are as they were in
+v0.5.0. There is nothing to do.
+
 # v0.5.0 · What agents did is on record
 
 - What agents did in Sites is listed in Agent Access: the tool, how it ended and the ID of the site, and no text.
