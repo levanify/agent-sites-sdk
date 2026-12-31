@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import type { ReadableStream as WebStream } from "node:stream/web";
+import { certain, discard } from "@agent-sites/core";
 import { Effect, FiberSet } from "effect";
 
 /** As long as an upload link lasts: the 5 minutes of Node cut off a large site on a slow line. */
@@ -47,16 +49,18 @@ export const serveHttp = Effect.fnUntraced(function* <R>(
 });
 
 /** Stops accepting, and waits for the requests under way. */
-const close = (server: Server) =>
-  Effect.callback<void>((resume) => {
-    // Otherwise a connection that has just been answered stays open for minutes, and so do we.
-    server.keepAliveTimeout = 1;
-    const late = setTimeout(() => server.closeAllConnections(), PATIENCE_MS);
-    server.close(() => {
-      clearTimeout(late);
-      resume(Effect.void);
-    });
+const close = Effect.fnUntraced(function* (server: Server) {
+  // Otherwise a connection that has just been answered stays open for minutes, and so do we.
+  server.keepAliveTimeout = 1;
+  yield* Effect.sleep(PATIENCE_MS).pipe(
+    Effect.andThen(Effect.sync(() => server.closeAllConnections())),
+    Effect.interruptible,
+    Effect.forkScoped,
+  );
+  yield* Effect.callback<void>((resume) => {
+    server.close(() => resume(Effect.void));
   });
+}, Effect.scoped);
 
 const answer = <R>(
   handler: (request: Request) => Effect.Effect<Response, never, R>,
@@ -65,15 +69,13 @@ const answer = <R>(
   outgoing: ServerResponse,
 ) =>
   Effect.gen(function* () {
-    const gone = new AbortController();
-    outgoing.on("close", () => gone.abort());
-    const request = toRequest(incoming, options, gone.signal);
+    const request = toRequest(incoming, options, untilGone(outgoing));
     if (!request) {
       outgoing.writeHead(400, { "content-type": "text/plain" }).end("Bad request\n");
       return;
     }
     const response = yield* handler(request);
-    yield* Effect.promise(() => send(response, incoming, outgoing));
+    yield* send(response, incoming, outgoing);
   }).pipe(
     Effect.catchCause((cause) => {
       // The visitor closed the page or the connection dropped: nobody is left to answer.
@@ -83,6 +85,13 @@ const answer = <R>(
       return Effect.logError(`${incoming.method} failed:`, cause);
     }),
   );
+
+/** Tells the work for a visitor that they have left. */
+function untilGone(outgoing: ServerResponse): AbortSignal {
+  const gone = new AbortController();
+  outgoing.on("close", () => gone.abort());
+  return gone.signal;
+}
 
 /** Null when the address is not one a browser or proxy would send. */
 function toRequest(
@@ -122,17 +131,22 @@ function toRequest(
   } as RequestInit);
 }
 
-async function send(response: Response, incoming: IncomingMessage, outgoing: ServerResponse) {
+const send = Effect.fnUntraced(function* (
+  response: Response,
+  incoming: IncomingMessage,
+  outgoing: ServerResponse,
+) {
   outgoing.statusCode = response.status;
   for (const [name, value] of response.headers)
     if (name !== "set-cookie") outgoing.setHeader(name, value);
   const cookies = response.headers.getSetCookie();
   if (cookies.length) outgoing.setHeader("set-cookie", cookies);
-  if (!response.body || incoming.method === "HEAD") {
-    await response.body?.cancel();
+  const { body } = response;
+  if (!body || incoming.method === "HEAD") {
+    yield* discard(response);
     outgoing.end();
     return;
   }
   outgoing.flushHeaders();
-  await pipeline(Readable.fromWeb(response.body as never), outgoing);
-}
+  yield* certain(() => pipeline(Readable.fromWeb(body as WebStream), outgoing));
+});

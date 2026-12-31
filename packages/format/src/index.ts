@@ -7,6 +7,7 @@
  */
 import { explain, reading, record, urlOf, withDefault } from "@agent-kit/product/effect/schema";
 import { Result, Schema } from "effect";
+import { knownJson, parseJson } from "./json.ts";
 import { type DocumentSchema, isObject, schemaProblems } from "./schema.ts";
 import { Work } from "./work.ts";
 
@@ -19,6 +20,7 @@ export {
   isArchiveJunk,
   MANIFEST_PATH,
 } from "./archive.ts";
+export { knownJson, parseJson } from "./json.ts";
 export { type FoundPath, findFile, findPath } from "./paths.ts";
 export { type DocumentSchema, schemaValidator } from "./schema.ts";
 export { typeOf } from "./types.ts";
@@ -207,12 +209,9 @@ export type ManifestResult = { ok: true; manifest: Manifest } | { ok: false; pro
 export function parseManifest(text: string): ManifestResult {
   if (text.length > LIMITS.manifestBytes)
     return { ok: false, problems: [`site.json can have at most ${LIMITS.manifestBytes} bytes.`] };
-  const json = Result.try({
-    try: (): unknown => JSON.parse(text),
-    catch: (error) => error as Error,
-  });
+  const json = parseJson(text);
   if (Result.isFailure(json))
-    return { ok: false, problems: [`site.json is not valid JSON: ${json.failure.message}`] };
+    return { ok: false, problems: [`site.json is not valid JSON: ${json.failure}`] };
   const site = isObject(json.success) ? { collections: {}, ...json.success } : json.success;
   const read = Schema.decodeUnknownResult(Manifest, reading)(site);
   if (Result.isSuccess(read)) return { ok: true, manifest: read.success };
@@ -223,12 +222,16 @@ export function parseManifest(text: string): ManifestResult {
       ({ path, message }) =>
         `site.json ${path.length ? `at ${path.map(String).join(".").slice(0, 500)}` : ""}: ${message.slice(0, 1_000)}`,
     );
-  const more = issues.length - problems.length;
+  // The last one can stand for all that nobody would read anyway.
+  const found = issues.reduce((sum, { more = 1 }) => sum + more, 0);
+  const more = found - problems.length;
   return { ok: false, problems: more ? [...problems, `And ${more} more problems.`] : problems };
 }
 
 const EMPTY = { description: "", hosts: [] };
-const EMPTY_SOURCE = Schema.decodeUnknownSync(Source)({ url: "https://example.com", into: "x" });
+const EMPTY_SOURCE = Result.getOrThrow(
+  Schema.decodeUnknownResult(Source)({ url: "https://example.com", into: "x" }),
+);
 
 const mapValues = <T, U>(values: Record<string, T>, change: (value: T) => U): Record<string, U> =>
   Object.fromEntries(Object.entries(values).map(([key, value]) => [key, change(value)]));
@@ -239,7 +242,7 @@ const mapValues = <T, U>(values: Record<string, T>, change: (value: T) => U): Re
  * every request, and a rule that became stricter must not take down a site that is live.
  */
 export function readStoredManifest(text: string): Manifest {
-  const stored = JSON.parse(text) as Manifest;
+  const stored = knownJson(text) as Manifest;
   return {
     ...EMPTY,
     ...stored,

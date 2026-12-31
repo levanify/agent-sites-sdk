@@ -1,12 +1,13 @@
 import { Context, Effect, Layer } from "effect";
 import { attribute, requireScope, roleIn } from "../actors.ts";
-import type { Actor, FileTree, SitesService } from "../contracts.ts";
+import type { Actor, SitesService } from "../contracts.ts";
 import { purgeSiteData } from "../data/index.ts";
 import { all, run, sql } from "../db/sql.ts";
 import { refuse } from "../errors.ts";
-import { logDefect } from "../log.ts";
+import { contained } from "../log.ts";
 import { Blobs, Control, SiteData } from "../ports.ts";
-import { now, nowText } from "../time.ts";
+import { storedFiles } from "../stored.ts";
+import { later, now, nowText } from "../time.ts";
 import { SiteAccess } from "./access.ts";
 import { logged } from "./activity.ts";
 import { blobKey } from "./versions.ts";
@@ -19,7 +20,7 @@ const PURGES_PER_TICK = 10;
 
 /** Sites trashed before this can no longer be restored, only purged. */
 const cutoff = Effect.map(now, (date) =>
-  new Date(date.getTime() - TRASH_DAYS * 24 * 60 * 60 * 1000).toISOString(),
+  later(date, -TRASH_DAYS * 24 * 60 * 60 * 1000).toISOString(),
 );
 
 const make = Effect.gen(function* () {
@@ -56,7 +57,7 @@ const make = Effect.gen(function* () {
           ORDER BY number LIMIT ${VERSIONS_AT_ONCE}`,
       );
       for (const { number, files } of versions) {
-        for (const { hash } of Object.values(JSON.parse(files) as FileTree)) hashes.add(hash);
+        for (const { hash } of Object.values(storedFiles(files))) hashes.add(hash);
         last = number;
       }
       page = versions.length;
@@ -94,21 +95,20 @@ const make = Effect.gen(function* () {
    * goes last: a purge that fails halfway is tried again on a later tick. In random order, so that
    * sites that cannot be purged do not hold up the others for ever.
    */
-  const purgeTrash = Effect.gen(function* () {
+  const purgeSome = Effect.gen(function* () {
     const sites = yield* all<{ id: string }>(
       control,
       sql`SELECT id FROM sites WHERE trashed_at <= ${yield* cutoff}
         ORDER BY random() LIMIT ${PURGES_PER_TICK}`,
     );
-    const purged = yield* Effect.forEach(sites, ({ id }) =>
-      purge(id).pipe(
-        Effect.as(1),
-        Effect.catchCause((cause) => Effect.as(logDefect(`Site ${id} was not purged`, cause), 0)),
-      ),
+    const purged = yield* Effect.forEach(
+      sites,
+      ({ id }) => contained(`Site ${id} was not purged`, Effect.as(purge(id), 1), 0),
+      { concurrency: 1 },
     );
     return purged.reduce((sum, one) => sum + one, 0);
-  }).pipe(
-    Effect.catchCause((cause) => Effect.as(logDefect("The trash was not purged", cause), 0)),
+  });
+  const purgeTrash = contained("The trash was not purged", purgeSome, 0).pipe(
     Effect.withSpan("Sites.purgeTrash"),
   );
 

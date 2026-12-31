@@ -9,11 +9,12 @@ import {
   dataPath,
   FORMAT_VERSION,
   isArchiveJunk,
+  knownJson,
   LIMITS,
   MANIFEST_PATH,
   type Manifest,
 } from "@agent-sites/format";
-import { Clock, Effect, Result } from "effect";
+import { DateTime, Effect, Result } from "effect";
 import {
   createTarDecoder,
   type ParsedTarEntry,
@@ -21,6 +22,7 @@ import {
   packTar,
   unpackTar,
 } from "modern-tar";
+import { type Archive, type Files, plain } from "./contents.ts";
 import { onDisk } from "./disk.ts";
 import { type CliError, failed } from "./errors.ts";
 import { parseObject } from "./json.ts";
@@ -32,25 +34,11 @@ const PART_BYTES = 4 * 1024 * 1024;
 const UNPACKED_MB = 400;
 const NEWLINE = 10;
 
-/** Path -> content. */
-export type Files = Map<string, Uint8Array>;
-
-export interface Archive {
-  files: Files;
-  /** archive.json. Null when it is not an export; only an export has data. */
-  info: Uint8Array | null;
-  /** Collection -> documents as JSON Lines. */
-  data: Files;
-}
-
-/** Files alone. */
-export const plain = (files: Files): Archive => ({ files, info: null, data: new Map() });
-
 export const pack = Effect.fn("pack")(function* ({ files, info, data }: Archive) {
   const entries: Files = new Map(files);
   if (info || data.size) {
     entries.clear();
-    entries.set(ARCHIVE.info, info ?? newInfo(files, yield* Clock.currentTimeMillis));
+    entries.set(ARCHIVE.info, info ?? newInfo(files, DateTime.formatIso(yield* DateTime.now)));
     for (const [path, bytes] of files) entries.set(ARCHIVE.files + path, bytes);
     for (const [collection, bytes] of data)
       for (const [index, part] of split(bytes).entries())
@@ -84,11 +72,11 @@ function split(bytes: Uint8Array): Uint8Array[] {
   return parts;
 }
 
-function newInfo(files: Files, now: number): Uint8Array {
-  const { name } = JSON.parse(new TextDecoder().decode(files.get(MANIFEST_PATH))) as Manifest;
+function newInfo(files: Files, now: string): Uint8Array {
+  const { name } = knownJson(new TextDecoder().decode(files.get(MANIFEST_PATH))) as Manifest;
   const info: ArchiveInfo = {
     format: FORMAT_VERSION,
-    exportedAt: new Date(now).toISOString(),
+    exportedAt: now,
     name,
     slug: "import",
     version: 1,
@@ -240,11 +228,3 @@ export const checkSlug = (slug: unknown): Result.Result<string, CliError> =>
     : Result.fail(
         failed(`The server calls the site ${JSON.stringify(slug)}, which is not a site's address.`),
       );
-
-export const jsonLines = (bytes: Uint8Array | undefined) =>
-  new TextDecoder().decode(bytes).split("\n").filter(Boolean);
-
-export const countDocuments = (data: Map<string, Uint8Array>) =>
-  Object.fromEntries([...data].map(([name, bytes]) => [name, jsonLines(bytes).length]));
-export const sum = (counts: Record<string, number>) =>
-  Object.values(counts).reduce((total, number) => total + number, 0);

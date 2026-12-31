@@ -17,7 +17,7 @@ import {
 } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { Effect } from "effect";
-import type { Files } from "./archive.ts";
+import type { Files } from "./contents.ts";
 import { ifThere, onDisk } from "./disk.ts";
 import { type CliError, failed, failure, usage } from "./errors.ts";
 import { isObject, parseObject } from "./json.ts";

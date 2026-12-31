@@ -3,7 +3,7 @@
  * Adding a cloud means implementing these and passing `test/conformance.ts`.
  */
 
-import { Context, Data, type Effect, type Redacted } from "effect";
+import { Context, type Effect, type Redacted, Schema } from "effect";
 import type { SiteError } from "./errors.ts";
 
 export type SqlValue = string | number | null;
@@ -21,7 +21,10 @@ export interface SqlResult<Row = Record<string, SqlValue>> {
 }
 
 /** Drivers fail with this when the CHECK on `guards` fails, whatever their database calls that. */
-export class GuardFailed extends Data.TaggedError("GuardFailed") {}
+export class GuardFailed extends Schema.TaggedError<
+  GuardFailed,
+  { readonly brand: unique symbol }
+>()("GuardFailed", {}) {}
 
 /**
  * A SQL database reached through atomic batches: every statement commits or none does. There are no
@@ -58,7 +61,10 @@ export class Blobs extends Context.Service<
 >()("@agent-sites/core/Blobs") {}
 
 /** What stopped a request before there was an answer. `code` is the system's name for it. */
-export class NoAnswer extends Data.TaggedError("NoAnswer")<{ readonly code: string | null }> {}
+export class NoAnswer extends Schema.TaggedError<NoAnswer, { readonly brand: unique symbol }>()(
+  "NoAnswer",
+  { code: Schema.NullOr(Schema.String) },
+) {}
 
 /** From the error of a cloud's own `fetch`, or from what caused it. */
 export function noAnswer(error: unknown): NoAnswer {

@@ -1,7 +1,7 @@
 /** Things in a folder that will not work once it is a site here, said so a person or agent can act. */
 
 import { LIMITS, MANIFEST_PATH, parseManifest, pathProblem } from "@agent-sites/format";
-import type { Files } from "./archive.ts";
+import type { Files } from "./contents.ts";
 import { parseObject } from "./json.ts";
 
 export interface Finding {

@@ -2,9 +2,10 @@
  * The rules for requests the host makes on behalf of a site. They hold on every cloud. The Node
  * driver adds a check of the address behind the name, which Cloudflare does not need or allow.
  */
-import { LIMITS } from "@agent-sites/format";
+import { LIMITS, parseJson } from "@agent-sites/format";
 import { Effect, Result, Stream } from "effect";
 import { refuse, type SiteError } from "../errors.ts";
+import { discard } from "../library.ts";
 import type { Config, Outbound } from "../ports.ts";
 
 export interface SourceHeader {
@@ -110,7 +111,7 @@ const exchange = Effect.fnUntraced(function* (
       return yield* upstream(`More than ${MAX_REDIRECTS} redirects.`);
     if (!URL.canParse(location, url))
       return yield* upstream(`${url.hostname} redirected to an address that is not a valid URL.`);
-    yield* Effect.promise(async () => response.body?.cancel());
+    yield* discard(response);
     const next = new URL(location, url);
     // Never restored, even if a later hop comes back to the first host.
     if (next.host !== url.host) headers = headers.filter((header) => !header.secret);
@@ -147,14 +148,13 @@ const readJson = Effect.fnUntraced(function* (response: Response, host: string) 
     return yield* upstream(`${host} answered with status ${response.status}.${hint}`);
   }
   const text = new TextDecoder().decode(yield* readBody(response));
-  return yield* Effect.try({
-    try: (): unknown => JSON.parse(text),
-    catch: () => {
+  return yield* Effect.fromResult(
+    Result.mapError(parseJson(text), () => {
       // Not decided by the content type: many hosts serve .json files as text/plain.
       const type = /^[\w.+-]{1,60}\/[\w.+-]{1,60}/.exec(response.headers.get("content-type") ?? "");
       return upstream(`${host} did not return JSON (content type: ${type?.[0] ?? "none"}).`);
-    },
-  });
+    }),
+  );
 });
 
 const readBody = Effect.fnUntraced(function* ({ body }: Response) {

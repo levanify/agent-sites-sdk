@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { certain } from "./library.ts";
 
 const ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
 
@@ -19,7 +20,7 @@ export const newToken = (prefix: string) => `${prefix}_${random(40)}`;
 
 export const hashBytes = (bytes: Uint8Array): Effect.Effect<string> =>
   Effect.map(
-    Effect.promise(() => crypto.subtle.digest("SHA-256", bytes as BufferSource)),
+    certain(() => crypto.subtle.digest("SHA-256", bytes as BufferSource)),
     (digest) => hex(new Uint8Array(digest)),
   );
 

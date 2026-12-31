@@ -1,1 +1,319 @@
-{ "maxLines": { "packages/core/src/mcp/guide.ts": 511 } }
+{
+  "maxLines": { "packages/core/src/mcp/guide.ts": 511 },
+  "map": [
+    {
+      "path": "packages/format/src/",
+      "kind": "data",
+      "holds": "site.json, its limits, and what a schema for documents may say"
+    },
+    {
+      "path": "packages/format/src/index.ts",
+      "kind": "data",
+      "holds": "the format as others use it: site.json, limits, paths and the archive"
+    },
+    {
+      "path": "packages/client/src/",
+      "kind": "pages",
+      "holds": "the browser library that every site can import"
+    },
+    {
+      "path": "packages/client/src/index.ts",
+      "kind": "index",
+      "holds": "the built library as one text"
+    },
+    {
+      "path": "packages/client/src/generated/",
+      "kind": "data",
+      "holds": "the built library, written by build.ts"
+    },
+    { "path": "packages/client/build.ts", "kind": "script", "holds": "builds the browser library" },
+    {
+      "path": "packages/core/build.ts",
+      "kind": "script",
+      "holds": "builds the preview and the share dialog"
+    },
+    {
+      "path": "packages/core/src/index.ts",
+      "kind": "index",
+      "holds": "what a cloud needs to run Agent Sites"
+    },
+    {
+      "path": "packages/core/src/platform.ts",
+      "kind": "start",
+      "holds": "puts the services together, and says what happens every minute"
+    },
+    {
+      "path": "packages/core/src/config.ts",
+      "kind": "settings",
+      "holds": "settings that are the same on every cloud"
+    },
+    {
+      "path": "packages/core/src/contracts.ts",
+      "kind": "data",
+      "holds": "the types of sites, data and sources, and what each service offers"
+    },
+    {
+      "path": "packages/core/src/errors.ts",
+      "kind": "data",
+      "holds": "the refusals, with status, code and details"
+    },
+    {
+      "path": "packages/core/src/ports.ts",
+      "kind": "data",
+      "holds": "what a cloud provides: databases, files, requests to outside, settings"
+    },
+    {
+      "path": "packages/core/src/actors.ts",
+      "kind": "rules",
+      "holds": "who acts, as the services see them"
+    },
+    { "path": "packages/core/src/who.ts", "kind": "data", "holds": "people, agents and roles" },
+    {
+      "path": "packages/core/src/library.ts",
+      "kind": "data",
+      "holds": "work of a library, the disk or a store, as an Effect"
+    },
+    { "path": "packages/core/src/stored.ts", "kind": "data", "holds": "JSON in our own tables" },
+    {
+      "path": "packages/core/src/page-data.ts",
+      "kind": "actions",
+      "holds": "what a page can do with the documents of its site"
+    },
+    {
+      "path": "packages/core/src/search.ts",
+      "kind": "rules",
+      "holds": "finding and replacing text in files"
+    },
+    {
+      "path": "packages/core/src/people.ts",
+      "kind": "services",
+      "holds": "who somebody is and what they may do, from Agent Access"
+    },
+    {
+      "path": "packages/core/src/sessions.ts",
+      "kind": "services",
+      "holds": "who may open a site that is not public"
+    },
+    {
+      "path": "packages/core/src/standing.ts",
+      "kind": "services",
+      "holds": "whether somebody still belongs to an organization"
+    },
+    { "path": "packages/core/src/ids.ts", "kind": "data", "holds": "new IDs and hashes" },
+    { "path": "packages/core/src/time.ts", "kind": "data", "holds": "the time, and waiting" },
+    {
+      "path": "packages/core/src/log.ts",
+      "kind": "services",
+      "holds": "what the log says of a failure"
+    },
+    {
+      "path": "packages/core/src/db/",
+      "kind": "services",
+      "holds": "the tables, and database steps that hold or do not"
+    },
+    {
+      "path": "packages/core/src/data/",
+      "kind": "services",
+      "holds": "documents of a site: rights, limits, queries and writes"
+    },
+    {
+      "path": "packages/core/src/data/access.ts",
+      "kind": "rules",
+      "holds": "who may read and write a collection"
+    },
+    {
+      "path": "packages/core/src/sites/",
+      "kind": "services",
+      "holds": "sites, versions, sharing, publishing, transfer and trash"
+    },
+    {
+      "path": "packages/core/src/sites/check.ts",
+      "kind": "rules",
+      "holds": "what stops a version from being saved"
+    },
+    { "path": "packages/core/src/sites/slug.ts", "kind": "rules", "holds": "addresses of sites" },
+    {
+      "path": "packages/core/src/sources/",
+      "kind": "services",
+      "holds": "data that a site gets from outside on a schedule"
+    },
+    {
+      "path": "packages/core/src/sources/schedule.ts",
+      "kind": "rules",
+      "holds": "when a source is due"
+    },
+    {
+      "path": "packages/core/src/sources/echo.ts",
+      "kind": "rules",
+      "holds": "keeps secrets out of what a source answers"
+    },
+    { "path": "packages/core/src/mcp/", "kind": "edge", "holds": "the MCP endpoint" },
+    {
+      "path": "packages/core/src/mcp/guide.ts",
+      "kind": "data",
+      "holds": "the guide that agents read"
+    },
+    {
+      "path": "packages/core/src/mcp/starters.ts",
+      "kind": "data",
+      "holds": "what a new site starts with"
+    },
+    { "path": "packages/core/src/mcp/tool.ts", "kind": "actions", "holds": "what all tools share" },
+    {
+      "path": "packages/core/src/mcp/tools/",
+      "kind": "actions",
+      "holds": "what an agent can do, one file for each subject"
+    },
+    {
+      "path": "packages/core/src/mcp/preview/",
+      "kind": "pages",
+      "holds": "the preview of a site inside the chat"
+    },
+    {
+      "path": "packages/core/src/mcp/preview/shared.ts",
+      "kind": "data",
+      "holds": "what the server and the preview tell each other"
+    },
+    {
+      "path": "packages/core/src/mcp/preview/generated/",
+      "kind": "data",
+      "holds": "the built preview, written by build.ts"
+    },
+    {
+      "path": "packages/core/src/console/",
+      "kind": "edge",
+      "holds": "the console: its pages and forms"
+    },
+    {
+      "path": "packages/core/src/console/styles.ts",
+      "kind": "data",
+      "holds": "the style sheet of the console"
+    },
+    {
+      "path": "packages/core/src/console/generated/",
+      "kind": "data",
+      "holds": "the share dialog of Agent Access, written by build.ts"
+    },
+    {
+      "path": "packages/core/src/http/",
+      "kind": "edge",
+      "holds": "the addresses of sites, what their pages can call, and transfers"
+    },
+    { "path": "packages/cli/build.ts", "kind": "script", "holds": "builds the command line" },
+    {
+      "path": "packages/cli/src/",
+      "kind": "services",
+      "holds": "the disk, the server and what each command does"
+    },
+    {
+      "path": "packages/cli/src/cli.ts",
+      "kind": "start",
+      "holds": "reads the command line and shows what came out"
+    },
+    {
+      "path": "packages/cli/src/settings.ts",
+      "kind": "settings",
+      "holds": "what the environment says"
+    },
+    {
+      "path": "packages/cli/src/errors.ts",
+      "kind": "data",
+      "holds": "failures, and the exit code of each"
+    },
+    {
+      "path": "packages/cli/src/commands.ts",
+      "kind": "actions",
+      "holds": "what each command does"
+    },
+    {
+      "path": "packages/cli/src/contents.ts",
+      "kind": "data",
+      "holds": "what a site holds, in memory"
+    },
+    { "path": "packages/cli/src/json.ts", "kind": "rules", "holds": "reading JSON of others" },
+    {
+      "path": "packages/cli/src/names.ts",
+      "kind": "rules",
+      "holds": "the files of a site by name and content"
+    },
+    {
+      "path": "packages/cli/src/checks.ts",
+      "kind": "rules",
+      "holds": "what will not work once it is a site"
+    },
+    {
+      "path": "packages/cli/src/compare.ts",
+      "kind": "rules",
+      "holds": "whether two archives hold the same"
+    },
+    {
+      "path": "packages/cli/src/conflicts.ts",
+      "kind": "rules",
+      "holds": "what to say when a colleague was first"
+    },
+    {
+      "path": "packages/cli/src/convert.ts",
+      "kind": "rules",
+      "holds": "makes a site from a page or a table"
+    },
+    {
+      "path": "targets/node/src/",
+      "kind": "services",
+      "holds": "SQLite or Postgres, files, and requests to outside"
+    },
+    {
+      "path": "targets/node/src/postgres-query.ts",
+      "kind": "rules",
+      "holds": "a statement as Postgres takes it"
+    },
+    {
+      "path": "targets/node/src/blobs/accounts.ts",
+      "kind": "data",
+      "holds": "where files are kept, and as whom"
+    },
+    {
+      "path": "targets/node/src/http.ts",
+      "kind": "edge",
+      "holds": "takes requests from the network"
+    },
+    {
+      "path": "targets/node/src/settings.ts",
+      "kind": "settings",
+      "holds": "settings of the Node server"
+    },
+    {
+      "path": "targets/node/src/server.ts",
+      "kind": "runtime",
+      "holds": "puts the Node server together"
+    },
+    {
+      "path": "targets/node/src/main.ts",
+      "kind": "start",
+      "holds": "starts and stops the Node server"
+    },
+    {
+      "path": "targets/cloudflare/src/",
+      "kind": "services",
+      "holds": "D1, Durable Objects and R2"
+    },
+    {
+      "path": "targets/cloudflare/src/site-data.ts",
+      "kind": "runtime",
+      "holds": "the Durable Object of a site"
+    },
+    {
+      "path": "targets/cloudflare/src/index.ts",
+      "kind": "start",
+      "holds": "answers requests and the schedule on Cloudflare"
+    },
+    {
+      "path": "targets/cloudflare/dev.mjs",
+      "kind": "script",
+      "holds": "runs the Worker on this computer"
+    },
+    { "path": "examples/", "kind": "pages", "holds": "sites to look at and to try" },
+    { "path": "scripts/", "kind": "script", "holds": "checks and generators" },
+    { "path": "evals/", "kind": "script", "holds": "what agents do with the tools" }
+  ],
+  "old": ["packages/client/src/client.ts", "packages/format/src/json.ts"]
+}

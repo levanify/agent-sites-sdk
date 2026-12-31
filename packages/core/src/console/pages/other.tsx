@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { Sites, Transfer } from "../../contracts.ts";
 import { refuse } from "../../errors.ts";
 import { siteOrigin } from "../../http/respond.ts";
+import { certain } from "../../library.ts";
 import { Field, htmlPage } from "../layout.tsx";
 import { Act, done, Flash, type PageHandler, text, When } from "./shared.tsx";
 
@@ -61,7 +62,7 @@ export const importPage: PageHandler = Effect.fn("console.import")(function* (
       return yield* refuse("invalid", "Choose the .tar.gz file of the site, then try again.");
     const name = form.get("name");
     const organization = form.get("organization");
-    const bytes = yield* Effect.promise(() => archive.arrayBuffer());
+    const bytes = yield* certain(() => archive.arrayBuffer());
     const site = yield* (yield* Transfer).importSite(user, new Uint8Array(bytes), {
       ...(typeof name === "string" && name.trim() && { name: name.trim() }),
       // Empty is the choice "Only me", and missing means that there was nothing to choose.

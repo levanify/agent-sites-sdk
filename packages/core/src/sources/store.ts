@@ -5,6 +5,7 @@ import type { DataContext, DataService, DocumentData, SystemActor, Write } from 
 import { all, chunks, run, sql } from "../db/sql.ts";
 import { refuse } from "../errors.ts";
 import type { Sql, Statement } from "../ports.ts";
+import { storedData } from "../stored.ts";
 import { now } from "../time.ts";
 import { nextRun } from "./schedule.ts";
 
@@ -61,9 +62,7 @@ export const store = Effect.fnUntraced(function* (
   const upserts: Write[] = [...documents]
     .filter(([id, data]) => {
       const before = stored.get(id);
-      return (
-        typeof before !== "string" || content(JSON.parse(before) as DocumentData) !== content(data)
-      );
+      return typeof before !== "string" || content(storedData(before)) !== content(data);
     })
     .map(([id, data]) => ({ op: "upsert", collection, id, data }));
   const deletes: Write[] = own

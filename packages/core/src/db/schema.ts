@@ -5,7 +5,7 @@
  * Migrations are append-only: never edit a step that has shipped, add the next. Servers that are
  * running have applied the step as it was, and would never see the change. A test holds their hashes.
  */
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 import type { Sql, Statement } from "../ports.ts";
 import { first, run } from "./sql.ts";
 
@@ -124,9 +124,8 @@ export const migrate = Effect.fn("migrate")(function* (
       { sql: `INSERT INTO migrations (name, step) VALUES (?, ?)`, params: [schema, step] },
       ...statements,
     ]);
+    const done = yield* Effect.exit(applying);
     // Another server may have been faster. Then its row is there.
-    yield* Effect.catchCause(applying, (cause) =>
-      Effect.flatMap(applied, (done) => (done > step ? Effect.void : Effect.failCause(cause))),
-    );
+    if (Exit.isFailure(done) && (yield* applied) <= step) yield* done;
   }
 });

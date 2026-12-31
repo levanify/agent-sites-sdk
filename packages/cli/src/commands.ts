@@ -1,30 +1,17 @@
 /** What each command does. They return what to show; cli.ts does the showing. */
-import { readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { MANIFEST_PATH } from "@agent-sites/format";
-import { Clock, Effect } from "effect";
-import {
-  type Archive,
-  asExport,
-  checkSlug,
-  countContents,
-  countDocuments,
-  exportOf,
-  type Files,
-  pack,
-  plain,
-  readInfo,
-  sum,
-  unpack,
-} from "./archive.ts";
+import { DateTime, Effect } from "effect";
+import { asExport, checkSlug, countContents, exportOf, pack, readInfo, unpack } from "./archive.ts";
 import { linkFindings, readBundle, readText } from "./bundle.ts";
 import { describeFinding, type Finding, findProblems } from "./checks.ts";
 import { compare } from "./compare.ts";
 import { findServer, saveKey, serverOrigin } from "./config.ts";
 import { explainConflict, explainOlder } from "./conflicts.ts";
+import { type Archive, countDocuments, type Files, plain, sum } from "./contents.ts";
 import { toDocuments, withCollection, withManifest } from "./convert.ts";
-import { ifThere } from "./disk.ts";
-import { type CliError, failed, failure, usage } from "./errors.ts";
+import { textIfThere, writeNew } from "./disk.ts";
+import { type CliError, failure, usage } from "./errors.ts";
 import { checkRoom, kindOf, needLink, readFolder, readLink, replaceFiles } from "./folder.ts";
 import { changedSince, checkName, isHidden, linkFile, sameFiles } from "./names.ts";
 import { pluginFiles, writePlugin } from "./plugin.ts";
@@ -295,13 +282,7 @@ export const exportSite = Effect.fn("exportSite")(function* (
   const bytes = yield* server.download(site, true);
   const { slug, version } = yield* Effect.fromResult(exportOf(yield* readInfo(bytes)));
   const target = file ?? `${slug}-v${version}.tar.gz`;
-  yield* Effect.tryPromise({
-    try: () => writeFile(target, bytes, { flag: "wx" }),
-    catch: (error) =>
-      (error as NodeJS.ErrnoException).code === "EEXIST"
-        ? usage(`${target} exists already. Name another file.`)
-        : failed((error as Error).message),
-  });
+  yield* writeNew(target, bytes);
   // Saved first: whatever is wrong with the file, this may be the only copy someone gets.
   const { files, collections } = yield* countContents(bytes).pipe(
     Effect.mapError(({ message }) =>
@@ -346,7 +327,7 @@ export const importSite = Effect.fn("importSite")(function* (
         `${path} already has documents in "${options.collection}", and this would replace them. Give another name with --collection, or import without --data.`,
       );
     const text = yield* readText(options.data);
-    const now = new Date(yield* Clock.currentTimeMillis).toISOString();
+    const now = DateTime.formatIso(yield* DateTime.now);
     const documents = toDocuments(basename(options.data), text, now);
     data.set(options.collection, yield* Effect.fromResult(documents));
     ({ files, added } = withCollection(files, options.collection));
@@ -473,7 +454,7 @@ export const plugin = Effect.fn("plugin")(function* (address: string, folder: st
   const marketplace = `agent-sites-${new URL(origin).host.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "")}`;
   const kind = yield* kindOf(folder);
   if (kind === "file") return yield* usage(`${folder} is a file. Name a folder.`);
-  const about = yield* ifThere(() => readFile(join(folder, "plugin", "plugin.json"), "utf8"));
+  const about = yield* textIfThere(join(folder, "plugin", "plugin.json"));
   if (kind === "folder" && !about?.includes('"name": "agent-sites"'))
     return yield* usage(`${folder} already has other files in it. Name a new or empty folder.`);
   const files = yield* pluginFiles(origin, marketplace);

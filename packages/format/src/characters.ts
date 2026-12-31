@@ -2,11 +2,14 @@
  * Which characters `.`, `\d`, `\p{L}` or `[a-z]` stands for. Kept as sorted ranges and not handed to
  * the built-in engine, which takes 100 ms to prepare a class that repeats `\p{L}` two hundred times.
  */
-import { Data, Result } from "effect";
+import { Result, Schema } from "effect";
 import { TooMuchWork, type Work } from "./work.ts";
 
 /** `says` goes on after "the pattern". */
-export class BadPattern extends Data.TaggedError("BadPattern")<{ says: string }> {}
+export class BadPattern extends Schema.TaggedError<BadPattern, { readonly brand: unique symbol }>()(
+  "BadPattern",
+  { says: Schema.String },
+) {}
 export type Compiled<A> = Result.Result<A, BadPattern | TooMuchWork>;
 
 export interface CharacterSet {

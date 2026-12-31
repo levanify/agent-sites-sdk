@@ -2,7 +2,6 @@
 import type { Principal } from "@agent-access/client";
 import {
   ARCHIVE,
-  type ArchivedDocument,
   type ArchiveInfo,
   type ArchivePlace,
   dataPath,
@@ -11,7 +10,7 @@ import {
   MANIFEST_PATH,
   type Manifest,
 } from "@agent-sites/format";
-import { Cause, Effect, Layer, Option, Result, Schema, Semaphore, Stream } from "effect";
+import { Effect, Exit, Layer, Option, Result, Semaphore, Stream } from "effect";
 import { requireScope } from "../actors.ts";
 import {
   type AgentActor,
@@ -28,11 +27,13 @@ import { refuse, type SiteError } from "../errors.ts";
 import { hashBytes, hashToken, newToken } from "../ids.ts";
 import { Control, Settings } from "../ports.ts";
 import { keep, recall } from "../standing.ts";
-import { now, nowText } from "../time.ts";
+import { isRecord, stored } from "../stored.ts";
+import { dateOf, later, now, nowText } from "../time.ts";
 import { asUser, People } from "../who.ts";
 import { SiteAccess } from "./access.ts";
 import { type Archive, type ArchiveEntry, openArchive, writeArchive } from "./archive.ts";
 import { checkFiles, checkMessage, readManifest } from "./check.ts";
+import { documentsOf, readDocuments, readInfo } from "./exported.ts";
 import { Trash } from "./trash.ts";
 import { PARALLEL_UPLOADS, Versions } from "./versions.ts";
 
@@ -53,33 +54,6 @@ interface DownloadInput {
   includeData: boolean;
 }
 
-const Info = Schema.Struct({
-  format: Schema.Literal(FORMAT_VERSION),
-  name: Schema.String,
-  slug: Schema.String.check(Schema.isMaxLength(100)),
-  version: Schema.Finite,
-});
-const readInfo = Schema.decodeUnknownResult(Info);
-
-/** ISO 8601 in UTC, a day that exists. */
-const Moment = Schema.String.check(
-  Schema.isPattern(
-    /^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?Z$/,
-  ),
-);
-
-const Line = Schema.Struct({
-  id: Schema.String,
-  data: Schema.Record(Schema.String, Schema.Unknown),
-  createdAt: Moment,
-  updatedAt: Moment,
-  origin: Schema.Literals(["member", "agent", "visitor", "source", "import"]),
-  outside: Schema.optionalKey(Schema.Boolean),
-  source: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(63))),
-});
-const readLine: (value: unknown) => Result.Result<ArchivedDocument, unknown> =
-  Schema.decodeUnknownResult(Line);
-
 interface LinkRow {
   site_id: string;
   person: string;
@@ -87,49 +61,14 @@ interface LinkRow {
   input: string;
 }
 
-const parseJson = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-};
-
-function* linesOf(
-  path: string,
-  bytes: Uint8Array,
-): Generator<Result.Result<ArchivedDocument, SiteError>> {
-  const decoder = new TextDecoder();
-  for (let start = 0, line = 1; start < bytes.length; line++) {
-    const newline = bytes.indexOf(10, start);
-    const end = newline === -1 ? bytes.length : newline;
-    yield Result.mapError(readLine(parseJson(decoder.decode(bytes.subarray(start, end)))), () =>
-      refuse("invalid", `${path} line ${line} is not an exported document. Export the site again.`),
-    );
-    start = end + 1;
-  }
-}
-
-/** One line at a time: parsed documents take several times the memory of their text. */
-const readDocuments = (path: string, bytes: Uint8Array) =>
-  Stream.suspend(() => Stream.fromIterable(linesOf(path, bytes), { chunkSize: 1 })).pipe(
-    Stream.mapEffect(Effect.fromResult),
-  );
-
-/** All parts of a collection, one in memory at a time, in whatever order they are. */
-const documentsOf = ({ entries }: Archive, collection: string) =>
-  Stream.flatMap(entries, ({ place, bytes }) =>
-    place.kind === "data" && place.collection === collection
-      ? Stream.unwrap(
-          Effect.map(bytes, (read) => readDocuments(dataPath(place.collection, place.part), read)),
-        )
-      : Stream.empty,
-  );
-
 const entryOf = (bytes: Uint8Array): Effect.Effect<FileEntry> =>
   Effect.map(hashBytes(bytes), (hash) => ({ hash, size: bytes.length }));
 
 const isManifest = (place: ArchivePlace) => place.kind === "file" && place.path === MANIFEST_PATH;
+
+const isAgent = (value: unknown): value is Agent => isRecord(value);
+const isUpload = (value: unknown): value is UploadInput => isRecord(value);
+const isDownload = (value: unknown): value is DownloadInput => isRecord(value);
 
 const badLink = () =>
   refuse(
@@ -165,7 +104,7 @@ const make = Effect.gen(function* () {
           }
         : null;
     const at = yield* now;
-    const expiresAt = new Date(at.getTime() + LINK_MINUTES * 60 * 1000).toISOString();
+    const expiresAt = later(at, LINK_MINUTES * 60 * 1000).toISOString();
     yield* run(control, [
       sql`DELETE FROM transfers WHERE expires_at <= ${at.toISOString()}`,
       sql`INSERT INTO transfers (token_hash, site_id, kind, person, agent, input, expires_at)
@@ -176,7 +115,11 @@ const make = Effect.gen(function* () {
     return { url: `${config.appOrigin}/transfer/${token}`, expiresAt };
   });
 
-  const findLink = Effect.fnUntraced(function* <Input>(kind: "upload" | "download", hash: string) {
+  const findLink = Effect.fnUntraced(function* <Input>(
+    kind: "upload" | "download",
+    hash: string,
+    isInput: (value: unknown) => value is Input,
+  ) {
     const row = yield* first<LinkRow>(
       control,
       sql`SELECT site_id, person, agent, input FROM transfers WHERE token_hash = ${hash}
@@ -186,8 +129,8 @@ const make = Effect.gen(function* () {
     return {
       siteId: row.site_id,
       person: row.person,
-      agent: row.agent === null ? null : (JSON.parse(row.agent) as Agent),
-      input: JSON.parse(row.input) as Input,
+      agent: row.agent === null ? null : stored(row.agent, isAgent),
+      input: stored(row.input, isInput),
     };
   });
 
@@ -334,7 +277,7 @@ const make = Effect.gen(function* () {
 
     receiveUpload: Effect.fn("Transfer.receiveUpload")(function* (token, readBody) {
       const hash = yield* hashToken(token);
-      const link = yield* findLink<UploadInput>("upload", hash);
+      const link = yield* findLink("upload", hash, isUpload);
       const { siteId, input } = link;
       const uploader = yield* whoMade(link);
       yield* Effect.fromResult(requireScope(uploader, "write"));
@@ -384,7 +327,7 @@ const make = Effect.gen(function* () {
     }),
 
     sendDownload: Effect.fn("Transfer.sendDownload")(function* (token) {
-      const link = yield* findLink<DownloadInput>("download", yield* hashToken(token));
+      const link = yield* findLink("download", yield* hashToken(token), isDownload);
       const { siteId, input } = link;
       const actor = yield* whoMade(link);
       const { site, version } = yield* downloadable(actor, siteId, input);
@@ -410,7 +353,7 @@ const make = Effect.gen(function* () {
         : null;
       const archive = yield* writeArchive(
         exportEntries(info, site.id, files, collections && { ctx, collections }),
-        new Date(version.createdAt),
+        dateOf(version.createdAt),
       );
       return new Response(archive, {
         headers: {
@@ -462,7 +405,7 @@ const make = Effect.gen(function* () {
         }),
       );
       const manifest = yield* Effect.fromResult(readManifest(texts.manifest));
-      const about = texts.info === null ? null : readInfo(parseJson(texts.info));
+      const about = texts.info === null ? null : readInfo(texts.info);
       if (about && Result.isFailure(about))
         return yield* refuse(
           "invalid",
@@ -493,18 +436,16 @@ const make = Effect.gen(function* () {
           ...{ manifest, files, announced },
         });
       });
-      yield* Effect.catchCause(
-        filling,
-        Effect.fnUntraced(function* (cause) {
-          yield* moveToTrash(actor, site.id);
-          const known = Option.getOrNull(Cause.findErrorOption(cause));
-          return yield* refuse(
-            known?.code ?? "upstream",
-            `The import failed and the unfinished site "${site.slug}" is in the trash. ${known?.message ?? "The server could not store it; try again."}`,
-            { ...known?.details, trashedSiteId: site.id },
-          );
-        }),
-      );
+      const filled = yield* Effect.exit(filling);
+      if (Exit.isFailure(filled)) {
+        yield* moveToTrash(actor, site.id);
+        const known = Option.getOrNull(Exit.findErrorOption(filled));
+        return yield* refuse(
+          known?.code ?? "upstream",
+          `The import failed and the unfinished site "${site.slug}" is in the trash. ${known?.message ?? "The server could not store it; try again."}`,
+          { ...known?.details, trashedSiteId: site.id },
+        );
+      }
       yield* sites.unchecked.record(site.id, actor, "site.imported", {
         from: origin?.slug ?? null,
         documents: count,

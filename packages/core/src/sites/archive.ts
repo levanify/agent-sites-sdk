@@ -6,9 +6,10 @@
  * several times over, first for its paths and then for its contents, with one file held at a time.
  */
 import { type ArchivePlace, archiveLayout, isArchiveJunk, LIMITS } from "@agent-sites/format";
-import { Cause, Data, Effect, Fiber, Result, Stream } from "effect";
+import { Cause, Effect, Result, Schema, Stream } from "effect";
 import { createTarDecoder, createTarPacker, type TarHeader } from "modern-tar";
 import { isSiteError, refuse, type SiteError } from "../errors.ts";
+import { attempt, certain } from "../library.ts";
 
 /**
  * Stops a decompression bomb. The part over the two limits is room for folders like node_modules,
@@ -28,7 +29,10 @@ interface Entry<Where> {
 }
 
 /** What was sent is no .tar.gz, or half of one. */
-class Unreadable extends Data.TaggedError("Unreadable")<{ readonly cause: unknown }> {}
+class Unreadable extends Schema.TaggedError<Unreadable, { readonly brand: unique symbol }>()(
+  "Unreadable",
+  { cause: Schema.Unknown },
+) {}
 
 export interface Archive {
   /** Size of each site file by path. */
@@ -37,7 +41,7 @@ export interface Archive {
   collections: Map<string, number>;
   dataBytes: number;
   /** Goes through the archive from the start, each time it is run. */
-  entries: Stream.Stream<{ place: ArchivePlace; bytes: Effect.Effect<Uint8Array> }>;
+  entries: Stream.Stream<{ place: ArchivePlace; bytes: Effect.Effect<Uint8Array, SiteError> }>;
 }
 
 const limit = (message: string) => refuse("limit", message);
@@ -85,7 +89,7 @@ const scan = (body: Uint8Array): Stream.Stream<Entry<TarHeader>, SiteError | Unr
             .getReader(),
         ),
         // For whoever stops early.
-        (entries) => Effect.ignoreCause(Effect.promise(() => entries.cancel())),
+        (entries) => Effect.asVoid(Effect.exit(attempt(() => entries.cancel()))),
       );
       /** Gets past the contents of the entry before, which nobody may have read. */
       let skip = Effect.void as Effect.Effect<void, SiteError | Unreadable>;
@@ -104,7 +108,7 @@ const scan = (body: Uint8Array): Stream.Stream<Entry<TarHeader>, SiteError | Unr
             place: header,
             bytes: Effect.suspend(() => {
               used = true;
-              return reading(() => collect(content, header.size));
+              return collect(content, header.size);
             }),
           };
         }),
@@ -112,16 +116,17 @@ const scan = (body: Uint8Array): Stream.Stream<Entry<TarHeader>, SiteError | Unr
     }),
   );
 
-async function collect(stream: ReadableStream<Uint8Array>, size: number): Promise<Uint8Array> {
+const collect = Effect.fnUntraced(function* (stream: ReadableStream<Uint8Array>, size: number) {
   const bytes = new Uint8Array(size);
   const reader = stream.getReader();
+  const next = reading(() => reader.read());
   let at = 0;
-  for (let next = await reader.read(); !next.done; next = await reader.read()) {
-    bytes.set(next.value, at);
-    at += next.value.length;
+  for (let part = yield* next; !part.done; part = yield* next) {
+    bytes.set(part.value, at);
+    at += part.value.length;
   }
   return bytes;
-}
+});
 
 const isData = (path: string) => /^([^/]+\/)?data\/[^/]+\.jsonl$/.test(path);
 const withoutDot = (name: string) => name.replace(/^(\.\/+)+/, "");
@@ -234,7 +239,10 @@ export const openArchive = Effect.fn("Transfer.openArchive")(function* (
         const place = places.get(withoutDot(header.name));
         const wanted = header.type === "file" && !isArchiveJunk(withoutDot(header.name));
         return place && wanted
-          ? Stream.succeed({ place, bytes: Effect.orDie(bytes) })
+          ? Stream.succeed({
+              place,
+              bytes: Effect.catchTag(bytes, "Unreadable", ({ cause }) => Effect.die(cause)),
+            })
           : Stream.empty;
       }),
     ),
@@ -256,38 +264,40 @@ export interface ArchiveEntry {
 }
 
 /** Takes one entry at a time, so an archive can be far larger than memory. */
-export const writeArchive = Effect.fnUntraced(function* (
+export const writeArchive = (entries: Stream.Stream<ArchiveEntry, SiteError>, modified: Date) =>
+  Stream.toReadableStreamEffect(
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const { readable, controller } = createTarPacker();
+        // By now the response has started: breaking the stream is the only way to report a failure.
+        const packing = pack(entries, modified, controller).pipe(
+          Effect.onError((cause) => Effect.sync(() => controller.error(Cause.squash(cause)))),
+        );
+        // Ends with the stream, so whoever stops the download also stops the reading of documents.
+        yield* Effect.forkScoped(packing);
+        return Stream.fromReadableStream({
+          evaluate: () =>
+            readable.pipeThrough(
+              new CompressionStream("gzip") as ReadableWritablePair<Uint8Array, Uint8Array>,
+            ),
+          onError: (cause) => new Unreadable({ cause }),
+        });
+      }),
+    ),
+  );
+
+const pack = Effect.fnUntraced(function* (
   entries: Stream.Stream<ArchiveEntry, SiteError>,
   modified: Date,
+  controller: ReturnType<typeof createTarPacker>["controller"],
 ) {
-  const { readable, controller } = createTarPacker();
-  const pack = Stream.runForEach(entries, ({ path, size, body }) =>
-    Effect.gen(function* () {
+  yield* Stream.runForEach(
+    entries,
+    Effect.fnUntraced(function* ({ path, size, body }) {
       const entry = controller.add({ name: path, size, mtime: modified, type: "file" }).getWriter();
-      yield* Stream.runForEach(body, (chunk) => Effect.promise(() => entry.write(chunk)));
-      yield* Effect.promise(() => entry.close());
+      yield* Stream.runForEach(body, (chunk) => certain(() => entry.write(chunk)));
+      yield* certain(() => entry.close());
     }),
-  ).pipe(
-    Effect.andThen(Effect.sync(() => controller.finalize())),
-    // By now the response has started: breaking the stream is the only way to report a failure.
-    Effect.catchCause((cause) => Effect.sync(() => controller.error(Cause.squash(cause)))),
   );
-  const packing = Effect.runForkWith(yield* Effect.context<never>())(pack);
-  const reader = readable
-    .pipeThrough(new CompressionStream("gzip") as ReadableWritablePair<Uint8Array, Uint8Array>)
-    .getReader();
-  return new ReadableStream<Uint8Array>({
-    async pull(output) {
-      const { done, value } = await reader.read();
-      if (done) output.close();
-      else output.enqueue(value);
-    },
-    // Whoever stops the download also stops the reading of files and documents.
-    async cancel(reason) {
-      await Promise.all([
-        Effect.runPromise(Fiber.interrupt(packing)),
-        reader.cancel(reason).catch(() => {}),
-      ]);
-    },
-  });
+  controller.finalize();
 });

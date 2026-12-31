@@ -4,9 +4,10 @@ import { packTar } from "modern-tar";
 import { describe, expect, test } from "vitest";
 import { openArchive } from "../../core/test/promises.ts";
 import * as archives from "../src/archive.ts";
-import { asExport, type Files } from "../src/archive.ts";
+import { asExport } from "../src/archive.ts";
+import type { Archive, Files } from "../src/contents.ts";
 
-const pack = (archive: archives.Archive) => Effect.runPromise(archives.pack(archive));
+const pack = (archive: Archive) => Effect.runPromise(archives.pack(archive));
 const unpack = (bytes: Uint8Array) => Effect.runPromise(archives.unpack(bytes));
 
 const encode = (text: string) => new TextEncoder().encode(text);

@@ -14,6 +14,7 @@ import { all, chunks, run, sql } from "../db/sql.ts";
 import { refuse } from "../errors.ts";
 import { newId } from "../ids.ts";
 import { Control, SiteData, type Statement } from "../ports.ts";
+import { isRecord, stored, storedBy } from "../stored.ts";
 import { nowText } from "../time.ts";
 import { SiteAccess } from "./access.ts";
 
@@ -50,9 +51,9 @@ interface ReportRow extends ActivityRow {
 
 const fromRow = (row: ActivityRow) => ({
   at: row.at,
-  by: JSON.parse(row.attribution) as Attribution,
+  by: storedBy(row.attribution),
   action: row.action,
-  detail: JSON.parse(row.detail) as unknown,
+  detail: stored(row.detail, isRecord),
 });
 
 type Activity = Pick<SitesService, "activity" | "reports"> &

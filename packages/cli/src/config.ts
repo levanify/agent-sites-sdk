@@ -62,7 +62,7 @@ export const saveKey = Effect.fn("saveKey")(function* (origin: string, key: stri
 
 /** `wanted` is from --server or from the folder's own record. */
 export const findServer = Effect.fn("findServer")(function* (wanted?: string) {
-  const fromEnv = yield* Effect.orDie(signIn);
+  const fromEnv = yield* Effect.catchTag(signIn, "ConfigError", (error) => Effect.die(error));
   if (fromEnv.key && !fromEnv.url)
     return yield* usage("AGENT_SITES_KEY is set without AGENT_SITES_URL. Set both.");
   const config: Config = yield* readConfig();

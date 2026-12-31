@@ -1,8 +1,9 @@
 /** Reading and writing the tables. No permissions here. */
 import { Effect } from "effect";
-import type { Attribution, Document, DocumentData } from "../contracts.ts";
+import type { Document, DocumentData } from "../contracts.ts";
 import { chunks, sql } from "../db/sql.ts";
 import type { SqlValue, Statement } from "../ports.ts";
+import { storedBy, storedData } from "../stored.ts";
 import { indexedFields } from "./fields.ts";
 
 export interface DocumentRow {
@@ -19,8 +20,7 @@ export interface DocumentRow {
   updated_at: string;
 }
 
-export const parsedData = (row: DocumentRow): DocumentData =>
-  row.value ?? (JSON.parse(row.data) as DocumentData);
+export const parsedData = (row: DocumentRow): DocumentData => row.value ?? storedData(row.data);
 
 /** `reader` is the attribution id of whoever is asking. */
 export const toDocument = (row: DocumentRow, reader: string): Document => ({
@@ -29,7 +29,7 @@ export const toDocument = (row: DocumentRow, reader: string): Document => ({
   data: parsedData(row),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
-  by: JSON.parse(row.attribution) as Attribution,
+  by: storedBy(row.attribution),
   outside: row.outside === 1,
   mine: row.author_id === reader,
 });
@@ -67,10 +67,13 @@ export const insertDocuments = Effect.fnUntraced(function* (
   collection: string,
   rows: DocumentRow[],
 ) {
-  const fields = yield* Effect.forEach(rows, (row) =>
-    Effect.map(indexedFields(parsedData(row)), (found) =>
-      found.map(({ field, key }) => [siteId, collection, field, key, row.id]),
-    ),
+  const fields = yield* Effect.forEach(
+    rows,
+    (row) =>
+      Effect.map(indexedFields(parsedData(row)), (found) =>
+        found.map(({ field, key }) => [siteId, collection, field, key, row.id]),
+      ),
+    { concurrency: 1 },
   );
   const documents = rows.map((row) => [
     siteId,

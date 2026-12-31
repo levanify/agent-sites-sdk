@@ -2,18 +2,11 @@
 import type { Principal, Share } from "@agent-access/client";
 import { Context, Effect, Layer } from "effect";
 import { roleIn } from "../actors.ts";
-import type {
-  Actor,
-  Attribution,
-  Role,
-  Site,
-  SiteWithRole,
-  UserActor,
-  Visibility,
-} from "../contracts.ts";
+import type { Actor, Role, Site, SiteWithRole, UserActor, Visibility } from "../contracts.ts";
 import { chunks, run, sql } from "../db/sql.ts";
 import { refuse, type SiteError } from "../errors.ts";
 import { Control, Settings, type SqlResult, type Statement } from "../ports.ts";
+import { storedBy } from "../stored.ts";
 import { atLeast, People } from "../who.ts";
 
 interface SiteRow {
@@ -46,9 +39,7 @@ const fromRow = (row: SiteRow): FoundSite => ({
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   lastChange:
-    row.changed_by && row.changed_at
-      ? { by: JSON.parse(row.changed_by) as Attribution, at: row.changed_at }
-      : null,
+    row.changed_by && row.changed_at ? { by: storedBy(row.changed_by), at: row.changed_at } : null,
 });
 
 /** The sites and the shares of sites that a condition finds. */

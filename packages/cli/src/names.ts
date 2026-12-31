@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { pathProblem } from "@agent-sites/format";
 import { Result } from "effect";
-import type { Files } from "./archive.ts";
+import type { Files } from "./contents.ts";
 import { type CliError, failed } from "./errors.ts";
 
 /** Written by `pull`, `push` and `create`. Never uploaded. */

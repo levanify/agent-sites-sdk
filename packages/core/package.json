@@ -18,12 +18,9 @@
     "@agent-kit/product": "file:../../vendor/agent-kit-product-0.2.0.tgz",
     "@agent-sites/client": "workspace:*",
     "@agent-sites/format": "workspace:*",
-    "@modelcontextprotocol/server": "2.6.0",
     "croner": "11.2.0",
     "effect": "4.2.3",
-    "hono": "5.0.5",
-    "modern-tar": "0.8.7",
-    "zod": "4.6.7"
+    "modern-tar": "0.8.7"
   },
   "devDependencies": {
     "es-module-lexer": "2.3.2"

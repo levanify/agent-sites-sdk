@@ -5,7 +5,9 @@ import type { DataContext } from "../contracts.ts";
 import { first, guard, guarded, run, sql } from "../db/sql.ts";
 import { refuse, type SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
+import { contained } from "../log.ts";
 import type { Sql, Statement } from "../ports.ts";
+import { dateOf } from "../time.ts";
 import { bumpRevision, type DocumentRow, insertDocuments } from "./documents.ts";
 import { ID, toJson } from "./fields.ts";
 import { checkId, isWithinLimit, siteFull } from "./write.ts";
@@ -73,7 +75,11 @@ export const importDocuments = Effect.fnUntraced(function* (
   });
   yield* Effect.onError(importing, () =>
     // Only tidying: if this fails too, the next import does it.
-    Effect.ignoreCause(run(db, removeWhere(sql`site_id = ${siteId} AND collection = ${staging}`))),
+    contained(
+      `The rows of an unfinished import into ${siteId} were not removed`,
+      run(db, removeWhere(sql`site_id = ${siteId} AND collection = ${staging}`)),
+      undefined,
+    ),
   );
 });
 
@@ -146,7 +152,7 @@ const readArchived = (
 
 /** Always the same 24 characters, because times are compared as text. */
 function readTime(text: string, where: string): Result.Result<string, SiteError> {
-  const time = new Date(text);
+  const time = dateOf(text);
   const year = time.getUTCFullYear();
   return year >= 0 && year <= 9999
     ? Result.succeed(time.toISOString())

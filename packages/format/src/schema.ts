@@ -310,6 +310,13 @@ const TESTS: {
   },
 };
 
+const TESTED = Object.keys(TESTS) as (keyof DocumentSchema)[];
+const testFor = <K extends keyof DocumentSchema>(
+  keyword: K,
+  schema: Required<DocumentSchema>,
+  work: Work,
+) => TESTS[keyword]?.(schema[keyword], work);
+
 const FIELD_COST = 10;
 const VALUE_COST = 5;
 const TEST_COST = 3;
@@ -318,10 +325,10 @@ const prepare: (schema: DocumentSchema, work: Work) => Compiled<Rule> = (schema,
   Result.gen(function* () {
     yield* work.charge(NODE_COST);
     const tests: Test[] = [];
-    for (const [keyword, test] of Object.entries(TESTS))
+    for (const keyword of TESTED)
       if (Object.hasOwn(schema, keyword)) {
-        const made = test(schema[keyword as keyof DocumentSchema] as never, work);
-        tests.push(Result.isResult(made) ? yield* made : made);
+        const made = testFor(keyword, schema as Required<DocumentSchema>, work);
+        if (made) tests.push(Result.isResult(made) ? yield* made : made);
       }
     const { items, properties = {}, additionalProperties = true } = schema;
     const fields = new Map<string, Rule>();

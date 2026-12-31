@@ -1,6 +1,9 @@
-import { Data, Result } from "effect";
+import { Result, Schema } from "effect";
 
-export class TooMuchWork extends Data.TaggedError("TooMuchWork") {}
+export class TooMuchWork extends Schema.TaggedError<
+  TooMuchWork,
+  { readonly brand: unique symbol }
+>()("TooMuchWork", {}) {}
 
 /**
  * A budget in steps instead of time, so that every host gives up at the same point. One step stands

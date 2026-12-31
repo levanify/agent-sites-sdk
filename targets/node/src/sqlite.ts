@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { GuardFailed, type Sql, type SqlResult } from "@agent-sites/core";
+import { LibraryFailed, type Sql, type SqlResult, sqliteFailure } from "@agent-sites/core";
 import { Effect } from "effect";
 
 /** One file, one process. For several servers on one database, use Postgres. */
@@ -34,17 +34,11 @@ function sqliteSql(db: DatabaseSync): Sql {
           db.exec("COMMIT");
           return results;
         },
-        catch: (error) => {
+        catch: (cause) => {
           // A full disk makes SQLite roll back by itself; a second ROLLBACK would hide that error.
           if (db.isTransaction) db.exec("ROLLBACK");
-          return error;
+          return new LibraryFailed({ cause });
         },
-      }).pipe(
-        Effect.catch((error) =>
-          error instanceof Error && /CHECK constraint failed: ok = 1/.test(error.message)
-            ? Effect.fail(new GuardFailed())
-            : Effect.die(error),
-        ),
-      ),
+      }).pipe(Effect.catchTag("LibraryFailed", sqliteFailure)),
   };
 }

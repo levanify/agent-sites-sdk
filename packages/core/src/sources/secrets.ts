@@ -8,8 +8,8 @@ import { attribute, requirePerson } from "../actors.ts";
 import { type Actor, Sites, type SourcesService } from "../contracts.ts";
 import { all, guard, guarded, run, sql } from "../db/sql.ts";
 import { refuse } from "../errors.ts";
+import { attempt, certain } from "../library.ts";
 import { Control, consoleUrl, Settings } from "../ports.ts";
-
 import { logged } from "../sites/activity.ts";
 import { nowText } from "../time.ts";
 import { hostProblem, type SourceHeader } from "./fetch.ts";
@@ -34,10 +34,11 @@ export const makeSecrets = Effect.gen(function* () {
   const encryptionKey = Effect.suspend(() =>
     derived
       ? Effect.succeed(derived)
-      : Effect.promise(async () => {
-          derived = await deriveKey(Redacted.value(config.masterKey));
-          return derived;
-        }),
+      : Effect.tap(deriveKey(Redacted.value(config.masterKey)), (key) =>
+          Effect.sync(() => {
+            derived = key;
+          }),
+        ),
   );
 
   const ownedSite = Effect.fnUntraced(function* (actor: Actor, siteId: string) {
@@ -77,9 +78,7 @@ export const makeSecrets = Effect.gen(function* () {
           "A secret's value must be 8 to 4000 plain characters on one line.",
         );
       const key = yield* encryptionKey;
-      const ciphertext = yield* Effect.promise(() =>
-        encrypt(key, value, `${site.id}/${name}/${host}`),
-      );
+      const ciphertext = yield* encrypt(key, value, `${site.id}/${name}/${host}`);
       const now = yield* nowText;
       yield* run(control, [
         sql`INSERT INTO secrets (site_id, name, host, ciphertext, created_at)
@@ -125,9 +124,7 @@ export const makeSecrets = Effect.gen(function* () {
           `The secret "${row.name}" may only be sent to ${row.host}, but this source fetches from ${host}. The site's owner can enter it again for ${host} at ${consoleUrl(config, siteId)}`,
         );
       const key = yield* encryptionKey;
-      const plain = yield* Effect.promise(() =>
-        decrypt(key, row.ciphertext, `${siteId}/${row.name}/${row.host}`),
-      );
+      const plain = yield* decrypt(key, row.ciphertext, `${siteId}/${row.name}/${row.host}`);
       if (plain === null)
         return yield* refuse(
           "forbidden",
@@ -148,49 +145,49 @@ export const makeSecrets = Effect.gen(function* () {
   return { service, resolve };
 });
 
-async function deriveKey(masterKey: string): Promise<CryptoKey> {
-  const master = await crypto.subtle.importKey("raw", fromBase64(masterKey), "HKDF", false, [
-    "deriveKey",
-  ]);
-  return crypto.subtle.deriveKey(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: new Uint8Array(),
-      info: utf8("agent-sites source secrets v1"),
-    },
-    master,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
+const deriveKey = Effect.fnUntraced(function* (masterKey: string) {
+  const master = yield* certain(() =>
+    crypto.subtle.importKey("raw", fromBase64(masterKey), "HKDF", false, ["deriveKey"]),
   );
-}
+  return yield* certain(() =>
+    crypto.subtle.deriveKey(
+      {
+        name: "HKDF",
+        hash: "SHA-256",
+        salt: new Uint8Array(),
+        info: utf8("agent-sites source secrets v1"),
+      },
+      master,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"],
+    ),
+  );
+});
 
-async function encrypt(key: CryptoKey, value: string, boundTo: string): Promise<string> {
+const encrypt = Effect.fnUntraced(function* (key: CryptoKey, value: string, boundTo: string) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const bytes = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: utf8(boundTo) },
-    key,
-    utf8(value),
+  const bytes = yield* certain(() =>
+    crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: utf8(boundTo) }, key, utf8(value)),
   );
   return [FORMAT, toBase64(iv), toBase64(new Uint8Array(bytes))].join(".");
-}
+});
 
 /** Null when it was written under another key or for another site, name or host. */
-async function decrypt(key: CryptoKey, stored: string, boundTo: string): Promise<string | null> {
+const decrypt = (key: CryptoKey, stored: string, boundTo: string) => {
   const [format, iv = "", bytes = ""] = stored.split(".");
-  if (format !== FORMAT) return null;
-  try {
-    const plain = await crypto.subtle.decrypt(
+  if (format !== FORMAT) return Effect.succeed(null);
+  return attempt(() =>
+    crypto.subtle.decrypt(
       { name: "AES-GCM", iv: fromBase64(iv), additionalData: utf8(boundTo) },
       key,
       fromBase64(bytes),
-    );
-    return new TextDecoder().decode(plain);
-  } catch {
-    return null;
-  }
-}
+    ),
+  ).pipe(
+    Effect.map((plain) => new TextDecoder().decode(plain)),
+    Effect.catchTag("LibraryFailed", () => Effect.succeed(null)),
+  );
+};
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
 const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));

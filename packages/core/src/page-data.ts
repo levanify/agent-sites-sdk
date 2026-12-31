@@ -1,6 +1,6 @@
 /** What the scripts of a page can ask of `/_sites/data`. The data service applies the rules. */
 import { explain, int, oneOf, reading, record } from "@agent-kit/product/effect/schema";
-import { LIMITS } from "@agent-sites/format";
+import { parseJson as jsonIn, LIMITS } from "@agent-sites/format";
 import { Effect, Result, Schema } from "effect";
 import { Data, type DataContext, type Document, type Write } from "./contracts.ts";
 import { refuse, type SiteError } from "./errors.ts";
@@ -49,10 +49,7 @@ const WritesInput = Schema.Struct({
 });
 
 const parseJson = (text: string, what: string): Result.Result<unknown, SiteError> =>
-  Result.try({
-    try: () => JSON.parse(text) as unknown,
-    catch: () => refuse("invalid", `${what} is not valid JSON.`),
-  });
+  Result.mapError(jsonIn(text), () => refuse("invalid", `${what} is not valid JSON.`));
 
 function parse<S extends Schema.Decoder<unknown>>(
   schema: S,

@@ -1,10 +1,11 @@
 import type { ArchivedDocument } from "@agent-sites/format";
 import { Effect, Layer, Option, Stream } from "effect";
 import { attribute, requireScope } from "../actors.ts";
-import { type Attribution, Data, type DataContext, type DataService } from "../contracts.ts";
+import { Data, type DataContext, type DataService } from "../contracts.ts";
 import { all, first, run, sql } from "../db/sql.ts";
 import { refuse } from "../errors.ts";
 import { SiteData, type Sql, type SqlResult } from "../ports.ts";
+import { storedBy } from "../stored.ts";
 import { canAccess, denied, isDeclared, isEditor, rulesOf, undeclared } from "./access.ts";
 import { type DocumentRow, parsedData, toDocument } from "./documents.ts";
 import { ID } from "./fields.ts";
@@ -131,7 +132,7 @@ const make = Effect.gen(function* () {
 export const dataLayer = Layer.effect(Data, make);
 
 function toArchived(row: DocumentRow): ArchivedDocument {
-  const by = JSON.parse(row.attribution) as Attribution;
+  const by = storedBy(row.attribution);
   return {
     id: row.id,
     data: parsedData(row),

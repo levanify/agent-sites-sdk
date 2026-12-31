@@ -10,12 +10,13 @@ import { INSTRUCTIONS } from "./guide.ts";
 import { Agent, dress, outcomeOf, refusals } from "./tool.ts";
 import { dataTools } from "./tools/data.ts";
 import { fileTools } from "./tools/files.ts";
+import { linkTools } from "./tools/links.ts";
 import { earlierPreviews, panel, previewTools } from "./tools/preview.ts";
 import { siteTools } from "./tools/sites.ts";
 
 export { outcomeOf } from "./tool.ts";
 
-export const tools = { ...siteTools, ...fileTools, ...dataTools, ...previewTools };
+export const tools = { ...siteTools, ...linkTools, ...fileTools, ...dataTools, ...previewTools };
 export type ToolName = keyof typeof tools;
 
 export const sites = product({

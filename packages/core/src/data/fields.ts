@@ -74,8 +74,10 @@ export function indexedFields(
     fields.push([field, value]);
     if (fields.length === LIMITS.indexedFields) break;
   }
-  return Effect.forEach(fields, ([field, value]) =>
-    Effect.map(exactKey(value), (key) => ({ field, key })),
+  return Effect.forEach(
+    fields,
+    ([field, value]) => Effect.map(exactKey(value), (key) => ({ field, key })),
+    { concurrency: 1 },
   );
 }
 

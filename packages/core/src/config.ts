@@ -1,13 +1,16 @@
 /** Reads and checks settings from environment variables. Every target uses the same names. */
 import { layer, People } from "@agent-access/client/effect";
-import { Config, ConfigProvider, Data, Effect, Layer, Option, Redacted, Result } from "effect";
+import { Config, ConfigProvider, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { SCOPES } from "./contracts.ts";
 import type { Config as Settled } from "./ports.ts";
 
 export type Env = Record<string, string | undefined>;
 
 /** Something the person starting the server must fix. The message says which variable to set. */
-export class ConfigError extends Data.TaggedError("ConfigError")<{ readonly message: string }> {}
+export class ConfigError extends Schema.TaggedError<
+  ConfigError,
+  { readonly brand: unique symbol }
+>()("ConfigError", { message: Schema.String }) {}
 const wrong = (message: string) => new ConfigError({ message });
 
 /** Settings from an environment. An empty one is the same as none. */

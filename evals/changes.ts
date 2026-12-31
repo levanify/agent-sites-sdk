@@ -212,7 +212,7 @@ try {
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     });
-    // Not checked with zod, which the root does not have: a wrong shape ends in a job that went wrong.
+    // Not checked, because this only measures: a wrong shape ends in a job that went wrong.
     const answer = (await response.json()) as { readonly result?: Shape };
     assert(answer.result, `${method} was not answered: ${response.status}`);
     return answer.result;

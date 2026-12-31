@@ -7,6 +7,7 @@ import {
   ConfigError,
   type Env,
   isLocalHost,
+  LibraryFailed,
   need,
   PEOPLE_SETTINGS,
   peopleLayer,
@@ -16,8 +17,7 @@ import {
   setting,
 } from "@agent-sites/core";
 import { ConfigProvider, Effect, Layer, Redacted, Schema } from "effect";
-import type { AzureAccount } from "./blobs/azure.ts";
-import type { S3Account, S3Options } from "./blobs/s3.ts";
+import type { AzureAccount, S3Account, S3Options } from "./blobs/accounts.ts";
 
 export type BlobSettings =
   | { kind: "files" }
@@ -39,7 +39,7 @@ const read = Effect.gen(function* () {
   const defaults = { APP_ORIGIN: `http://localhost:${port}`, SITES_HOST: `localhost:${port}` };
   const origin = (yield* setting("APP_ORIGIN")) ?? defaults.APP_ORIGIN;
   const isLocal = isLocalHost(URL.parse(origin)?.hostname ?? "");
-  const keys = !production && isLocal ? localKeys(dataDir) : null;
+  const keys = !production && isLocal ? yield* localKeys(dataDir) : null;
   const who = yield* Effect.forEach(PEOPLE_SETTINGS, setting, { concurrency: 1 });
   const madeOwnerKey = keys && who.every((value) => value === null) ? keys.OWNER_KEY : null;
 
@@ -73,21 +73,28 @@ const Keys = Schema.fromJsonString(
 );
 
 /** Made once and kept beside the data, so that secrets and sign-ins survive a restart. */
-function localKeys(dataDir: string): typeof Keys.Type {
+const localKeys = Effect.fnUntraced(function* (dataDir: string) {
   const file = join(dataDir, "keys.json");
   mkdirSync(dataDir, { recursive: true });
   const keys = {
     MASTER_KEY: randomBytes(32).toString("base64"),
     OWNER_KEY: randomBytes(24).toString("hex"),
   };
-  try {
-    writeFileSync(file, JSON.stringify(keys, null, 2), { mode: 0o600, flag: "wx" });
-    return keys;
-  } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
-    return Schema.decodeUnknownSync(Keys)(readFileSync(file, "utf8"));
-  }
-}
+  const write = Effect.try({
+    try: () => writeFileSync(file, JSON.stringify(keys, null, 2), { mode: 0o600, flag: "wx" }),
+    catch: (cause) => new LibraryFailed({ cause }),
+  });
+  const kept = Effect.suspend(() => Schema.decodeUnknownEffect(Keys)(readFileSync(file, "utf8")));
+  return yield* Effect.as(write, keys).pipe(
+    Effect.catchTag("LibraryFailed", ({ cause }) =>
+      cause instanceof Error && "code" in cause && cause.code === "EEXIST"
+        ? kept
+        : Effect.die(cause),
+    ),
+    // Only we write it, so a broken one is a fault that whoever runs the server has to see.
+    Effect.catchTag("SchemaError", (error) => Effect.die(error)),
+  );
+});
 
 const wholeNumber = Effect.fnUntraced(function* <None>(
   name: string,

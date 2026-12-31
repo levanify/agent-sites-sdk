@@ -5,7 +5,7 @@ import { first, run, sql } from "./db/sql.ts";
 import { hashToken, newToken } from "./ids.ts";
 import { Control } from "./ports.ts";
 import { keep, recall } from "./standing.ts";
-import { now, nowText } from "./time.ts";
+import { later, now, nowText } from "./time.ts";
 import { asUser, People } from "./who.ts";
 
 const SECOND = 1000;
@@ -19,7 +19,7 @@ const make = Effect.gen(function* () {
   const issue = Effect.fnUntraced(function* (kind: Kind, siteId: string, person: string) {
     const token = newToken(kind);
     const at = yield* now;
-    const expiresAt = new Date(at.getTime() + LASTS[kind]).toISOString();
+    const expiresAt = later(at, LASTS[kind]).toISOString();
     yield* run(control, [
       sql`DELETE FROM site_sessions WHERE expires_at <= ${at.toISOString()}`,
       sql`INSERT INTO site_sessions (token_hash, kind, site_id, person, expires_at)

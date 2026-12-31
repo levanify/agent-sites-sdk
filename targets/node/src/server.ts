@@ -3,7 +3,9 @@ import { join } from "node:path";
 import {
   Blobs,
   Control,
+  certain,
   handle,
+  logs,
   migrate,
   Outbound,
   Settings as PlatformSettings,
@@ -12,7 +14,7 @@ import {
   type Sql,
   tick,
 } from "@agent-sites/core";
-import { Deferred, Effect, Fiber, Layer } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { fileBlobs } from "./blobs/files.ts";
 import { serveHttp } from "./http.ts";
 import { createOutbound } from "./outbound.ts";
@@ -50,6 +52,7 @@ const serverLayer = (settings: Settings) =>
         Layer.succeed(Outbound, createOutbound()),
       ),
     ),
+    Layer.provideMerge(logs),
   );
 
 /** The next tick is set only when this one is done, so they never overlap. */
@@ -65,9 +68,8 @@ const keepTicking = Effect.gen(function* () {
     Effect.gen(function* () {
       let isStopping = yield* pause(1_000);
       while (!isStopping) {
-        yield* Effect.catchCause(tick, (cause) =>
-          Effect.logError("Scheduled refresh failed:", cause),
-        );
+        const done = yield* Effect.exit(tick);
+        if (Exit.isFailure(done)) yield* Effect.logError("Scheduled refresh failed:", done.cause);
         isStopping = yield* pause(TICK_MS);
       }
     }),
@@ -94,7 +96,7 @@ const databaseLayer = (settings: Settings) =>
 const openDatabase = Effect.fnUntraced(function* (settings: Settings) {
   const { databaseUrl, databasePool, dataDir } = settings;
   if (!databaseUrl) return yield* openSqlite(join(dataDir, "agent-sites.db"));
-  const { openPostgres } = yield* Effect.promise(() => import("./postgres.ts"));
+  const { openPostgres } = yield* certain(() => import("./postgres.ts"));
   return yield* openPostgres(databaseUrl, databasePool);
 });
 
@@ -103,11 +105,11 @@ const openBlobs = Effect.fnUntraced(function* ({ blobs, dataDir }: Settings) {
     case "files":
       return fileBlobs(join(dataDir, "blobs"));
     case "s3": {
-      const { awsCredentials, s3Blobs } = yield* Effect.promise(() => import("./blobs/s3.ts"));
+      const { awsCredentials, s3Blobs } = yield* certain(() => import("./blobs/s3.ts"));
       return s3Blobs(blobs, yield* awsCredentials(blobs.account));
     }
     case "azure": {
-      const { azureBlobs } = yield* Effect.promise(() => import("./blobs/azure.ts"));
+      const { azureBlobs } = yield* certain(() => import("./blobs/azure.ts"));
       return yield* azureBlobs(blobs.account, blobs.container);
     }
   }

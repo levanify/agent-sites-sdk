@@ -4,8 +4,8 @@ import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { createTarPacker, packTar } from "modern-tar";
 import { beforeEach, describe, expect, test } from "vitest";
-import type { Archive } from "../src/archive.ts";
 import { compare } from "../src/compare.ts";
+import type { Archive } from "../src/contents.ts";
 import { at, cli, json, newServer, put, read, server, signIn, stub, TRIP } from "./cli-support.ts";
 
 describe("signing in", () => {

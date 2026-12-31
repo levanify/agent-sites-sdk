@@ -12,11 +12,14 @@ export const EXIT = {
 export type FailureCode = keyof typeof EXIT;
 
 /** An expected failure. The message says what is wrong and what to do next. */
-export class CliError extends Schema.TaggedError<CliError>()("CliError", {
-  code: Schema.Literals(["failed", "usage", "conflict", "signed_out", "invalid", "mismatch"]),
-  message: Schema.String,
-  details: Schema.Record(Schema.String, Schema.Unknown),
-}) {}
+export class CliError extends Schema.TaggedError<CliError, { readonly brand: unique symbol }>()(
+  "CliError",
+  {
+    code: Schema.Literals(["failed", "usage", "conflict", "signed_out", "invalid", "mismatch"]),
+    message: Schema.String,
+    details: Schema.Record(Schema.String, Schema.Unknown),
+  },
+) {}
 
 export const failure = (
   code: FailureCode,

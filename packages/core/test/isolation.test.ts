@@ -293,3 +293,88 @@ test("a hostile page reaches neither the console, nor agents, nor the site next 
   // What is not approved is not in the policy, though site.json asks for it.
   expect(file.headers.get("content-security-policy")).not.toContain("maps.example.org");
 });
+
+test("no address of a site reaches site.json, another site or anything outside its files", async () => {
+  const here = await world();
+  const { acme, other, services, fetch } = here;
+  for (const { user, id } of [acme, other])
+    await services.sites.share(user, id, { principal: "everyone", role: "viewer" });
+  const steps = ["../", "..%2f", "%2e%2e/", "%2e%2e%2f", "..%5c", "..\\", ".%2e/", "%252e%252e/"];
+  const to = ["globex/index.html", `${other.id}/index.html`, "site.json", "etc/passwd", ""];
+  const paths = steps.flatMap((step) =>
+    to.flatMap((target) => [
+      `/${step}${target}`,
+      `/${step.repeat(8)}${target}`,
+      `/index.html/${step.repeat(2)}${target}`,
+      `/_sites/${step}${target}`,
+    ]),
+  );
+  const odd = [
+    "/site.json",
+    "/SITE.JSON",
+    "/site%2ejson",
+    "//site.json",
+    "/./site.json",
+    "/%2Fsite.json",
+  ];
+  const names = [
+    "/__proto__",
+    "/constructor",
+    "/index.html%00.png",
+    "/%00",
+    "/%",
+    "/%ff",
+    "/%c0%ae%c0%ae/",
+  ];
+  for (const path of [...paths, ...odd, ...names, "//globex.localhost:8787/"]) {
+    const response = await fetch(new Request(`${at("acme")}${path}`));
+    const text = await response.text();
+    expect({ path, status: response.status }).toEqual({
+      path,
+      // Its own first page is what `/../../` is once a browser has read it.
+      status: text === "<h1>Acme</h1>" ? 200 : 404,
+    });
+    expect({ path, leaks: /Globex|maps\.example\.org|"format"/.test(text) }).toEqual({
+      path,
+      leaks: false,
+    });
+  }
+});
+
+test("another spelling of a guarded address is no way around its guard", async () => {
+  const { acme, fetch } = await world();
+  const spellings = (path: string) => [
+    path.toUpperCase(),
+    path.replace(/^\/./, (start) => start.toUpperCase()),
+    `/${path}`,
+    `${path}/`,
+    path.replace(/([a-z])/, (letter) => `%${letter.charCodeAt(0).toString(16)}`),
+    path.replace(/\/(?=[^/]*$)/, "//"),
+    `/${path.slice(1).replace(/\/(?=[^/]*$)/, "%2f")}`,
+    `${path};x`,
+    `/x/..${path}`,
+  ];
+  const guarded: [base: string, path: string, method?: string][] = [
+    [APP, "/mcp", "POST"],
+    [APP, `/sites/${acme.id}`],
+    [APP, `/sites/${acme.id}/sharing`],
+    [APP, `/open/${acme.id}`],
+    [APP, "/transfer/import", "POST"],
+    [APP, "/import"],
+    [APP, "/trash"],
+    [at("acme"), "/_sites/data/notes"],
+    [at("acme"), "/_sites/data/notes/first"],
+    [at("acme"), "/_sites/me"],
+    [at("acme--draft"), "/index.html"],
+  ];
+  for (const [base, path, method = "GET"] of guarded)
+    for (const spelled of [path, ...spellings(path)]) {
+      const response = await fetch(new Request(`${base}${spelled}`, { method }));
+      const text = await response.text();
+      const { status } = response;
+      const isRefused = status === 401 || status === 403 || status === 404 || status === 405;
+      const isSignIn = status === 303 || status === 302 || /sign in|signed in/i.test(text);
+      expect({ base, spelled, status, ok: isRefused || isSignIn }).toMatchObject({ ok: true });
+      expect({ spelled, leaks: text.includes("Acme") }).toEqual({ spelled, leaks: false });
+    }
+});

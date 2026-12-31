@@ -1,9 +1,9 @@
 /** What Cloudflare supplies: D1, a Durable Object for each site, R2 and its own `fetch`. */
-import { Blobs, Control, noAnswer, Outbound, SiteData } from "@agent-sites/core";
+import { Blobs, Control, certain, noAnswer, Outbound, SiteData } from "@agent-sites/core";
 import type { D1Database, DurableObjectNamespace, R2Bucket } from "@cloudflare/workers-types";
 import { Effect, Layer } from "effect";
 import { d1Sql } from "./d1.ts";
-import { type SiteData as SiteObject, siteSql } from "./site-data.ts";
+import { type SiteObject, siteSql } from "./site-sql.ts";
 
 export interface Bindings {
   DB: D1Database;
@@ -30,14 +30,13 @@ export const portsLayer = (env: Bindings) =>
 const DELETE_LIMIT = 1_000;
 
 const r2Blobs = (bucket: R2Bucket): Blobs["Service"] => ({
-  put: (key, bytes) => Effect.asVoid(Effect.promise(() => bucket.put(key, bytes))),
-  get: (key) =>
-    Effect.promise(async () => {
-      const object = await bucket.get(key);
-      return object && new Uint8Array(await object.arrayBuffer());
-    }),
+  put: (key, bytes) => Effect.asVoid(certain(() => bucket.put(key, bytes))),
+  get: Effect.fnUntraced(function* (key) {
+    const object = yield* certain(() => bucket.get(key));
+    return object && new Uint8Array(yield* certain(() => object.arrayBuffer()));
+  }),
   delete: Effect.fnUntraced(function* (keys) {
     for (let i = 0; i < keys.length; i += DELETE_LIMIT)
-      yield* Effect.promise(() => bucket.delete(keys.slice(i, i + DELETE_LIMIT)));
+      yield* certain(() => bucket.delete(keys.slice(i, i + DELETE_LIMIT)));
   }),
 });

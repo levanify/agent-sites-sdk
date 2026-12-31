@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Blobs } from "@agent-sites/core";
+import { attempt, type Blobs, certain } from "@agent-sites/core";
 import { Effect } from "effect";
 
 /** Files named by the hash of their key, so no key can point outside the folder. */
@@ -10,25 +10,25 @@ export function fileBlobs(root: string): Blobs["Service"] {
     const hash = createHash("sha256").update(key).digest("hex");
     return join(root, hash.slice(0, 2), hash.slice(2));
   };
-  const remove = (path: string) => Effect.promise(() => rm(path, { force: true }));
+  const remove = (path: string) => certain(() => rm(path, { force: true }));
   return {
     put: Effect.fnUntraced(function* (key, bytes) {
       const path = pathOf(key);
-      yield* Effect.promise(() => mkdir(dirname(path), { recursive: true }));
+      yield* certain(() => mkdir(dirname(path), { recursive: true }));
       // Written whole, then renamed: a reader or a crash never sees half a file.
       const temporary = `${path}.${randomUUID()}.tmp`;
       yield* write(temporary, bytes).pipe(
-        Effect.andThen(Effect.promise(() => rename(temporary, path))),
+        Effect.andThen(certain(() => rename(temporary, path))),
         Effect.onError(() => remove(temporary)),
       );
     }),
     get: (key) =>
-      Effect.tryPromise({ try: () => readFile(pathOf(key)), catch: (error) => error }).pipe(
+      attempt(() => readFile(pathOf(key))).pipe(
         Effect.map((bytes) => new Uint8Array(bytes)),
-        Effect.catch((error) =>
-          error instanceof Error && "code" in error && error.code === "ENOENT"
+        Effect.catchTag("LibraryFailed", ({ cause }) =>
+          cause instanceof Error && "code" in cause && cause.code === "ENOENT"
             ? Effect.succeed(null)
-            : Effect.die(error),
+            : Effect.die(cause),
         ),
       ),
     delete: (keys) =>
@@ -38,11 +38,11 @@ export function fileBlobs(root: string): Blobs["Service"] {
 
 const write = (path: string, bytes: Uint8Array) =>
   Effect.acquireUseRelease(
-    Effect.promise(() => open(path, "wx")),
+    certain(() => open(path, "wx")),
     (file) =>
-      Effect.promise(async () => {
-        await file.writeFile(bytes);
-        await file.sync();
-      }),
-    (file) => Effect.promise(() => file.close()),
+      Effect.andThen(
+        certain(() => file.writeFile(bytes)),
+        certain(() => file.sync()),
+      ),
+    (file) => certain(() => file.close()),
   );

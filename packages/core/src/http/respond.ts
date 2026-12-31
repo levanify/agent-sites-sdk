@@ -4,6 +4,7 @@ import type { Refusal } from "@agent-kit/product/effect";
 import { type Cause, Effect, Result } from "effect";
 import { isSiteError, refuse, type SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
+import { attempt } from "../library.ts";
 import type { Config } from "../ports.ts";
 import { page } from "./page.tsx";
 
@@ -136,8 +137,8 @@ export function limitBody(request: Request, maxBytes: number): Result.Result<Req
 
 /** Reads a body that `limitBody` may have limited. */
 export const readBody = <A>(read: () => Promise<A>): Effect.Effect<A, SiteError> =>
-  Effect.tryPromise({ try: read, catch: (error) => error }).pipe(
-    Effect.catch((error) => (isSiteError(error) ? Effect.fail(error) : Effect.die(error))),
+  Effect.catchTag(attempt(read), "LibraryFailed", ({ cause }) =>
+    isSiteError(cause) ? Effect.fail(cause) : Effect.die(cause),
   );
 
 export const bytesOf = (request: Request) =>

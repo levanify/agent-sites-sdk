@@ -1,9 +1,9 @@
 /** Turning what people have (a page, a CSV) into what a site is made of. */
 
 import type { ArchivedDocument } from "@agent-sites/format";
-import { FORMAT_VERSION, LIMITS, MANIFEST_PATH } from "@agent-sites/format";
+import { FORMAT_VERSION, LIMITS, MANIFEST_PATH, parseJson } from "@agent-sites/format";
 import { Result } from "effect";
-import type { Files } from "./archive.ts";
+import type { Files } from "./contents.ts";
 import { type CliError, usage } from "./errors.ts";
 import { isObject, parseObject } from "./json.ts";
 
@@ -96,10 +96,9 @@ export function toDocuments(
 }
 
 function fromJson(fileName: string, text: string): Result.Result<Rows, CliError> {
-  const read = Result.try({
-    try: (): unknown => JSON.parse(text),
-    catch: (error) => usage(`${fileName} is not valid JSON: ${(error as Error).message}`),
-  });
+  const read = Result.mapError(parseJson(text), (said) =>
+    usage(`${fileName} is not valid JSON: ${said}`),
+  );
   if (Result.isFailure(read)) return Result.fail(read.failure);
   const json = read.success;
   if (Array.isArray(json) && json.every(isObject)) return Result.succeed(json);

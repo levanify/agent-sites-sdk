@@ -21,7 +21,7 @@ export const limitStrangers = Effect.fnUntraced(function* (db: Sql, ctx: DataCon
     // Counted only now, so that what one person is refused does not use up everyone's share.
     (yield* withinLimits(db, siteId, [{ bucket: "site", max: WRITES.site, add }]));
   if (!allowed)
-    yield* refuse(
+    return yield* refuse(
       "too_many",
       `Too many changes at once by people the site is not shared with: at most ${WRITES.person} a minute each. Nothing was stored. Try again in a minute.`,
       { retryAfterSeconds: 60 },

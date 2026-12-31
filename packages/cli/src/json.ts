@@ -1,3 +1,4 @@
+import { parseJson } from "@agent-sites/format";
 import { Result } from "effect";
 
 export const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -5,6 +6,6 @@ export const isObject = (value: unknown): value is Record<string, unknown> =>
 
 /** Null for text that is not JSON, or not an object. */
 export function parseObject(text: string): Record<string, unknown> | null {
-  const value = Result.getOrNull(Result.try((): unknown => JSON.parse(text)));
+  const value = Result.getOrNull(parseJson(text));
   return isObject(value) ? value : null;
 }

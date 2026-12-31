@@ -3,7 +3,7 @@
  * sets `lease_until` runs it, and if that server dies the lease ends and another one takes over.
  */
 import type { Manifest, Source } from "@agent-sites/format";
-import { Cause, Effect, Layer, Option } from "effect";
+import { Effect, Exit, Layer, Option } from "effect";
 import { requireScope } from "../actors.ts";
 import {
   Data,
@@ -15,10 +15,10 @@ import {
 } from "../contracts.ts";
 import { all, first, run, sql } from "../db/sql.ts";
 import { refuse, type SiteError } from "../errors.ts";
-import { logDefect } from "../log.ts";
+import { contained, logDefect } from "../log.ts";
 import { Control, consoleUrl, Outbound, Settings, SiteData, type Statement } from "../ports.ts";
 
-import { now, nowText } from "../time.ts";
+import { dateOf, later, latest, now, nowText } from "../time.ts";
 import { containsSecret } from "./echo.ts";
 import { fetchJson } from "./fetch.ts";
 import { mapRows, mapSnapshot } from "./map.ts";
@@ -43,6 +43,18 @@ interface SourceRow {
 }
 
 type Outcome = Pick<SourceStatus, "state" | "message">;
+
+/** What the status of the source says. A refusal says why itself, and anything else is logged. */
+const outcomeOf = (what: string, exit: Exit.Exit<Outcome, SiteError>): Effect.Effect<Outcome> => {
+  if (Exit.isSuccess(exit)) return Effect.succeed(exit.value);
+  const known = Exit.findErrorOption(exit);
+  if (Option.isSome(known))
+    return Effect.succeed({ state: "failed", message: known.value.message });
+  return Effect.as(logDefect(what, exit.cause), {
+    state: "failed",
+    message: "The refresh failed because of a problem on this server. Try again later.",
+  });
+};
 
 /** A row as it was when this server claimed it. */
 interface Claim {
@@ -79,7 +91,7 @@ const make = Effect.gen(function* () {
     manual: boolean,
   ): Effect.fn.Return<Claim | null> {
     const at = yield* now;
-    const leaseUntil = new Date(at.getTime() + LEASE_MS);
+    const leaseUntil = later(at, LEASE_MS);
     const [update, read] = yield* run(control, [
       {
         sql: `UPDATE sources SET lease_until = ? WHERE site_id = ? AND name = ?
@@ -149,15 +161,10 @@ const make = Effect.gen(function* () {
       const message = yield* storeResponse(manifest, source, claimed, response);
       return { state: "ok", message };
     });
-    const { state, message } = yield* Effect.catchCause(attempt, (cause) => {
-      const known = Cause.findErrorOption(cause);
-      if (Option.isSome(known))
-        return Effect.succeed<Outcome>({ state: "failed", message: known.value.message });
-      return Effect.as(logDefect(`Source ${name} of ${siteId} failed`, cause), {
-        state: "failed",
-        message: "The refresh failed because of a problem on this server. Try again later.",
-      } satisfies Outcome);
-    });
+    const { state, message } = yield* outcomeOf(
+      `Source ${name} of ${siteId} failed`,
+      yield* Effect.exit(attempt),
+    );
     if (state !== "waiting" && containsSecret(message, sent))
       return { state, message: "The details are left out because they contain a secret." };
     return { state, message };
@@ -211,7 +218,7 @@ const make = Effect.gen(function* () {
         sql`INSERT INTO sources (site_id, name, state, message)
             VALUES (${site.id}, ${name}, 'never_run', '') ON CONFLICT (site_id, name) DO NOTHING`,
       ]);
-      const before = new Date((yield* now).getTime() - MANUAL_INTERVAL_MS).toISOString();
+      const before = later(yield* now, -MANUAL_INTERVAL_MS).toISOString();
       // A waiting source sent nothing, so it can be tried as soon as the secret is there.
       const claimed = yield* claim(
         site.id,
@@ -260,9 +267,7 @@ const make = Effect.gen(function* () {
         due,
         ({ site_id, name }) =>
           // The lease ends by itself, and then the source is tried again.
-          Effect.catchCause(runScheduled(site_id, name), (cause) =>
-            Effect.as(logDefect(`Source ${name} of ${site_id} was not run`, cause), false),
-          ),
+          contained(`Source ${name} of ${site_id} was not run`, runScheduled(site_id, name), false),
         { concurrency: CONCURRENT_RUNS },
       );
       return ran.filter(Boolean).length;
@@ -284,13 +289,13 @@ const sourceNamed = (manifest: Manifest, name: string) =>
 function nextAfter(claimed: Claim, source: Source, { state }: Outcome, now: Date): Date | null {
   const { row, manual } = claimed;
   const scheduled = nextRun(source, now);
-  const planned = row.next_run_at && new Date(row.next_run_at);
+  const planned = row.next_run_at && dateOf(row.next_run_at);
   if (!scheduled || !planned || state !== "failed") return scheduled;
   if (manual) return planned;
   if (row.state !== "failed" || !row.last_run_at) return scheduled;
-  const waited = planned.getTime() - new Date(row.last_run_at).getTime();
-  const later = new Date(now.getTime() + Math.min(2 * waited, DAY_MS));
-  return later > scheduled ? later : scheduled;
+  const waited = planned.getTime() - dateOf(row.last_run_at).getTime();
+  const delayed = later(now, Math.min(2 * waited, DAY_MS));
+  return latest(delayed, scheduled);
 }
 
 function toStatus(name: string, source: Source, row: SourceRow | null): SourceStatus {

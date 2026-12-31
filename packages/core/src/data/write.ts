@@ -1,11 +1,12 @@
 import { LIMITS, schemaValidator, type TooMuchWork, Work } from "@agent-sites/format";
 import { Effect, Result } from "effect";
 import { attribute, requireScope } from "../actors.ts";
-import type { DataContext, Document, DocumentData, Write } from "../contracts.ts";
+import type { DataContext, Document, Write } from "../contracts.ts";
 import { chunks, first, guard, run, sql } from "../db/sql.ts";
 import { refuse, type SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
 import type { Sql } from "../ports.ts";
+import { storedData } from "../stored.ts";
 import { now } from "../time.ts";
 import { canAccess, denied, isDeclared, isEditor, rulesOf, undeclared } from "./access.ts";
 import {
@@ -135,7 +136,7 @@ const checkWrite = (write: Write, where: string): Result.Result<CheckedWrite, Si
     if (write.op === "delete") return { ...write, id, json: "" };
     const json = yield* toJson(write.data, where);
     // Read back once, so that what is returned is what was stored: JSON has no -0.
-    return { ...write, id, json, data: JSON.parse(json) as DocumentData };
+    return { ...write, id, json, data: storedData(json) };
   });
 
 export const checkId = (id: unknown, where: string): Result.Result<void, SiteError> =>
@@ -322,6 +323,7 @@ const saveTouched = Effect.fnUntraced(function* (
         ),
       ];
     }),
+    { concurrency: 1 },
   );
   const added =
     touched.filter(({ after }) => after).length - touched.filter(({ before }) => before).length;
@@ -345,7 +347,7 @@ const checkRoom = Effect.fnUntraced(function* (db: Sql, siteId: string, added: n
     db,
     sql`SELECT COUNT(*) AS n FROM documents WHERE site_id = ${siteId}`,
   );
-  if ((stored?.n ?? 0) + added > LIMITS.documentsPerSite) yield* siteFull();
+  if ((stored?.n ?? 0) + added > LIMITS.documentsPerSite) return yield* siteFull();
 });
 
 export const siteFull = () =>

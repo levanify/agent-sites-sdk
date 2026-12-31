@@ -10,7 +10,6 @@ import { Context, Effect, Layer, Result } from "effect";
 import { attribute, requireScope } from "../actors.ts";
 import type {
   Actor,
-  Attribution,
   FileChange,
   FileEntry,
   SitesService,
@@ -23,7 +22,8 @@ import { hashBytes, newId } from "../ids.ts";
 import { Blobs, Control, consoleUrl, Settings } from "../ports.ts";
 import { find } from "../search.ts";
 import { publishSources } from "../sources/store.ts";
-import { now, nowText } from "../time.ts";
+import { storedBy, storedFiles } from "../stored.ts";
+import { later, now, nowText } from "../time.ts";
 import { atLeast } from "../who.ts";
 import { newestReadable, SiteAccess } from "./access.ts";
 import { logged } from "./activity.ts";
@@ -43,7 +43,7 @@ interface VersionRow {
 const summary = (row: VersionRow) => ({
   number: row.number,
   message: row.message,
-  by: JSON.parse(row.attribution) as Attribution,
+  by: storedBy(row.attribution),
   createdAt: row.created_at,
 });
 
@@ -119,7 +119,7 @@ const make = Effect.gen(function* () {
     return {
       ...summary(row),
       // Without a prototype, so that looking up a path like "constructor" finds nothing.
-      files: Object.assign(Object.create(null), JSON.parse(row.files)),
+      files: Object.assign(Object.create(null), storedFiles(row.files)),
       manifest: readStoredManifest(row.manifest),
     } as Version;
   });
@@ -319,7 +319,7 @@ const make = Effect.gen(function* () {
             "The destination or version changed. Review the draft again.",
           );
         const at = yield* now;
-        const until = new Date(at.getTime() + REVIEW_MS).toISOString();
+        const until = later(at, REVIEW_MS).toISOString();
         yield* guarded(
           control,
           [

@@ -1,10 +1,11 @@
 /** Turns a Query into SQL. */
-import { LIMITS } from "@agent-sites/format";
+import { LIMITS, parseJson } from "@agent-sites/format";
 import { Effect, Result } from "effect";
 import type { Condition, Query, Scalar } from "../contracts.ts";
 import { sql } from "../db/sql.ts";
 import { refuse, type SiteError } from "../errors.ts";
 import type { Statement } from "../ports.ts";
+import { dateOf } from "../time.ts";
 import { type DocumentRow, join } from "./documents.ts";
 import {
   exactKey,
@@ -68,10 +69,13 @@ export const compileQuery = Effect.fnUntraced(function* (
     return yield* invalid(`"where" can name at most ${LIMITS.filtersPerQuery} fields.`);
   if (!isField(orderBy)) return yield* badField;
 
-  const filters = yield* Effect.forEach(conditions, ([field, condition]) =>
-    isField(field)
-      ? Effect.map(readCondition(field, condition), (comparisons) => ({ field, comparisons }))
-      : badField,
+  const filters = yield* Effect.forEach(
+    conditions,
+    ([field, condition]) =>
+      isField(field)
+        ? Effect.map(readCondition(field, condition), (comparisons) => ({ field, comparisons }))
+        : badField,
+    { concurrency: 1 },
   );
 
   // `d` is the documents, or the index rows of one "equals" filter, which are far fewer. It never
@@ -206,7 +210,7 @@ const readCondition = Effect.fnUntraced(function* (
           return yield* invalid(
             `"in" on "${field}" takes a list of at most ${LIMITS.valuesPerInFilter} values.`,
           );
-        const keys = yield* Effect.forEach(operand as unknown[], keyOf);
+        const keys = yield* Effect.forEach(operand as unknown[], keyOf, { concurrency: 1 });
         return { on: (value) => isOneOf(value, keys) };
       }
       const operator = OPERATORS.get(name);
@@ -220,6 +224,7 @@ const readCondition = Effect.fnUntraced(function* (
         ...(name === "eq" && { equalTo: key }),
       };
     }),
+    { concurrency: 1 },
   );
 });
 
@@ -227,7 +232,7 @@ const readCondition = Effect.fnUntraced(function* (
 function momentKey(field: string, value: Scalar): Result.Result<string, SiteError> {
   if (value === null) return Result.succeed(""); // Before all of them, as null is everywhere.
   const [text = "", , , time, , , zone] = MOMENT.exec(String(value)) ?? [];
-  const moment = new Date(time && !zone ? `${text}Z` : text);
+  const moment = dateOf(time && !zone ? `${text}Z` : text);
   if (Number.isNaN(moment.getTime()) || typeof value !== "string")
     return Result.fail(
       invalid(
@@ -268,14 +273,9 @@ function readCursor(
   orderBy: string,
   direction: string,
 ): Result.Result<[string, string], SiteError> {
-  let cursor: unknown;
-  try {
-    cursor = JSON.parse(
-      new TextDecoder().decode(Uint8Array.from(atob(text), (char) => char.charCodeAt(0))),
-    );
-  } catch {
-    cursor = null;
-  }
+  const cursor = Result.try(() =>
+    new TextDecoder().decode(Uint8Array.from(atob(text), (char) => char.charCodeAt(0))),
+  ).pipe(Result.flatMap(parseJson), Result.getOrNull);
   if (
     Array.isArray(cursor) &&
     cursor.length === 4 &&
