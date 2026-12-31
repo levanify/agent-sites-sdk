@@ -51,6 +51,7 @@ test("with Agent Access set, this machine needs no owner key and makes none", ()
 test("production accepts a complete configuration and never prints an owner key", () => {
   expect(readSettings(production)).toMatchObject({ madeOwnerKey: null, trustProxy: false });
   expect(readSettings({ ...production, SITES_HOST: "sites.sites.example.com" })).toBeTruthy();
+  expect(readSettings({ ...production, DATABASE_POOL: "8" }).databasePool).toBe(8);
 });
 
 test.each([
@@ -81,6 +82,8 @@ test.each([
   ["Azure without an account", { BLOBS: "azure" }, /AZURE_STORAGE_ACCOUNT_URL/],
   ["unknown storage", { BLOBS: "gcs" }, /files, s3 or azure/],
   ["a bad port", { PORT: "80a" }, /PORT/],
+  ["a pool of no connections", { DATABASE_POOL: "0" }, /DATABASE_POOL/],
+  ["a pool that is no number", { DATABASE_POOL: "many" }, /DATABASE_POOL/],
 ])("production refuses %s and says what to set", (_, change, message) => {
   expect(() => readSettings({ ...production, ...change })).toThrow(message);
 });

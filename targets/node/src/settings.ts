@@ -27,6 +27,8 @@ export interface Settings {
   dataDir: string;
   /** Postgres; SQLite in `dataDir` when absent. */
   databaseUrl?: string;
+  /** Most connections to Postgres at once. */
+  databasePool?: number;
   blobs: BlobSettings;
   /** Made here because nothing says who the people are. For whoever starts the server. */
   madeOwnerKey: string | null;
@@ -54,6 +56,7 @@ export function readSettings(env: Env): Settings {
     trustProxy: env.TRUST_PROXY === "1",
     dataDir,
     ...(env.DATABASE_URL && { databaseUrl: env.DATABASE_URL }),
+    ...(env.DATABASE_POOL && { databasePool: readPool(env.DATABASE_POOL) }),
     blobs: readBlobs(env),
     madeOwnerKey,
   };
@@ -84,6 +87,12 @@ function readPort(text = "8787"): number {
   const port = Number(text || "8787");
   if (Number.isInteger(port) && port > 0 && port < 65_536) return port;
   throw new ConfigError(`PORT must be a number from 1 to 65535, not "${text}".`);
+}
+
+function readPool(text: string): number {
+  const max = Number(text);
+  if (Number.isInteger(max) && max > 0) return max;
+  throw new ConfigError(`DATABASE_POOL must be a whole number from 1, not "${text}".`);
 }
 
 function readBlobs(env: Env): BlobSettings {
