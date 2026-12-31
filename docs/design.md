@@ -56,12 +56,18 @@ because D1 has none. Conditional writes use `guard()`, which makes the batch fai
 does not hold.
 
 The core is services that call each other through the interfaces in `contracts.ts`. Each asks for the
-actor and checks permission itself, so the console, MCP and HTTP layers hold no rules of their own,
-except who may open a site in a browser (`canOpen`).
+actor and checks permission itself, so the console, MCP and HTTP layers hold no rules of their own.
 What asks nobody is kept apart, in `sites.unchecked`.
 
-Expected failures are `SiteError`s. The code decides the HTTP status everywhere: 413 `limit` for
-something too large, 429 `too_many` for something too often.
+All of it is written with [Effect](https://effect.website). A service is a `Context.Service` that a layer
+makes, and `platform.ts` puts the layers together. A target gives the ports as layers and runs `handle` for
+each request and `tick` once a minute. On Node the program stops with its scope: it takes no new requests,
+finishes those under way and the tick, sends what is still to be reported, and closes the database. A Worker
+is never told to stop, so its scope stays open.
+
+Expected failures are `SiteError`s, one class for each code, and are in the type of what can fail with them.
+The code decides the HTTP status everywhere: 413 `limit` for something too large, 429 `too_many` for
+something too often. Everything else is a defect: it is logged by its name and place, and answered with 500.
 
 ## Upgrades
 

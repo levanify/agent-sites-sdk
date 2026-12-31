@@ -85,9 +85,11 @@ export function indexedFields(
 const MAX_DEPTH = 64;
 
 /** Checks that `data` is a plain JSON object that fits and can be stored. Returns it as text. */
-export function toJson(data: unknown, where: string): Result.Result<string, SiteError> {
-  if (!isPlainObject(data))
+export function toJson(sent: unknown, where: string): Result.Result<string, SiteError> {
+  if (!isPlainObject(sent))
     return Result.fail(refuse("invalid", `${where}: "data" must be a JSON object.`));
+  // Left out, because a page that copies a stranger's document would get another prototype from it.
+  const { ["__proto__"]: _, ...data } = sent;
   const problem = problemOf(data, 0);
   return problem ? Result.fail(refuse("invalid", `${where}: ${problem}`)) : toText(data, where);
 }

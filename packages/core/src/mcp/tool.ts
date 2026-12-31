@@ -97,11 +97,13 @@ export function dress(made: Tool, { name, title, opensPanel, hidden }: About): T
   };
 }
 
+const DEFECT = 500;
+
 /** What Agent Access is told of a call that ended with this status. */
 export function outcomeOf(status: number, about?: Pick<About, "scope">): Outcome {
   if (status < 500) return "refused";
-  // It can have failed after something was saved, and then nobody knows.
-  return about?.scope === "read" ? "failed" : "unconfirmed";
+  // A defect can come after something was saved, and then nobody knows. A refusal says what happened.
+  return status !== DEFECT || about?.scope === "read" ? "failed" : "unconfirmed";
 }
 
 const FAILED =

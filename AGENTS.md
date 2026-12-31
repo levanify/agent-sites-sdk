@@ -129,7 +129,8 @@ only stores bytes, runs SQL, sends requests and gives a tick.
 | A page or button of the console | `console/pages/`; what a button does is in `site-actions.ts` |
 | A field of `site.json` | `packages/format/src/index.ts`, with a default, for every version stored before it existed |
 | A table or column | A new step at the end of its list in `db/schema.ts` |
-| A kind of activity, or an error code | `ActivityDetails` in `contracts.ts`, `STATUS` in `errors.ts` |
+| A kind of activity, or an error code | `ActivityDetails` in `contracts.ts`, a class in `errors.ts` |
+| How a store or a library is called | `attempt` and `certain` in `library.ts`, which turn its promise into an Effect |
 | A command | `COMMANDS` in `packages/cli/src/cli.ts`, and an entry in `catalogue.json` |
 | A cloud or a database | A folder in `targets/` that supplies `ports.ts` and runs `packages/core/test/conformance.ts` |
 | A release | The version in every `package.json`, the plugin (see above), and what changed for users in `CHANGELOG.md` |
@@ -163,7 +164,14 @@ These need judgment:
 - Who people are is Agent Access's. Never store an email address or decide by one, and never take a principal apart.
 - What changes a table and its entry in the activity (`logged`) go in one batch, with `guard()` for what must still be true.
 - Never log, report or keep in the activity: contents of documents, values of secrets, tokens.
-- An expected failure is a `SiteError` that says what to do next. Any other exception is a bug, and its text is not shown.
+- An expected failure is a `SiteError` that says what to do next: `return yield* refuse("not_found", "...")`. Anything else
+  is a defect, a bug of ours: `Effect.die`. Whoever asked hears "Something went wrong", and never its text.
+- Work whose failure must not stop the rest, such as one source or one site of the trash, goes through `contained` in `log.ts`.
+- JSON from our own tables is read with `stored.ts`, all other JSON with `parseJson` and a Schema.
+- On Cloudflare a request must never wait for work that another request began: that one may be cancelled
+  (`requests.test.ts`). The client of Agent Access may share a question, because `waitUntil` keeps it going.
+- `packages/client/src/client.ts` is `old` in `standard.json` and stays as it is: browsers load it without Effect.
+  `packages/format/src/json.ts` is there until the standard allows its `JSON.parse`, which says where the mistake is.
 - Validate where data enters: HTTP, MCP, archives. What our own code stored is trusted.
 - What servers have stored keeps working. A new field of an archive is optional or has a default.
 - A bug fix starts with a test that fails without it. Tests use a service, a request or a browser, not private functions.

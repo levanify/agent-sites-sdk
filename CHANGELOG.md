@@ -1,3 +1,15 @@
+# Unreleased · Written with Effect
+
+The tools, the addresses, the format of a site and its exports, the commands and the database are as they were in
+v0.6.0. Update and start: nothing else has to be done, and going back to v0.6.0 needs nothing either.
+
+- When Agent Access answers with a code that this version does not know, agents and people are told that it could not
+  be reached (`upstream`, 502). They were told that something is not allowed (`forbidden`, 403).
+- A wrong `site.json` gets the same words as before, with these exceptions. A rule about several fields, such as the
+  key that rows need, is told once those fields are right by themselves. A collection or source with the name
+  `__proto__` is refused; it was left out without a word.
+- Agents that call a tool that does not exist, or with a list instead of named inputs, read other words for it.
+
 # v0.6.0 · Fewer connections to Postgres
 
 - A server opens at most 5 connections to Postgres, no longer 10. Set `DATABASE_POOL` if it needs more.

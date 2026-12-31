@@ -260,6 +260,18 @@ test("invalid writes are refused before anything is stored", async () => {
   expect(Math.max(...statements.map(({ params = [] }) => params.length))).toBeLessThanOrEqual(100);
 });
 
+test("no document can give another prototype to whoever copies it", async () => {
+  const { data, as } = await dataFixture({
+    notes: { access: { create: "anyone", read: "anyone" } },
+  });
+  const hostile = JSON.parse('{"__proto__":{"admin":true},"text":"hi"}');
+  const owner = as(user("ann"), "owner");
+  await data.write(as(visitor("v")), [create("notes", "n", hostile)]);
+  await data.write(owner, [{ op: "update", collection: "notes", id: "n", data: hostile }]);
+  for (const { data: fields } of (await data.query(owner, "notes", {})).documents)
+    expect(Object.entries(fields)).toEqual([["text", "hi"]]);
+});
+
 test("documents must fit the schema, including what an update leaves", async () => {
   const schema = {
     type: "object",

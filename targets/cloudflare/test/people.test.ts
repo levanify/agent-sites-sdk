@@ -6,6 +6,10 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestHarness } from "wrangler";
 
 const asked: string[] = [];
+const identity = (id: string) => ({
+  person: { id, name: id, email: `${id}@example.com`, confirmed: true },
+  ...{ organizations: [], principals: [`person:${id}`], signedOutAt: null },
+});
 /** An Agent Access that takes its time. */
 const access = createServer(async (request, response) => {
   let body = "";
@@ -14,7 +18,7 @@ const access = createServer(async (request, response) => {
   asked.push(person);
   await sleep(500);
   response.setHeader("content-type", "application/json");
-  response.end(JSON.stringify({ person: { id: person } }));
+  response.end(JSON.stringify(identity(person)));
 });
 let server: ReturnType<typeof createTestHarness>;
 
@@ -49,7 +53,7 @@ const ask = async (path: string, person: string) => {
 };
 
 test("requests that want the same answer at once share one question", async () => {
-  const ann = { person: { id: "ann" } };
+  const ann = identity("ann");
   expect(await Promise.all(["ann", "ann", "ann"].map((id) => ask("who", id)))).toEqual([
     ...[ann, ann, ann],
   ]);
@@ -58,5 +62,5 @@ test("requests that want the same answer at once share one question", async () =
 
 test("a request that ends early leaves nobody waiting for the answer it asked for", async () => {
   expect(await ask("gone", "bob")).toBe(200);
-  expect(await ask("who", "bob")).toEqual({ person: { id: "bob" } });
+  expect(await ask("who", "bob")).toEqual(identity("bob"));
 });
