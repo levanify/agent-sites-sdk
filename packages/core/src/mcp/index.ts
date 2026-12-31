@@ -3,7 +3,7 @@ import { traceOf } from "@agent-access/client/effect";
 import { answerMcp, type Entered, product } from "@agent-kit/product/effect";
 import { Context, Effect } from "effect";
 import packageJson from "../../package.json" with { type: "json" };
-import { readBody } from "../http/respond.ts";
+import { attempt } from "../library.ts";
 import { type Config, Settings } from "../ports.ts";
 import { asAgent, People } from "../who.ts";
 import { INSTRUCTIONS } from "./guide.ts";
@@ -66,6 +66,14 @@ export const handleMcp = Effect.fn("mcp")(function* (request: Request) {
   return withCors(answer, origin);
 });
 
+/** Half a message, from a client that left or that sends too much, is answered as no message at all. */
+const messageOf = (request: Request) =>
+  Effect.catchTag(
+    attempt(() => request.text()),
+    "LibraryFailed",
+    () => Effect.succeed(""),
+  );
+
 const serve = Effect.fnUntraced(function* (request: Request) {
   const people = yield* People;
   const by = yield* people.agent(request);
@@ -75,11 +83,7 @@ const serve = Effect.fnUntraced(function* (request: Request) {
     record: (done) => people.record(by, done),
   };
   const asked = { product: sites, entered, trace: traceOf(request) };
-  return yield* answerMcp(
-    asked,
-    request,
-    readBody(() => request.text()),
-  );
+  return yield* answerMcp(asked, request, messageOf(request));
 });
 
 /**

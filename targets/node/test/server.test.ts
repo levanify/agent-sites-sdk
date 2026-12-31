@@ -61,10 +61,14 @@ async function freePort() {
 
 async function start(port: number) {
   const { command, args, env } = server({ PORT: String(port) });
-  const running = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "inherit"] });
+  const running = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+  let logged = "";
+  running.stderr.on("data", (text) => {
+    logged += text;
+  });
   const exited = once(running, "exit");
   await once(running.stdout, "data");
-  return { running, exited };
+  return { running, exited, logged: () => logged };
 }
 
 /** All of an answer that says how long it is. */
@@ -101,10 +105,8 @@ test("a stop waits for the request under way, not for its connection to go idle"
   expect(await exited).toEqual([0, null]);
 }, 30_000);
 
-test("what an agent was saving when the server was told to stop is answered, and there afterwards", async () => {
-  const port = await freePort();
-  const app = `http://localhost:${port}`;
-  const first = await start(port);
+/** The key of an agent that the owner connects. */
+async function agentKey(app: string) {
   const signedIn = await fetch(`${app}/access/signin`, {
     ...{ method: "POST", redirect: "manual", headers: { origin: app } },
     body: new URLSearchParams({ key: ownerKey, return: "/" }),
@@ -114,7 +116,43 @@ test("what an agent was saving when the server was told to stop is answered, and
     .map((line) => line.split(";")[0])
     .join("; ");
   const connecting = await (await fetch(`${app}/connect`, { headers: { cookie } })).text();
-  const key = /\bme_[\w-]+/.exec(connecting)?.[0];
+  return /\bme_[\w-]+/.exec(connecting)?.[0];
+}
+
+test("a client that leaves in a message, or sends too much to sign in, is no fault of ours", async () => {
+  const port = await freePort();
+  const app = `http://localhost:${port}`;
+  const { running, exited, logged } = await start(port);
+  const key = await agentKey(app);
+  const socket = connect(port, "127.0.0.1");
+  const headers = [
+    `Host: localhost:${port}`,
+    `Authorization: Bearer ${key}`,
+    "Content-Type: application/json",
+    "Accept: application/json, text/event-stream",
+    "Content-Length: 5000",
+  ];
+  socket.write(`POST /mcp HTTP/1.1\r\n${headers.join("\r\n")}\r\n\r\n{"json`);
+  await sleep(500);
+  socket.destroy();
+  await sleep(500);
+
+  // Without a length it is refused only while it is read.
+  const tooLarge = await fetch(`${app}/access/signin`, {
+    ...{ method: "POST", headers: { origin: app }, duplex: "half" },
+    body: new Blob(["key=", "a".repeat(3_000_000)]).stream(),
+  });
+  expect(tooLarge.status).toBe(413);
+  running.kill("SIGTERM");
+  await exited;
+  expect(logged()).toBe("");
+}, 30_000);
+
+test("what an agent was saving when the server was told to stop is answered, and there afterwards", async () => {
+  const port = await freePort();
+  const app = `http://localhost:${port}`;
+  const first = await start(port);
+  const key = await agentKey(app);
   const headers = {
     ...{ authorization: `Bearer ${key}`, "content-type": "application/json" },
     accept: "application/json, text/event-stream",

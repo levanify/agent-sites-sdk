@@ -91,7 +91,9 @@ export const asAgent = (identity: AgentIdentity): AgentActor => ({
 
 type Asked<A> = Effect.Effect<A, SiteError>;
 
-export interface PeopleService extends Pick<PeopleShape, "kind" | "ask" | "handle"> {
+export interface PeopleService extends Pick<PeopleShape, "kind" | "ask"> {
+  /** Answers what belongs to signing in, and null to anything else. */
+  handle(request: Request): Asked<Response | null>;
   who(request: Request): Asked<Identity | null>;
   agent(request: Request): Effect.Effect<AgentIdentity, SiteError | Respond>;
   identity(person: string): Asked<Identity | null>;
