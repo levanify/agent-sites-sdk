@@ -81,6 +81,7 @@ For the container only:
 | `TRUST_PROXY` | off | `1` behind a load balancer or proxy that sets `X-Forwarded-For` and `X-Forwarded-Proto`. Never otherwise: visitors could then lie about their address |
 | `DATA_DIR` | `/data` in the image | Where SQLite and files are kept |
 | `DATABASE_URL` | SQLite | `postgres://user:password@host:5432/name?sslmode=verify-full`. The password can be in `PGPASSWORD` instead |
+| `DATABASE_POOL` | `5` | Most connections that one server opens to Postgres |
 | `BLOBS` | `files` | `files`, `s3` or `azure` |
 | `S3_BUCKET`, `S3_REGION` | | With `BLOBS=s3`. The region falls back to `AWS_REGION` |
 | `S3_ENDPOINT` | AWS | For S3-compatible storage that is not AWS |
@@ -93,6 +94,14 @@ For the container only:
 
 More than one container may run at once if they share Postgres and S3 or Azure storage. With SQLite
 or `BLOBS=files`, run exactly one.
+
+With Postgres, give the server a login that owns a database of its own. It needs no other rights. A pooler such as
+PgBouncer may stand in between, also in transaction mode:
+
+```sql
+CREATE ROLE agent_sites LOGIN PASSWORD '...';
+CREATE DATABASE agent_sites OWNER agent_sites;
+```
 
 ## Docker
 

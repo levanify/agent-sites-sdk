@@ -93,9 +93,9 @@ export async function migrateAll(db: Sql): Promise<void> {
 type Database = Sql & { close(): void | Promise<void> };
 
 // Loaded when used: most servers need neither the Azure SDK nor a Postgres client.
-async function openDatabase({ databaseUrl, dataDir }: Settings): Promise<Database> {
+async function openDatabase({ databaseUrl, databasePool, dataDir }: Settings): Promise<Database> {
   if (!databaseUrl) return openSqlite(join(dataDir, "agent-sites.db"));
-  return (await import("./postgres.ts")).openPostgres(databaseUrl);
+  return (await import("./postgres.ts")).openPostgres(databaseUrl, databasePool);
 }
 
 async function openBlobs({ blobs, dataDir }: Settings): Promise<Blobs> {
