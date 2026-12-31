@@ -1,7 +1,7 @@
 /** Small pieces every route shares: pages, JSON, errors, redirects, cookies and body limits. */
 import type { Respond } from "@agent-access/client/effect";
 import type { Refusal } from "@agent-kit/product/effect";
-import { type Cause, Effect, Result } from "effect";
+import { Cause, Effect, Result } from "effect";
 import { isSiteError, refuse, type SiteError } from "../errors.ts";
 import { newId } from "../ids.ts";
 import { attempt } from "../library.ts";
@@ -102,7 +102,13 @@ export const answered = <R>(
     Effect.catch((error) =>
       Effect.succeed("response" in error ? error.response : refused(error, api)),
     ),
-    Effect.catchCause((cause) => broken(request, cause, api)),
+    Effect.catchCause((cause) => {
+      // A package that reads a body knows nothing of the refusal that `limitBody` ends it with.
+      const defect = Cause.squash(cause);
+      return isSiteError(defect)
+        ? Effect.succeed(refused(defect, api))
+        : broken(request, cause, api);
+    }),
   );
 
 /** The same request with a body that fails as soon as more than `maxBytes` have been read. */
