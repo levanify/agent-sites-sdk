@@ -1,6 +1,6 @@
 import { type AccessLevel, LIMITS } from "@agent-sites/format";
 import { expect, test } from "vitest";
-import type { DataContext, Write } from "../src/contracts.ts";
+import type { DataContext, DocumentData, Write } from "../src/contracts.ts";
 import { canAccess } from "../src/data/index.ts";
 import type { Statement } from "../src/ports.ts";
 import { agent, dataFixture, manifest, user, visitor } from "./data-fixture.ts";
@@ -264,7 +264,7 @@ test("no document can give another prototype to whoever copies it", async () => 
   const { data, as } = await dataFixture({
     notes: { access: { create: "anyone", read: "anyone" } },
   });
-  const hostile = JSON.parse('{"__proto__":{"admin":true},"text":"hi"}');
+  const hostile = JSON.parse('{"__proto__":{"admin":true},"text":"hi"}') as DocumentData;
   const owner = as(user("ann"), "owner");
   await data.write(as(visitor("v")), [create("notes", "n", hostile)]);
   await data.write(owner, [{ op: "update", collection: "notes", id: "n", data: hostile }]);
