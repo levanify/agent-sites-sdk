@@ -8,6 +8,7 @@ v0.6.0. Update and start: nothing else has to be done, and going back to v0.6.0 
 - A wrong `site.json` gets the same words as before, with these exceptions. A rule about several fields, such as the
   key that rows need, is told once those fields are right by themselves. A collection or source with the name
   `__proto__` is refused; it was left out without a word.
+- The packed command-line tool is 267 kB instead of 181 kB. It still needs Node 22.13 and nothing else.
 - Agents that call a tool that does not exist, or with a list instead of named inputs, read other words for it.
 
 # v0.6.0 · Fewer connections to Postgres
