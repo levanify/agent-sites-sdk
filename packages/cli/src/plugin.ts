@@ -7,9 +7,11 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GUIDE } from "@agent-sites/core/guide";
+import { Effect } from "effect";
 import packageJson from "../package.json" with { type: "json" };
 import { serverOrigin } from "./config.ts";
-import { CliError } from "./errors.ts";
+import { ifThere, onDisk } from "./disk.ts";
+import { failure } from "./errors.ts";
 import { replaceFiles } from "./folder.ts";
 import { isObject, parseObject } from "./json.ts";
 
@@ -30,11 +32,11 @@ const VERSION = packageJson.version;
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** Path from the marketplace root -> content. The plugin itself is in `plugin/`. */
-export async function pluginFiles(
+export const pluginFiles = Effect.fn("pluginFiles")(function* (
   server: string,
-  marketplace = NAME,
-): Promise<Map<string, string | Uint8Array>> {
-  const url = `${serverOrigin(server)}/mcp`;
+  marketplace: string = NAME,
+) {
+  const url = `${yield* Effect.fromResult(serverOrigin(server))}/mcp`;
   const about = { name: NAME, version: VERSION, description: DESCRIPTION, author: AUTHOR };
   const files = new Map<string, string | Uint8Array>([
     // Agent Plugins: ChatGPT, Codex, Antigravity, Grok Build, Copilot. Version 1.0.0 because Codex
@@ -107,15 +109,17 @@ export async function pluginFiles(
     ],
     ["plugin/README.md", readme(url, marketplace)],
   ]);
-  for (const entry of await readdir(SOURCE, { recursive: true, withFileTypes: true })) {
+  const sources = yield* onDisk(() => readdir(SOURCE, { recursive: true, withFileTypes: true }));
+  for (const entry of sources) {
     if (!entry.isFile() || entry.name === ".DS_Store") continue;
     const path = join(entry.parentPath, entry.name);
-    files.set(`plugin/${relative(SOURCE, path).replaceAll("\\", "/")}`, await readFile(path));
+    const content = yield* onDisk(() => readFile(path));
+    files.set(`plugin/${relative(SOURCE, path).replaceAll("\\", "/")}`, content);
   }
   for (const [topic, markdown] of Object.entries(GUIDE))
     files.set(`plugin/skills/build-site/references/${topic}.md`, markdown);
   return files;
-}
+});
 
 const readme = (url: string, marketplace: string) => `# ${TITLE}
 
@@ -140,29 +144,31 @@ another server or a newer version.
 `;
 
 /** Over an earlier plugin of ours too, but not over anything that someone added to it. */
-export async function writePlugin(folder: string, files: Map<string, string | Uint8Array>) {
-  const present = await readdir(join(folder, "plugin"), {
-    recursive: true,
-    withFileTypes: true,
-  }).catch(() => []);
-  const added = present
+export const writePlugin = Effect.fn("writePlugin")(function* (
+  folder: string,
+  files: Map<string, string | Uint8Array>,
+) {
+  const present = yield* ifThere(() =>
+    readdir(join(folder, "plugin"), { recursive: true, withFileTypes: true }),
+  );
+  const added = (present ?? [])
     .filter((entry) => !entry.isDirectory() && entry.name !== ".DS_Store")
     .map((entry) => relative(folder, join(entry.parentPath, entry.name)).replaceAll("\\", "/"))
     .filter((path) => !files.has(path));
   for (const path of files.keys())
-    if (path.endsWith("/marketplace.json") && !(await listsOnlyUs(join(folder, path))))
+    if (path.endsWith("/marketplace.json") && !(yield* listsOnlyUs(join(folder, path))))
       added.push(path);
   if (added.length)
-    throw new CliError(
+    return yield* failure(
       "conflict",
       `These files in ${folder} are not ones this command would write, or have been added to:\n${added.map((path) => `  ${path}`).join("\n")}\nNothing was written. Move or delete them, or name another folder.`,
       { inTheWay: added },
     );
-  await replaceFiles(folder, files, { ours: files.keys() });
-}
+  yield* replaceFiles(folder, files, { ours: files.keys() });
+});
 
-async function listsOnlyUs(path: string): Promise<boolean> {
-  const text = await readFile(path, "utf8").catch(() => null);
+const listsOnlyUs = Effect.fnUntraced(function* (path: string) {
+  const text = yield* ifThere(() => readFile(path, "utf8"));
   if (text === null) return true;
   const plugins = parseObject(text)?.plugins;
   return (
@@ -171,4 +177,4 @@ async function listsOnlyUs(path: string): Promise<boolean> {
     isObject(plugins[0]) &&
     plugins[0].name === NAME
   );
-}
+});

@@ -5,8 +5,13 @@
  *   node scripts/build-plugin.ts [https://your-server]
  */
 import { fileURLToPath } from "node:url";
+import { Effect } from "effect";
 import { pluginFiles, writePlugin } from "../packages/cli/src/plugin.ts";
 
-const files = await pluginFiles(process.argv[2] ?? "http://localhost:8787");
-await writePlugin(fileURLToPath(new URL("..", import.meta.url)), files);
-console.log([...files.keys()].join("\n"));
+await Effect.runPromise(
+  Effect.gen(function* () {
+    const files = yield* pluginFiles(process.argv[2] ?? "http://localhost:8787");
+    yield* writePlugin(fileURLToPath(new URL("..", import.meta.url)), files);
+    console.log([...files.keys()].join("\n"));
+  }),
+);

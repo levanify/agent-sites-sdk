@@ -17,6 +17,8 @@ export interface TestServer {
   seen: string[];
   /** Does the next request with this method, then drops the connection instead of answering. */
   loseReplyTo(method: string): void;
+  /** From now on it answers as if it had stored this document, and does not. */
+  loseDocument(id: string): Promise<unknown>;
   close(): Promise<void>;
 }
 
@@ -60,6 +62,13 @@ export async function startServer(): Promise<TestServer> {
     loseReplyTo(method) {
       losing = method;
     },
+    loseDocument: (id) =>
+      ports.siteData("any").batch([
+        {
+          sql: `CREATE TRIGGER lose AFTER UPDATE OF collection ON documents WHEN NEW.id = '${id}'
+            BEGIN DELETE FROM documents WHERE id = NEW.id; END`,
+        },
+      ]),
     close: () =>
       new Promise((resolve) => {
         http.close(() => resolve());

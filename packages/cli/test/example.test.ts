@@ -8,7 +8,7 @@ import {
   schemaValidator,
   Work,
 } from "@agent-sites/format";
-import { Result } from "effect";
+import { Effect, Result } from "effect";
 import { beforeAll, expect, test } from "vitest";
 import { findProblems } from "../src/checks.ts";
 import { readFolder } from "../src/folder.ts";
@@ -53,6 +53,6 @@ test("only editors see bookings, only editors change anything, and nothing loads
   for (const { access } of Object.values(manifest.collections))
     expect([access.create, access.update, access.delete]).toEqual(["editor", "editor", "editor"]);
   expect(manifest.hosts).toEqual([]);
-  const { files } = await readFolder(join(TRIP, "files"));
+  const { files } = await Effect.runPromise(readFolder(join(TRIP, "files")));
   expect(findProblems(files)).toEqual([]);
 });

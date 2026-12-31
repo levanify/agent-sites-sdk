@@ -20,6 +20,7 @@
   "devDependencies": {
     "@agent-sites/core": "workspace:*",
     "@agent-sites/format": "workspace:*",
+    "effect": "4.2.3",
     "modern-tar": "0.8.7"
   }
 }

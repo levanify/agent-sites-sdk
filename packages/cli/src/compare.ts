@@ -1,6 +1,6 @@
 import type { ArchivedDocument } from "@agent-sites/format";
 import { type Archive, jsonLines } from "./archive.ts";
-import { sha256 } from "./folder.ts";
+import { sha256 } from "./names.ts";
 
 interface Digest {
   count: number;

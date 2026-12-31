@@ -2,10 +2,12 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
+import { Effect } from "effect";
 import { packTar } from "modern-tar";
 import { expect, test } from "vitest";
 import { unpack } from "../src/archive.ts";
-import { diskProblem, replaceFiles } from "../src/folder.ts";
+import { replaceFiles } from "../src/folder.ts";
+import { diskProblem } from "../src/names.ts";
 
 test("paths that mean something else to Windows are refused there", () => {
   const everywhere = ["..", "a/../b", "/a", "a\\b", "C:/a", "c:a", "a//b", ""];
@@ -37,11 +39,9 @@ test("a file can take the place of a folder that a new version no longer has", a
       ["a/b/c.txt", "old"],
       ["kept/theirs.txt", "old"],
     ]);
-    await replaceFiles(folder, old, { ours: [] });
-    await replaceFiles(folder, new Map([["a", "new"]]), {
-      ours: old.keys(),
-      gone: [...old.keys()],
-    });
+    const after = { ours: old.keys(), gone: [...old.keys()] };
+    await Effect.runPromise(replaceFiles(folder, old, { ours: [] }));
+    await Effect.runPromise(replaceFiles(folder, new Map([["a", "new"]]), after));
     expect((await readdir(folder)).sort()).toEqual(["a", "kept"]);
     expect(await readdir(join(folder, "kept"))).toEqual(["mine.txt"]);
   } finally {
@@ -52,10 +52,10 @@ test("a file can take the place of a folder that a new version no longer has", a
 test("an archive with a link in it is refused, not quietly thinned out", async () => {
   const link = { name: "keys", size: 0, type: "symlink" as const, linkname: "../../.ssh" };
   const page = { header: { name: "index.html", size: 1, type: "file" as const }, body: "x" };
-  await expect(unpack(gzipSync(await packTar([page, { header: link }])))).rejects.toThrow(
-    "symlink",
-  );
+  const read = async (entries: Parameters<typeof packTar>[0]) =>
+    Effect.runPromise(unpack(gzipSync(await packTar(entries))));
+  await expect(read([page, { header: link }])).rejects.toThrow("symlink");
   const skipped = { ...link, name: "node_modules/.bin/x" };
-  const { files } = await unpack(gzipSync(await packTar([page, { header: skipped }])));
+  const { files } = await read([page, { header: skipped }]);
   expect([...files.keys()]).toEqual(["index.html"]);
 });

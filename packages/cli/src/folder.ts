@@ -4,7 +4,6 @@
  * or deleted except by `replaceFiles`, which stays inside the folder and off files that are not ours.
  */
 
-import { createHash } from "node:crypto";
 import {
   lstat,
   mkdir,
@@ -17,71 +16,45 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
-import { pathProblem } from "@agent-sites/format";
+import { Effect } from "effect";
 import type { Files } from "./archive.ts";
-import { CliError, UsageError } from "./errors.ts";
+import { ifThere, onDisk } from "./disk.ts";
+import { type CliError, failed, failure, usage } from "./errors.ts";
 import { isObject, parseObject } from "./json.ts";
-
-/** Written by `pull`, `push` and `create`. Never uploaded. */
-const LINK = ".agent-sites.json";
-
-export interface Link {
-  server: string;
-  site: string;
-  slug: string;
-  /** The version this folder was last the same as. */
-  version: number;
-  /** Path -> SHA-256 at that version, to tell what has changed here since. */
-  files: Map<string, string>;
-}
-
-export const sha256 = (bytes: Uint8Array | string) =>
-  createHash("sha256").update(bytes).digest("hex");
-
-/**
- * Hidden files are never part of a site: they hold editor settings, keys and git. The same rule for
- * reading and writing means a site cannot plant a `.git/hooks` or `.claude` file on your disk either.
- */
-export const isHidden = (path: string) =>
-  path.split("/").some((part) => {
-    // What some disk could take for the same name. Too much is safe: it only hides more.
-    const name = part
-      .replace(/\p{Default_Ignorable_Code_Point}/gu, "")
-      .normalize("NFKD")
-      .toLowerCase();
-    return name === "node_modules" || (name.startsWith(".") && part !== ".well-known");
-  });
+import { checkName, diskProblem, isHidden, LINK, type Link } from "./names.ts";
 
 /** `links` are symbolic links, which are not followed: one could point at anything on this machine. */
-export async function readFolder(folder: string): Promise<{ files: Files; links: string[] }> {
+export const readFolder = Effect.fn("readFolder")(function* (folder: string) {
   const files: Files = new Map();
   const links: string[] = [];
-  const walk = async (directory: string) => {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const full = join(directory, entry.name);
-      const path = relative(folder, full).split(sep).join("/");
-      if (isHidden(path)) continue;
-      if (entry.isDirectory()) await walk(full);
-      else if (entry.isFile()) files.set(path, await readFile(full));
-      else if (entry.isSymbolicLink()) links.push(path);
-    }
-  };
-  await walk(folder);
+  const walk = (directory: string): Effect.Effect<void, CliError> =>
+    Effect.gen(function* () {
+      for (const entry of yield* onDisk(() => readdir(directory, { withFileTypes: true }))) {
+        const full = join(directory, entry.name);
+        const path = relative(folder, full).split(sep).join("/");
+        if (isHidden(path)) continue;
+        if (entry.isDirectory()) yield* walk(full);
+        else if (entry.isFile()) files.set(path, yield* onDisk(() => readFile(full)));
+        else if (entry.isSymbolicLink()) links.push(path);
+      }
+    });
+  yield* walk(folder);
   return { files: new Map([...files].sort(([a], [b]) => (a < b ? -1 : 1))), links };
-}
+});
 
-export async function kindOf(path: string): Promise<"file" | "folder" | "empty" | "missing"> {
-  const stats = await lstat(path).catch(() => null);
+export const kindOf = Effect.fn("kindOf")(function* (path: string) {
+  const stats = yield* ifThere(() => lstat(path));
   if (!stats) return "missing";
   if (!stats.isDirectory()) return "file";
-  return (await readdir(path)).length ? "folder" : "empty";
-}
+  return (yield* onDisk(() => readdir(path))).length ? "folder" : "empty";
+});
 
-export async function readLink(folder: string): Promise<Link | null> {
-  const text = await readFile(await locate(folder, LINK), "utf8").catch(() => null);
+export const readLink = Effect.fn("readLink")(function* (folder: string) {
+  const place = yield* locate(folder, LINK);
+  const text = yield* ifThere(() => readFile(place, "utf8"));
   if (text === null) return null;
   const damaged = (why: string) =>
-    new CliError("failed", `${join(folder, LINK)} ${why}. Pull the site into a new folder.`);
+    failed(`${join(folder, LINK)} ${why}. Pull the site into a new folder.`);
   const { server, site, slug, version, files } = parseObject(text) ?? {};
   if (
     typeof server !== "string" ||
@@ -90,84 +63,40 @@ export async function readLink(folder: string): Promise<Link | null> {
     typeof version !== "number" ||
     !isObject(files)
   )
-    throw damaged("is damaged");
+    return yield* damaged("is damaged");
   for (const path of Object.keys(files)) {
     const problem = diskProblem(path) ?? (isHidden(path) && "is hidden");
-    if (problem) throw damaged(`lists "${path}", which ${problem}`);
+    if (problem) return yield* damaged(`lists "${path}", which ${problem}`);
   }
   // A hash that is not one matches no file, so its file counts as changed.
-  return {
-    server,
-    site,
-    slug,
-    version,
-    files: new Map(Object.entries(files as Record<string, string>)),
-  };
-}
+  const hashes = new Map(Object.entries(files as Record<string, string>));
+  const link: Link = { server, site, slug, version, files: hashes };
+  return link;
+});
 
-export async function needLink(folder: string): Promise<Link> {
-  const link = await readLink(folder);
-  if (link) return link;
-  throw new UsageError(
-    `${folder} does not belong to a site yet. Make one from it with "agent-sites create ${folder}", or get an existing one with "agent-sites pull <site>".`,
+export const needLink = Effect.fn("needLink")(function* (folder: string) {
+  return (
+    (yield* readLink(folder)) ??
+    (yield* usage(
+      `${folder} does not belong to a site yet. Make one from it with "agent-sites create ${folder}", or get an existing one with "agent-sites pull <site>".`,
+    ))
   );
-}
-
-/** The note itself, as a file to write with `replaceFiles`. */
-export const linkFile = (link: Omit<Link, "files">, files: Files): [string, string] => [
-  LINK,
-  `${JSON.stringify({ ...link, files: Object.fromEntries(hashes(files)) }, null, 2)}\n`,
-];
-
-const hashes = (files: Files) => new Map([...files].map(([path, bytes]) => [path, sha256(bytes)]));
-
-/** Paths that differ between the folder and what it was last the same as. */
-export function changedSince(link: Link, files: Files): string[] {
-  const now = hashes(files);
-  return [...new Set([...link.files.keys(), ...now.keys()])]
-    .filter((path) => link.files.get(path) !== now.get(path))
-    .sort();
-}
-
-export const sameFiles = (a: Files, b: Files) =>
-  a.size === b.size &&
-  [...a].every(([path, bytes]) => {
-    const other = b.get(path);
-    return other !== undefined && Buffer.compare(bytes, other) === 0;
-  });
-
-/** Why a path that is fine on a server cannot be used on a disk, or null. */
-export function diskProblem(path: string, platform: string = process.platform): string | null {
-  const problem = pathProblem(path);
-  if (problem) return problem;
-  if (/^[a-z]:/i.test(path)) return "must not start with a drive letter";
-  // Windows reads a:b as a stream of a, drops dots and spaces at the end, knows .git as GIT~1, and
-  // has devices such as NUL in every folder.
-  const odd = /[<>:"|?*]|[. ]$|~\d|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
-  if (platform === "win32" && path.split("/").some((part) => odd.test(part)))
-    return "is not a name that Windows can store";
-  return null;
-}
-
-export function checkName(path: string) {
-  const problem = diskProblem(path);
-  if (problem) throw new CliError("failed", `The site has a file "${path}", which ${problem}.`);
-}
+});
 
 /** Where a path is in the folder. Refuses one that a symbolic link takes somewhere else. */
-async function locate(folder: string, path: string): Promise<string> {
-  checkName(path);
+const locate = Effect.fn("locate")(function* (folder: string, path: string) {
+  yield* Effect.fromResult(checkName(path));
   let place = folder;
   for (const part of path.split("/")) {
     place = join(place, part);
-    if ((await lstat(place).catch(() => null))?.isSymbolicLink())
-      throw new CliError(
-        "failed",
+    if ((yield* statsOf(place))?.isSymbolicLink())
+      return yield* failed(
         `${place} is a symbolic link, which could lead anywhere on this computer. Remove it, or use a new folder.`,
       );
   }
   return place;
-}
+});
+const statsOf = (place: string) => ifThere(() => lstat(place, { bigint: true }));
 
 interface Ours {
   /** Files that may be replaced. Anything else that is there already belongs to the person. */
@@ -177,121 +106,131 @@ interface Ours {
 }
 
 /**
- * Throws if writing `paths` would touch anything that is not ours. A disk decides for itself which
+ * Fails if writing `paths` would touch anything that is not ours. A disk decides for itself which
  * names are the same (on a Mac also "ss" and "ß"), so each path is looked up on the disk, and what
  * is found has to have exactly that name.
  */
-export async function checkRoom(folder: string, paths: Iterable<string>, { ours, gone }: Ours) {
+export const checkRoom = Effect.fn("checkRoom")(function* (
+  folder: string,
+  paths: Iterable<string>,
+  { ours, gone }: Ours,
+) {
   const replaceable = new Set(ours);
   const leaving = new Set(gone);
-  const listings = new Map<string, Promise<string[]>>();
-  const list = (directory: string) => {
-    const names = listings.get(directory) ?? readdir(join(folder, directory));
+  const listings = new Map<string, string[]>();
+  const list = Effect.fnUntraced(function* (directory: string) {
+    const names =
+      listings.get(directory) ?? (yield* onDisk(() => readdir(join(folder, directory))));
     listings.set(directory, names);
     return names;
-  };
-  const at = (path: string) => lstat(join(folder, path), { bigint: true }).catch(() => null);
+  });
+  const at = (path: string) => statsOf(join(folder, path));
   const under = (directory: string, name: string) => (directory ? `${directory}/${name}` : name);
 
   /** The name by which the folder lists what the disk finds under this name. */
-  async function listedAs(directory: string, name: string) {
-    const names = await list(directory);
+  const listedAs = Effect.fnUntraced(function* (directory: string, name: string) {
+    const names = yield* list(directory);
     if (names.includes(name)) return name;
-    const found = await at(under(directory, name));
+    const found = yield* at(under(directory, name));
     for (const other of names) {
-      const stats = await at(under(directory, other));
+      const stats = yield* at(under(directory, other));
       if (stats?.ino === found?.ino && stats?.dev === found?.dev) return other;
     }
     return name;
-  }
+  });
   /** Whether `gone` takes it away, for a folder with all that is in it. */
-  async function leaves(path: string): Promise<boolean> {
-    if (!(await at(path))?.isDirectory()) return leaving.has(path);
-    const names = await list(path);
-    for (const name of names) if (!(await leaves(under(path, name)))) return false;
-    return names.length > 0;
-  }
-  async function blocker(path: string): Promise<string | null> {
+  const leaves = (path: string): Effect.Effect<boolean, CliError> =>
+    Effect.gen(function* () {
+      if (!(yield* at(path))?.isDirectory()) return leaving.has(path);
+      const names = yield* list(path);
+      for (const name of names) if (!(yield* leaves(under(path, name)))) return false;
+      return names.length > 0;
+    });
+  const blocker = Effect.fnUntraced(function* (path: string) {
     const parts = path.split("/");
     let directory = "";
     for (const [index, part] of parts.entries()) {
-      const stats = await at(under(directory, part));
+      const stats = yield* at(under(directory, part));
       if (!stats) return null;
-      const name = await listedAs(directory, part);
+      const name = yield* listedAs(directory, part);
       const found = under(directory, name);
-      if (await leaves(found)) return null;
+      if (yield* leaves(found)) return null;
       const isLast = index === parts.length - 1;
       const fits = isLast ? stats.isFile() && replaceable.has(path) : stats.isDirectory();
       if (name !== part || !fits) return found;
       directory = found;
     }
     return null;
-  }
+  });
 
-  for (const path of leaving) await locate(folder, path);
+  for (const path of leaving) yield* locate(folder, path);
   const inTheWay = new Set<string>();
   for (const path of paths) {
-    await locate(folder, path);
-    const found = await blocker(path);
+    yield* locate(folder, path);
+    const found = yield* blocker(path);
     if (found) inTheWay.add(found);
   }
   if (inTheWay.size)
-    throw new CliError(
+    return yield* failure(
       "conflict",
       `These are in the way in ${folder}, and were not put there by this command:\n${[...inTheWay].map((path) => `  ${path}`).join("\n")}\nNothing was written. Move or rename them, or use another folder.`,
       { inTheWay: [...inTheWay] },
     );
-}
+});
 
 /**
- * Deletes `gone` and writes `files`, or throws before it changes anything. The files are written to
+ * Deletes `gone` and writes `files`, or fails before it changes anything. The files are written to
  * a new folder on the same disk first: if two of their names are one to this disk, one is missing
  * there afterwards.
  */
-export async function replaceFiles(
+export const replaceFiles = Effect.fn("replaceFiles")(function* (
   folder: string,
   files: Map<string, Uint8Array | string>,
   owned: Ours,
 ) {
-  await checkRoom(folder, files.keys(), owned);
-  const made = await mkdir(folder, { recursive: true });
-  // Hidden, so it is never part of the site if this is cut off.
-  const staging = await mkdtemp(join(folder, ".agent-sites-"));
-  try {
-    for (const [path, content] of files) {
-      await mkdir(dirname(join(staging, path)), { recursive: true });
-      await writeFile(join(staging, path), content);
-    }
-    const listed = (await readdir(staging, { recursive: true })).map((path) =>
-      path.split(sep).join("/"),
-    );
-    const stored = new Set(listed);
-    const lost = [...files.keys()].filter((path) => !stored.has(path));
-    if (lost.length)
-      throw new CliError(
-        "failed",
-        `This disk cannot tell these names from others in the site, for example because it ignores upper and lower case:\n${lost.map((path) => `  ${path}`).join("\n")}\nNothing was changed. Rename them in the site first; any connected agent can do that.`,
+  yield* checkRoom(folder, files.keys(), owned);
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      yield* Effect.acquireRelease(
+        onDisk(() => mkdir(folder, { recursive: true })),
+        // Only goes if nothing was put in it.
+        (made) => (made ? ifThere(() => rmdir(folder)) : Effect.void),
       );
-    for (const path of owned.gone ?? []) await remove(folder, path);
-    for (const path of files.keys()) {
-      const target = await locate(folder, path);
-      await mkdir(dirname(target), { recursive: true });
-      await rename(join(staging, path), target);
-    }
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-    if (made) await rmdir(folder).catch(() => {}); // Only goes if nothing was put in it.
-  }
-}
+      // Hidden, so it is never part of the site if this is cut off.
+      const staging = yield* Effect.acquireRelease(
+        onDisk(() => mkdtemp(join(folder, ".agent-sites-"))),
+        (made) => ifThere(() => rm(made, { recursive: true, force: true })),
+      );
+      for (const [path, content] of files) {
+        yield* onDisk(() => mkdir(dirname(join(staging, path)), { recursive: true }));
+        yield* onDisk(() => writeFile(join(staging, path), content));
+      }
+      const listed = yield* onDisk(() => readdir(staging, { recursive: true }));
+      const stored = new Set(listed.map((path) => path.split(sep).join("/")));
+      const lost = [...files.keys()].filter((path) => !stored.has(path));
+      if (lost.length)
+        return yield* failed(
+          `This disk cannot tell these names from others in the site, for example because it ignores upper and lower case:\n${lost.map((path) => `  ${path}`).join("\n")}\nNothing was changed. Rename them in the site first; any connected agent can do that.`,
+        );
+      for (const path of owned.gone ?? []) yield* remove(folder, path);
+      for (const path of files.keys()) {
+        const target = yield* locate(folder, path);
+        yield* onDisk(() => mkdir(dirname(target), { recursive: true }));
+        yield* onDisk(() => rename(join(staging, path), target));
+      }
+    }),
+  );
+});
 
 /** Also removes the folders that this leaves empty: a new version may have a file by that name. */
-async function remove(folder: string, path: string) {
-  await rm(await locate(folder, path), { force: true });
+const remove = Effect.fn("remove")(function* (folder: string, path: string) {
+  const place = yield* locate(folder, path);
+  yield* onDisk(() => rm(place, { force: true }));
   const parts = path.split("/");
-  while (parts.pop() && parts.length)
-    try {
-      await rmdir(join(folder, ...parts));
-    } catch {
-      return; // Not empty.
-    }
-}
+  while (parts.pop() && parts.length) {
+    const wasEmpty = yield* onDisk(() => rmdir(join(folder, ...parts))).pipe(
+      Effect.match({ onFailure: () => false, onSuccess: () => true }),
+    );
+    if (!wasEmpty) return;
+  }
+});

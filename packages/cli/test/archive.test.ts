@@ -1,8 +1,13 @@
 import { gunzipSync, gzipSync } from "node:zlib";
+import { Effect, Result } from "effect";
 import { packTar } from "modern-tar";
 import { describe, expect, test } from "vitest";
 import { openArchive } from "../../core/test/promises.ts";
-import { asExport, type Files, pack, unpack } from "../src/archive.ts";
+import * as archives from "../src/archive.ts";
+import { asExport, type Files } from "../src/archive.ts";
+
+const pack = (archive: archives.Archive) => Effect.runPromise(archives.pack(archive));
+const unpack = (bytes: Uint8Array) => Effect.runPromise(archives.unpack(bytes));
 
 const encode = (text: string) => new TextEncoder().encode(text);
 const files: Files = new Map([["site.json", encode('{"format":1,"name":"Big"}')]]);
@@ -62,7 +67,7 @@ describe("read by the server and by this tool", () => {
     const folder = [...base, "data/a.jsonl", "data/a.3.jsonl"].map(
       (path) => [path, encode("{}")] as const,
     );
-    expect(() => asExport(new Map(folder))).toThrow("missing");
+    expect(() => Result.getOrThrow(asExport(new Map(folder)))).toThrow("missing");
   });
 
   test.each<[string, string[], string[], string[]]>([
