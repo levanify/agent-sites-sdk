@@ -173,7 +173,7 @@ packages:
       effect: 4.2.3
 
   '@agent-kit/product@file:vendor/agent-kit-product-0.2.0.tgz':
-    resolution: {integrity: sha512-/LY6R0czIHJsbtbJAtJPcUSXrAUwYoOEisXs9xj3htYMXI0ocKTBy/e98dnOZl3SCoN+/7k0nOa9T8FerVAyKA==, tarball: file:vendor/agent-kit-product-0.2.0.tgz}
+    resolution: {integrity: sha512-lJ0u0WMjkSh57qF2aeU6BjW3/dYmkQvu6Ybz0kdS74+53GvXBVuR3s684bU60k+6+zkAeklPBTZIJTDpCvYtiA==, tarball: file:vendor/agent-kit-product-0.2.0.tgz}
     version: 0.2.0
     peerDependencies:
       '@effect/platform-node': 4.2.3
