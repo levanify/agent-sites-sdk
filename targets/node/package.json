@@ -12,7 +12,7 @@
     "test:containers": "tsx test/containers.ts"
   },
   "dependencies": {
-    "@agent-access/client": "file:../../vendor/agent-access-client-0.5.0.tgz",
+    "@agent-access/client": "file:../../vendor/agent-access-client-0.5.1.tgz",
     "@agent-kit/product": "file:../../vendor/agent-kit-product-0.2.0.tgz",
     "@agent-sites/core": "workspace:*",
     "@agent-sites/format": "workspace:*",
