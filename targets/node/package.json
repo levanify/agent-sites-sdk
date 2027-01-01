@@ -1,6 +1,6 @@
 {
   "name": "@agent-sites/node",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Agent Sites server for Docker, AWS and Azure.",
   "type": "module",
   "private": true,

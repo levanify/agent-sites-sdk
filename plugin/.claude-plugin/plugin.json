@@ -1,6 +1,6 @@
 {
   "name": "agent-sites",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Build and edit small websites that keep their data and that any of your AI agents can open and change.",
   "author": {
     "name": "Agent Sites"

@@ -109,7 +109,7 @@ When you finish, give the person the link, and say whether it is a draft or live
       "serverInfo": {
         "name": "agent-sites",
         "title": "Agent Sites",
-        "version": "0.6.0",
+        "version": "0.7.0",
       },
     },
   },
@@ -153,7 +153,7 @@ When you finish, give the person the link, and say whether it is a draft or live
       "serverInfo": {
         "name": "agent-sites",
         "title": "Agent Sites",
-        "version": "0.6.0",
+        "version": "0.7.0",
       },
     },
   },
@@ -237,7 +237,7 @@ exports[`a message of 2026 1`] = `
         "io.modelcontextprotocol/serverInfo": {
           "name": "agent-sites",
           "title": "Agent Sites",
-          "version": "0.6.0",
+          "version": "0.7.0",
         },
       },
       "cacheScope": "private",
@@ -286,7 +286,7 @@ exports[`a message of 2026 2`] = `
         "io.modelcontextprotocol/serverInfo": {
           "name": "agent-sites",
           "title": "Agent Sites",
-          "version": "0.6.0",
+          "version": "0.7.0",
         },
       },
       "cacheScope": "private",
@@ -316,7 +316,7 @@ exports[`a message of 2026 3`] = `
         "io.modelcontextprotocol/serverInfo": {
           "name": "agent-sites",
           "title": "Agent Sites",
-          "version": "0.6.0",
+          "version": "0.7.0",
         },
       },
       "content": [
