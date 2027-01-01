@@ -59,8 +59,8 @@ importers:
   packages/core:
     dependencies:
       '@agent-access/client':
-        specifier: file:../../vendor/agent-access-client-0.5.0.tgz
-        version: file:vendor/agent-access-client-0.5.0.tgz(effect@4.2.3)
+        specifier: file:../../vendor/agent-access-client-0.5.1.tgz
+        version: file:vendor/agent-access-client-0.5.1.tgz(effect@4.2.3)
       '@agent-kit/product':
         specifier: file:../../vendor/agent-kit-product-0.2.0.tgz
         version: file:vendor/agent-kit-product-0.2.0.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.9.1)))(effect@4.2.3)
@@ -96,8 +96,8 @@ importers:
   targets/cloudflare:
     dependencies:
       '@agent-access/client':
-        specifier: file:../../vendor/agent-access-client-0.5.0.tgz
-        version: file:vendor/agent-access-client-0.5.0.tgz(effect@4.2.3)
+        specifier: file:../../vendor/agent-access-client-0.5.1.tgz
+        version: file:vendor/agent-access-client-0.5.1.tgz(effect@4.2.3)
       '@agent-kit/product':
         specifier: file:../../vendor/agent-kit-product-0.2.0.tgz
         version: file:vendor/agent-kit-product-0.2.0.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.9.1)))(effect@4.2.3)
@@ -121,8 +121,8 @@ importers:
   targets/node:
     dependencies:
       '@agent-access/client':
-        specifier: file:../../vendor/agent-access-client-0.5.0.tgz
-        version: file:vendor/agent-access-client-0.5.0.tgz(effect@4.2.3)
+        specifier: file:../../vendor/agent-access-client-0.5.1.tgz
+        version: file:vendor/agent-access-client-0.5.1.tgz(effect@4.2.3)
       '@agent-kit/product':
         specifier: file:../../vendor/agent-kit-product-0.2.0.tgz
         version: file:vendor/agent-kit-product-0.2.0.tgz(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.4.0(@opentelemetry/api@1.9.1)))(effect@4.2.3)
@@ -160,14 +160,14 @@ importers:
 
 packages:
 
-  '@agent-access/client@file:vendor/agent-access-client-0.5.0.tgz':
-    resolution: {integrity: sha512-oPhqZTOruylhqN6aEkqp4uhW2U/cIToSK35hhFeL8B3Vs7KrGjVKICxwBfSACpJSWguA8npyho3GH/E0GyF0cw==, tarball: file:vendor/agent-access-client-0.5.0.tgz}
-    version: 0.5.0
+  '@agent-access/client@file:vendor/agent-access-client-0.5.1.tgz':
+    resolution: {integrity: sha512-GYnfqRytSTC576hV0v3GTaX+KG7tNdZGRUSWl3MVpIh7AKfv0dyJFl4Sq+q5T/m2VSkOCC86ZCDPrOC4Y9nO7Q==, tarball: file:vendor/agent-access-client-0.5.1.tgz}
+    version: 0.5.1
     peerDependencies:
       effect: 4.2.3
 
   '@agent-kit/product@file:vendor/agent-kit-product-0.2.0.tgz':
-    resolution: {integrity: sha512-aMgtjotx7/YwcO+vfwxnHRs1SZbNBOJxF7AuzI7NsU0DWcu3B4RJ8RZFJ/PQ+Z4Dc2ixYtmb1Fkl4neRg32sMg==, tarball: file:vendor/agent-kit-product-0.2.0.tgz}
+    resolution: {integrity: sha512-nfw5NiKzlcGyCZCRA3KaDbEMGHCW89P+3ovvCa/3cthMhARf4upkr7Fu+uHpqGc0Tdf1gasCV9s2EYlyz2pO4A==, tarball: file:vendor/agent-kit-product-0.2.0.tgz}
     version: 0.2.0
     peerDependencies:
       '@effect/platform-node': 4.2.3
@@ -1747,7 +1747,7 @@ packages:
 
 snapshots:
 
-  '@agent-access/client@file:vendor/agent-access-client-0.5.0.tgz(effect@4.2.3)':
+  '@agent-access/client@file:vendor/agent-access-client-0.5.1.tgz(effect@4.2.3)':
     dependencies:
       effect: 4.2.3
 
