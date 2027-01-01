@@ -1,15 +1,41 @@
-# Unreleased · Written with Effect
+# v0.7.0 · Written with Effect (1 January 2027)
 
-The tools, the addresses, the format of a site and its exports, the commands and the database are as they were in
-v0.6.0. Update and start: nothing else has to be done, and going back to v0.6.0 needs nothing either.
+The tools, the addresses, the format of a site and its exports, the commands, the settings and the database are as they
+were in v0.6.0.
+
+**To upgrade:**
+
+1. If people sign in through Agent Access, update its server to
+   [v0.5.1](https://github.com/levanify/agent-access-sdk/releases/tag/v0.5.1) first. It repairs a security fault, and its
+   notes say whom that concerns. With only an owner key there is nothing to do here.
+2. Back up, then start the new version. The database does not change.
+3. To go back, start v0.6.0 again. It reads what v0.7.0 wrote.
+
+**What breaks, only if you build on the packages in this repository**, for example with a target of your own:
+
+- `@agent-sites/core` is used with Effect. `createPlatform`, `connectPeople` and `expected` are gone. A target gives its
+  ports as layers to `platformLayer`, and runs `handle` for each request and `tick` once a minute. `targets/node` and
+  `targets/cloudflare` show it, and [docs/design.md](docs/design.md) explains it.
+- `Manifest`, `Access`, `AccessLevel` and `Source` of `@agent-sites/format` are schemas of Effect, no longer of Zod.
+- Both need `effect`, exactly 4.2.3. `@agent-sites/client`, for the code of a site, is as before.
+
+**What is different:**
 
 - When Agent Access answers with a code that this version does not know, agents and people are told that it could not
   be reached (`upstream`, 502). They were told that something is not allowed (`forbidden`, 403).
 - A wrong `site.json` gets the same words as before, with these exceptions. A rule about several fields, such as the
   key that rows need, is told once those fields are right by themselves. A collection or source with the name
   `__proto__` is refused; it was left out without a word.
-- The packed command-line tool is 267 kB instead of 181 kB. It still needs Node 22.13 and nothing else.
 - Agents that call a tool that does not exist, or with a list instead of named inputs, read other words for it.
+- The packed command-line tool is 267 kB instead of 181 kB. It still needs Node 22.13 and nothing else.
+
+**What is better:**
+
+- Sites has the client 0.5.1 of Agent Access. A session that Agent Access ended because somebody proved that the address
+  is theirs ends here at once. Before, it could last up to two minutes more.
+- When Agent Access is gone for a moment, Sites asks a second time before it says that it cannot be reached.
+
+**Known limits** are in [docs/status.md](docs/status.md#known-limits), and are the same as before.
 
 # v0.6.0 · Fewer connections to Postgres
 
